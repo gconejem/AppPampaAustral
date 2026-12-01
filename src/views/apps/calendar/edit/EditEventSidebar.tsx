@@ -47,6 +47,7 @@ import { toast } from 'react-hot-toast'
 import { useRegionesYComunas } from '@/hooks/useRegionesYComunas'
 import { formatDateForBackend, formatBackendDateForInput, parseDateFromBackend } from '@/utils/dateUtils'
 import { canEditAgendaVisita, getAgendaNoEditableMessage, resolveAgendaEstado } from '@/utils/agendaStatusUtils'
+import { normalizarRut } from '@/utils/rut-utils'
 
 // Types
 interface EditEventSidebarProps {
@@ -128,8 +129,10 @@ interface Cliente {
 interface Obra {
   obraId: number
   nombreObra: string
-  clienteId: number
+  clienteId?: number
   rut?: string
+  nombreCliente?: string
+  razonSocial?: string | null
   direccion?: string
   region?: string
   comuna?: string
@@ -209,8 +212,22 @@ const EditEventSidebar = ({
   // Estados para los datos de las listas desplegables
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [obras, setObras] = useState<Obra[]>([])
+  const [clienteSeleccionadoManual, setClienteSeleccionadoManual] = useState(false)
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
   const [todasLasSolicitudes, setTodasLasSolicitudes] = useState<Solicitud[]>([])
+
+  const findClienteByObra = useCallback((obra: Obra) => {
+    const rutObra = normalizarRut(obra.rut)
+    if (rutObra) {
+      const clientePorRut = clientes.find(c => normalizarRut(c.rut) === rutObra)
+      if (clientePorRut) return clientePorRut
+    }
+    const obraClienteId = obra.clienteId || obra.cliente?.clienteId
+    if (obraClienteId) {
+      return clientes.find(c => c.clienteId === obraClienteId)
+    }
+    return undefined
+  }, [clientes])
 
   // Estados para los servicios
   const [serviciosAgendados, setServiciosAgendados] = useState<ServicioAgendado[]>([])
@@ -474,6 +491,7 @@ const EditEventSidebar = ({
     // Resetear flag de carga cuando se cierre el sidebar
     if (!editEventSidebarOpen) {
       setIsLoadingEventData(false)
+      setClienteSeleccionadoManual(false)
     }
   }, [editEventSidebarOpen, selectedEvent])
 
@@ -485,6 +503,7 @@ const EditEventSidebar = ({
 
         // Limpiar datos anteriores inmediatamente cuando cambia el evento seleccionado
         setFormData(initialData)
+        setClienteSeleccionadoManual(false)
         setEstado('CREADA')
         setFechaInicio(null)
         setFechaFin(null)
@@ -553,6 +572,7 @@ const EditEventSidebar = ({
             laboratoristas: [],
             equipos: []
           })
+          setClienteSeleccionadoManual(Boolean(eventData.clienteId))
 
           // Establecer fechas para DatePicker
           if (eventData.fechaInicio) {
@@ -754,18 +774,19 @@ const EditEventSidebar = ({
     fetchEquipos()
   }, [])
 
-  // Filtrar obras cuando cambia el cliente seleccionado usando useMemo
+  // Filtrar obras cuando cambia el cliente seleccionado manualmente usando useMemo
   const obrasFiltradas = useMemo(() => {
     let filtered = []
 
-    if (formData.clienteId) {
+    if (clienteSeleccionadoManual && formData.clienteId) {
       // Intentar diferentes formas de filtrar según la estructura de datos
       // Filtrar obras por RUT del cliente
       const cliente = clientes.find(c => c.clienteId === formData.clienteId)
+      const rutCliente = normalizarRut(cliente?.rut)
 
-      if (cliente && cliente.rut) {
+      if (rutCliente) {
         // Filtrar por RUT que es la relación entre cliente y obra
-        filtered = obras.filter(obra => obra.rut === cliente.rut)
+        filtered = obras.filter(obra => normalizarRut(obra.rut) === rutCliente)
       } else {
         // Fallback: intentar otros métodos de filtrado
         filtered = obras.filter(obra =>
@@ -785,7 +806,7 @@ const EditEventSidebar = ({
         const numeroB = parseInt(b.numeroObra || '0') || 0
         return numeroB - numeroA // Orden descendente (más reciente primero)
       })
-  }, [formData.clienteId, obras, clientes])
+  }, [clienteSeleccionadoManual, formData.clienteId, obras, clientes])
 
 
 
@@ -1452,13 +1473,16 @@ const EditEventSidebar = ({
                 <Autocomplete
                   options={clientes}
                   getOptionLabel={option => option.razonSocial}
+                  isOptionEqualToValue={(option, value) => option.clienteId === value.clienteId}
                   value={clientes.find(c => c.clienteId === formData.clienteId) || null}
                   onChange={(_, newValue) => {
                     if (newValue) {
+                      setClienteSeleccionadoManual(true)
                       // Filtrar obras del cliente seleccionado
                       let obrasDelCliente = []
-                      if (newValue.rut) {
-                        obrasDelCliente = obras.filter(obra => obra.rut === newValue.rut)
+                      const rutCliente = normalizarRut(newValue.rut)
+                      if (rutCliente) {
+                        obrasDelCliente = obras.filter(obra => normalizarRut(obra.rut) === rutCliente)
                       } else {
                         obrasDelCliente = obras.filter(obra =>
                           obra.clienteId === newValue.clienteId ||
@@ -1552,6 +1576,7 @@ const EditEventSidebar = ({
                         })
                       }))
                     } else {
+                      setClienteSeleccionadoManual(false)
                       // Si se limpia el cliente, limpiar todos los campos relacionados
                       setSelectedRegion('')
                       setContactos([])
@@ -1580,6 +1605,7 @@ const EditEventSidebar = ({
               <Grid item xs={4}>
                 <Autocomplete
                   options={obrasFiltradas}
+                  isOptionEqualToValue={(option, value) => option.obraId === value.obraId}
                   getOptionLabel={option => {
                     const numeroObra = option.numeroObra || option.obraId || 'S/N'
                     const comuna = option.comuna || 'Sin comuna'
@@ -1587,6 +1613,19 @@ const EditEventSidebar = ({
                       ? `${option.nombreObra.substring(0, 50)}...`
                       : option.nombreObra || 'Sin nombre'
                     return `${numeroObra} - ${comuna} - ${nombreTruncado}`
+                  }}
+                  filterOptions={(options, { inputValue }) => {
+                    if (!inputValue) return options
+
+                    const searchTerm = inputValue.toLowerCase()
+                    return options.filter(option =>
+                      option.nombreObra?.toLowerCase().includes(searchTerm) ||
+                      option.direccion?.toLowerCase().includes(searchTerm) ||
+                      option.numeroObra?.toLowerCase().includes(searchTerm) ||
+                      option.comuna?.toLowerCase().includes(searchTerm) ||
+                      option.nombreCliente?.toLowerCase().includes(searchTerm) ||
+                      option.razonSocial?.toLowerCase().includes(searchTerm)
+                    )
                   }}
                   value={(() => {
                     const obraEncontrada = obrasFiltradas.find(o => o.obraId === formData.obraId) ||
@@ -1602,6 +1641,7 @@ const EditEventSidebar = ({
                   })()}
                   onChange={(_, newValue) => {
                     if (newValue) {
+                      const clienteDeObra = findClienteByObra(newValue)
                       // Buscar solicitud relacionada a esta obra
                       const solicitudRelacionada = todasLasSolicitudes.find(solicitud =>
                         solicitud.obra && solicitud.obra.obraId === newValue.obraId
@@ -1618,20 +1658,19 @@ const EditEventSidebar = ({
                       })
 
                       // Actualizar región seleccionada para cargar comunas
-                      if (newValue.region) {
-                        setSelectedRegion(newValue.region)
-                      }
+                      setSelectedRegion(newValue.region || '')
 
                       setFormData(prev => ({
                         ...prev,
+                        clienteId: clienteSeleccionadoManual ? prev.clienteId : clienteDeObra?.clienteId,
                         obraId: newValue.obraId,
                         solicitudId: solicitudRelacionada?.id || undefined,
                         // Llenar datos de ubicación desde la obra
-                        direccion: newValue.direccion || prev.direccion,
-                        region: newValue.region || prev.region,
-                        comuna: newValue.comuna || prev.comuna,
-                        referencia: newValue.referencia || prev.referencia,
-                        georreferencia: newValue.georreferencia || prev.georreferencia
+                        direccion: newValue.direccion || '',
+                        region: newValue.region || '',
+                        comuna: newValue.comuna || '',
+                        referencia: newValue.referencia || '',
+                        georreferencia: newValue.georreferencia || ''
                       }))
 
                       // Actualizar estados de referencia y georreferencia
@@ -1651,7 +1690,7 @@ const EditEventSidebar = ({
                       setContactos(nuevosContactos)
                       console.log('Contactos de obra cargados (cambio de obra):', nuevosContactos)
                     } else {
-                      // Si se limpia la obra, limpiar todos los campos relacionados
+                      // Si se limpia la obra, limpiar todos los campos relacionados (y el cliente si fue prellenado)
                       setSelectedRegion('')
                       setContactos([])
                       setSelectedReferencia('')
@@ -1659,6 +1698,7 @@ const EditEventSidebar = ({
 
                       setFormData(prev => ({
                         ...prev,
+                        clienteId: clienteSeleccionadoManual ? prev.clienteId : undefined,
                         obraId: undefined,
                         solicitudId: undefined,
                         sectorComercial: '',
@@ -1671,7 +1711,29 @@ const EditEventSidebar = ({
                     }
                   }}
                   renderInput={params => <TextField {...params} label='Obra' />}
-                  disabled={!formData.clienteId}
+                  renderOption={(props, option) => (
+                    <li {...props} key={option.obraId}>
+                      <Box>
+                        <Typography variant='body1'>
+                          {option.numeroObra || option.obraId || 'S/N'} - {option.comuna || 'Sin comuna'} - {
+                            option.nombreObra && option.nombreObra.length > 50
+                              ? `${option.nombreObra.substring(0, 50)}...`
+                              : option.nombreObra || 'Sin nombre'
+                          }
+                        </Typography>
+                        {option.direccion && (
+                          <Typography variant='caption' color='textSecondary'>
+                            {option.direccion}
+                          </Typography>
+                        )}
+                        {!clienteSeleccionadoManual && (option.razonSocial || option.nombreCliente) && (
+                          <Typography variant='caption' color='textSecondary' display='block'>
+                            Cliente: {option.razonSocial || option.nombreCliente}
+                          </Typography>
+                        )}
+                      </Box>
+                    </li>
+                  )}
                 />
               </Grid>
 
@@ -1711,7 +1773,7 @@ const EditEventSidebar = ({
                       label='Solicitud'
                     />
                   )}
-                  disabled={!formData.clienteId}
+                  disabled={!formData.clienteId && !formData.obraId}
                   renderOption={(props, option) => (
                     <li {...props}>
                       <Box>
