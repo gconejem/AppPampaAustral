@@ -13,6 +13,8 @@ import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
 import CircularProgress from '@mui/material/CircularProgress'
 
+import { validateAgendaForAgendada } from '@/utils/agendaStatusUtils'
+
 interface CambiarEstadoModalProps {
   open: boolean
   onClose: () => void
@@ -102,36 +104,34 @@ const CambiarEstadoModal = ({
   const [error, setError] = useState<string>('')
   const [isLoading, setIsLoading] = useState<boolean>(false)
 
-  // Función para validar campos obligatorios al cambiar de CREADA a AGENDADA
+  // Función para validar campos obligatorios al cambiar de CREADA a AGENDADA (incluye hora 00:00)
   const validateEventForAgendada = (eventData: any): { isValid: boolean; missingFields: string[] } => {
     if (!eventData) return { isValid: true, missingFields: [] } // Para edición masiva, no validamos
 
-    const missingFields: string[] = []
-
-    // Validar hora de inicio y fin
-    if (!eventData.start || !eventData.end) {
-      missingFields.push('horas de inicio y fin')
-    }
-
-    // Validar laboratoristas asignados
-    const asignados = eventData.extendedProps?.asignados || []
-    if (asignados.length === 0) {
-      missingFields.push('laboratoristas asignados')
-    }
-
-    return {
-      isValid: missingFields.length === 0,
-      missingFields
-    }
+    return validateAgendaForAgendada({
+      fechaInicio: eventData.start,
+      fechaFin: eventData.end,
+      clienteId: eventData.extendedProps?.clienteId ?? eventData.extendedProps?.cliente?.clienteId,
+      obraId: eventData.extendedProps?.obraId ?? eventData.extendedProps?.obra?.obraId,
+      sectorComercial: eventData.extendedProps?.sectorComercial,
+      region: eventData.extendedProps?.region,
+      comuna: eventData.extendedProps?.comuna,
+      direccion: eventData.extendedProps?.direccion,
+      contactosCount: (eventData.extendedProps?.contactos || []).length,
+      serviciosCount: (eventData.extendedProps?.servicios || []).length,
+      laboratoristasCount: (eventData.extendedProps?.asignados || []).length
+    })
   }
 
-  // Resetear al primer estado disponible cuando cambie el estadoActual
+  // Resetear al primer estado disponible cuando se abre el modal o cambia el estadoActual
   useEffect(() => {
-    const nuevosEstadosDisponibles = getEstadosDisponibles(estadoActual, isBulkEdit)
-    const nuevoPrimerEstado = Object.keys(nuevosEstadosDisponibles)[0] || 'AGENDADA'
-    setSelectedEstado(nuevoPrimerEstado)
-    setError('')
-  }, [estadoActual, isBulkEdit])
+    if (open) {
+      const nuevosEstadosDisponibles = getEstadosDisponibles(estadoActual, isBulkEdit)
+      const nuevoPrimerEstado = Object.keys(nuevosEstadosDisponibles)[0] || 'AGENDADA'
+      setSelectedEstado(nuevoPrimerEstado)
+      setError('')
+    }
+  }, [open, estadoActual, isBulkEdit])
 
   const handleSubmit = async () => {
     if (isLoading) return // Prevenir múltiples clicks
@@ -260,11 +260,11 @@ const CambiarEstadoModal = ({
           <>
             {estadoActual === 'CREADA' && !validateEventForAgendada(eventData).isValid && (
               <Alert severity='warning' sx={{ mb: 2 }}>
-                Para cambiar el estado a "Agendada", el evento debe tener:
+                Para cambiar el estado a &quot;Agendada&quot;, faltan los siguientes campos obligatorios:
                 <ul style={{ margin: '8px 0', paddingLeft: '20px' }}>
-                  <li>Horas de inicio y fin definidas</li>
-                  <li>Al menos un laboratorista asignado</li>
-                  <li>Al menos un equipo asignado</li>
+                  {validateEventForAgendada(eventData).missingFields.map(field => (
+                    <li key={field}>{field}</li>
+                  ))}
                 </ul>
                 Complete estos campos antes de cambiar el estado.
               </Alert>

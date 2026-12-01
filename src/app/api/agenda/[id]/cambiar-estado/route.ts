@@ -3,6 +3,10 @@ import { NextResponse } from 'next/server'
 import { EstadoAgenda, MotivoSuspension } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
+import { validateAgendaForAgendada } from '@/utils/agendaStatusUtils'
+
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
   try {
@@ -31,11 +35,42 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
     // Verificar que la agenda existe
     const agenda = await prisma.agenda.findUnique({
-      where: { id: agendaId }
+      where: { id: agendaId },
+      include: {
+        asignados: true,
+        servicios: true,
+        contactos: true
+      }
     })
 
     if (!agenda) {
       return NextResponse.json({ error: 'Agenda no encontrada' }, { status: 404 })
+    }
+
+    // Validar campos obligatorios y laboratorista al pasar de CREADA a AGENDADA (incluye hora 00:00)
+    if (agenda.estado === EstadoAgenda.CREADA && estado === EstadoAgenda.AGENDADA) {
+      const validation = validateAgendaForAgendada({
+        fechaInicio: agenda.fechaInicio,
+        fechaFin: agenda.fechaFin,
+        clienteId: agenda.clienteId,
+        obraId: agenda.obraId,
+        sectorComercial: agenda.sectorComercial,
+        region: agenda.region,
+        comuna: agenda.comuna,
+        direccion: agenda.direccion,
+        contactosCount: agenda.contactos.length,
+        serviciosCount: agenda.servicios.length,
+        laboratoristasCount: agenda.asignados.length
+      })
+
+      if (!validation.isValid) {
+        return NextResponse.json(
+          {
+            error: `No se puede cambiar el estado a "Agendada" porque faltan los siguientes campos obligatorios: ${validation.missingFields.join(', ')}`
+          },
+          { status: 400 }
+        )
+      }
     }
 
     // Preparar los datos para actualizar

@@ -46,6 +46,7 @@ import { toast } from 'react-hot-toast'
 // Hooks
 import { useRegionesYComunas } from '@/hooks/useRegionesYComunas'
 import { formatDateForBackend, formatBackendDateForInput, parseDateFromBackend } from '@/utils/dateUtils'
+import { resolveAgendaEstado } from '@/utils/agendaStatusUtils'
 
 // Types
 interface DuplicateEventSidebarProps {
@@ -882,17 +883,24 @@ const DuplicateEventSidebar = ({
         throw new Error(`Por favor complete los siguientes campos: ${camposFaltantes.join(', ')}`)
       }
 
-      // Determinar el estado final: AGENDADA si tiene fecha, hora y laboratorista; CREADA en caso contrario
-      const tieneHoraInicio = !!fechaInicio && (fechaInicio.getHours() !== 0 || fechaInicio.getMinutes() !== 0)
-      const tieneHoraFin = !!fechaFin && (fechaFin.getHours() !== 0 || fechaFin.getMinutes() !== 0)
-      const estadoFinal =
-        !!formData.fechaInicio &&
-          !!formData.fechaFin &&
-          tieneHoraInicio &&
-          tieneHoraFin &&
-          laboratoristasAgendados.length > 0
-          ? 'AGENDADA'
-          : 'CREADA'
+      // Determinar el estado final: AGENDADA si tiene todos los campos obligatorios y laboratorista (incluyendo hora 00:00); CREADA en caso contrario
+      const fechaInicioFinal = formData.fechaInicio || (fechaInicio ? formatDateForBackend(fechaInicio) : '')
+      const fechaFinFinal = formData.fechaFin || (fechaFin ? formatDateForBackend(fechaFin) : '')
+      const estadoFinal = resolveAgendaEstado('CREADA', {
+        fechaInicio: fechaInicio || fechaInicioFinal,
+        fechaFin: fechaFin || fechaFinFinal,
+        horaInicio,
+        horaFin,
+        clienteId: formData.clienteId,
+        obraId: formData.obraId,
+        sectorComercial: formData.sectorComercial,
+        region: formData.region,
+        comuna: formData.comuna,
+        direccion: formData.direccion,
+        contactosCount: contactos.length,
+        serviciosCount: serviciosAgendados.length,
+        laboratoristasCount: laboratoristasAgendados.length
+      })
       console.log('Creando evento duplicado con estado:', estadoFinal)
 
       // Generar título automáticamente
@@ -901,14 +909,16 @@ const DuplicateEventSidebar = ({
 
       // Manejar el caso cuando no hay fecha de inicio
       let fechaFormateada = 'Sin fecha'
-      if (formData.fechaInicio) {
-        fechaFormateada = new Date(formData.fechaInicio).toLocaleDateString('es-ES')
+      if (fechaInicioFinal) {
+        fechaFormateada = new Date(fechaInicioFinal).toLocaleDateString('es-ES')
       }
 
       const tituloGenerado = `Visita ${cliente?.razonSocial} - ${serviciosPrincipales} (${fechaFormateada}) - DUPLICADA`
 
       const visitaData = {
         ...formData,
+        fechaInicio: fechaInicioFinal,
+        fechaFin: fechaFinFinal,
         titulo: tituloGenerado, // Usar el título generado con indicador de duplicación
         tipoVisita: 'EVENTO', // Las duplicaciones siempre son eventos únicos
         esRecurrente: false, // Las duplicaciones nunca son recurrentes
@@ -992,6 +1002,7 @@ const DuplicateEventSidebar = ({
             // Preparar datos para el evento de seguimiento (sin laboratoristas ni equipos)
             const eventoSeguimiento = {
               ...visitaData,
+              estado: 'CREADA',
               titulo: `Seguimiento ${cliente?.razonSocial} - ${servicio2003.nombre} (${fechaSeguimiento.toLocaleDateString('es-ES')}) - DUPLICADA`,
               fechaInicio: formatDateForBackendPreserveTime(fechaSeguimiento),
               fechaFin: formatDateForBackendPreserveTime(fechaFinSeguimiento),
@@ -1041,7 +1052,7 @@ const DuplicateEventSidebar = ({
       }
 
       // Mostrar mensaje de éxito (se podría implementar un toast o snackbar)
-      console.log('Visita duplicada exitosamente con estado CREADA')
+      console.log('Visita duplicada exitosamente con estado:', estadoFinal)
     } catch (error: any) {
       console.error('Error:', error)
       alert(error?.message || 'Error al duplicar la visita')
@@ -1396,13 +1407,27 @@ const DuplicateEventSidebar = ({
                     value={fechaInicio}
                     onChange={newDate => {
                       if (newDate) {
-                        setFechaInicio(newDate)
-                        // Si la fecha de término está vacía, usamos la misma fecha
-                        if (!fechaFin) {
-                          const endDate = new Date(newDate)
-                          endDate.setHours(newDate.getHours() + 1)
-                          setFechaFin(endDate)
+                        const updatedStart = new Date(newDate)
+                        if (horaInicio) {
+                          const [startH, startM] = horaInicio.split(':').map(Number)
+                          if (!isNaN(startH) && !isNaN(startM)) {
+                            updatedStart.setHours(startH, startM, 0, 0)
+                          }
                         }
+                        setFechaInicio(updatedStart)
+
+                        const endDate = new Date(updatedStart)
+                        if (horaFin) {
+                          const [endH, endM] = horaFin.split(':').map(Number)
+                          if (!isNaN(endH) && !isNaN(endM)) {
+                            endDate.setHours(endH, endM, 0, 0)
+                          }
+                        } else if (fechaFin) {
+                          endDate.setHours(fechaFin.getHours(), fechaFin.getMinutes(), 0, 0)
+                        } else {
+                          endDate.setHours(updatedStart.getHours() + 1, updatedStart.getMinutes(), 0, 0)
+                        }
+                        setFechaFin(endDate)
                       }
                     }}
                     slotProps={{
@@ -1440,10 +1465,22 @@ const DuplicateEventSidebar = ({
                     console.log('Cambiando hora inicio:', newHoraInicio, 'Nueva fecha:', newDate)
                     setFechaInicio(newDate)
 
-                    // Siempre actualizar fecha fin para mantener al menos 1 hora de diferencia
-                    const endDate = new Date(newDate)
-                    endDate.setHours(newDate.getHours() + 1, newDate.getMinutes(), 0, 0)
-                    setFechaFin(endDate)
+                    // Si no hay hora de término definida, proponer 1 hora después y mantener sincronizado fechaFin
+                    if (!horaFin) {
+                      const endDate = new Date(newDate)
+                      endDate.setHours(newDate.getHours() + 1, newDate.getMinutes(), 0, 0)
+                      setFechaFin(endDate)
+                      setHoraFin(
+                        `${endDate.getHours().toString().padStart(2, '0')}:${endDate.getMinutes().toString().padStart(2, '0')}`
+                      )
+                    } else {
+                      const [endH, endM] = horaFin.split(':').map(Number)
+                      if (!isNaN(endH) && !isNaN(endM)) {
+                        const endDate = new Date(newDate)
+                        endDate.setHours(endH, endM, 0, 0)
+                        setFechaFin(endDate)
+                      }
+                    }
                   }}
                   InputLabelProps={{
                     shrink: true

@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server'
 
+import type { EstadoAgenda } from '@prisma/client'
+
 import { prisma } from '@/lib/prisma'
+import { resolveAgendaEstado } from '@/utils/agendaStatusUtils'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -14,7 +17,9 @@ export async function POST(request: Request, { params }: { params: { id: string 
     const existeAgenda = await prisma.agenda.findUnique({
       where: { id },
       include: {
-        asignados: true
+        asignados: true,
+        servicios: true,
+        contactos: true
       }
     })
 
@@ -70,13 +75,35 @@ export async function POST(request: Request, { params }: { params: { id: string 
     })
 
     // Crear nuevas asignaciones
-    const asignaciones = await prisma.agendaAsignado.createMany({
+    await prisma.agendaAsignado.createMany({
       data: laboratoristas.map((userId: string) => ({
         agendaId: id,
         userId,
         esPrincipal: false
       }))
     })
+
+    // Si estaba en CREADA y ahora cumple campos obligatorios + laboratorista (incluyendo hora 00:00), pasa a AGENDADA
+    const nuevoEstado = resolveAgendaEstado(existeAgenda.estado, {
+      fechaInicio: existeAgenda.fechaInicio,
+      fechaFin: existeAgenda.fechaFin,
+      clienteId: existeAgenda.clienteId,
+      obraId: existeAgenda.obraId,
+      sectorComercial: existeAgenda.sectorComercial,
+      region: existeAgenda.region,
+      comuna: existeAgenda.comuna,
+      direccion: existeAgenda.direccion,
+      contactosCount: existeAgenda.contactos.length,
+      serviciosCount: existeAgenda.servicios.length,
+      laboratoristasCount: laboratoristas.length
+    }) as EstadoAgenda
+
+    if (nuevoEstado !== existeAgenda.estado) {
+      await prisma.agenda.update({
+        where: { id },
+        data: { estado: nuevoEstado }
+      })
+    }
 
     // Obtener la agenda actualizada con las nuevas asignaciones
     const agendaActualizada = await prisma.agenda.findUnique({

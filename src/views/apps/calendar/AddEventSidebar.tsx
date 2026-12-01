@@ -47,6 +47,7 @@ import AddContact from '@/views/apps/contacts/list/AddContact'
 import type { ContactType } from '@/types/apps/contactTypes'
 import { SECTORES_COMERCIALES } from '@/constants/sectoresComerciales'
 import { formatDateForBackend, formatDateForBackendPreserveTime } from '@/utils/dateUtils'
+import { resolveAgendaEstado, validateAgendaForAgendada } from '@/utils/agendaStatusUtils'
 import RecurringEventModal, { RecurringEventData } from './modals/RecurringEventModal'
 import { generateRecurringEventInstances, validateRecurringConfig } from '@/utils/recurringEventUtils'
 
@@ -888,42 +889,36 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
         throw new Error(`Por favor complete los siguientes campos: ${camposFaltantes.join(', ')}`)
       }
 
-      // Lógica para determinar el estado automáticamente
-      let estadoFinal = estado
-
-      // Si el estado actual es CREADA, verificar si se cumplen las condiciones para cambiar a AGENDADA
-      if (estado === 'CREADA') {
-        const tieneFechaInicio = !!formData.fechaInicio
-        const tieneFechaFin = !!formData.fechaFin
-        const tieneHoraInicio = !!fechaInicio && (fechaInicio.getHours() !== 0 || fechaInicio.getMinutes() !== 0)
-        const tieneHoraFin = !!fechaFin && (fechaFin.getHours() !== 0 || fechaFin.getMinutes() !== 0)
-        const tieneLaboratoristas = laboratoristasAgendados.length > 0
-
-        // Si se cumplen todas las condiciones, cambiar a AGENDADA
-        if (tieneFechaInicio && tieneFechaFin && tieneHoraInicio && tieneHoraFin && tieneLaboratoristas) {
-          estadoFinal = 'AGENDADA'
-          console.log('Creando evento con estado AGENDADA - se cumplen todas las condiciones')
-        } else {
-          console.log('Creando evento con estado CREADA - no se cumplen todas las condiciones:', {
-            tieneFechaInicio,
-            tieneFechaFin,
-            tieneHoraInicio,
-            tieneHoraFin,
-            tieneLaboratoristas
-          })
-        }
-      }
+      // Lógica para determinar el estado automáticamente:
+      // si tiene los campos obligatorios y al menos un laboratorista (incluyendo hora 00:00), pasa a AGENDADA
+      const fechaInicioFinal = formData.fechaInicio || (fechaInicio ? formatDateForBackendPreserveTime(fechaInicio) : '')
+      const fechaFinFinal = formData.fechaFin || (fechaFin ? formatDateForBackendPreserveTime(fechaFin) : '')
+      const estadoFinal = resolveAgendaEstado(estado, {
+        fechaInicio: fechaInicio || fechaInicioFinal,
+        fechaFin: fechaFin || fechaFinFinal,
+        clienteId: formData.clienteId,
+        obraId: formData.obraId,
+        sectorComercial: formData.sectorComercial,
+        region: formData.region,
+        comuna: formData.comuna,
+        direccion: formData.direccion,
+        contactosCount: contactos.length,
+        serviciosCount: serviciosAgendados.length,
+        laboratoristasCount: laboratoristasAgendados.length
+      })
 
       // Generar título automáticamente
       const cliente = clientes.find(c => c.clienteId === formData.clienteId)
       const serviciosPrincipales = serviciosAgendados.map(s => s.servicio).join(', ')
-      const fechaFormateada = new Date(formData.fechaInicio).toLocaleDateString('es-ES')
+      const fechaFormateada = new Date(fechaInicioFinal).toLocaleDateString('es-ES')
 
       const tituloGenerado = `Visita ${cliente?.razonSocial} - ${serviciosPrincipales} (${fechaFormateada})`
 
       // Preparar datos para enviar
       const visitaData = {
         ...formData,
+        fechaInicio: fechaInicioFinal,
+        fechaFin: fechaFinFinal,
         titulo: tituloGenerado,
         estado: estadoFinal,
         referencia: selectedReferencia,
@@ -995,6 +990,7 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
           // Preparar datos para el evento de seguimiento (sin laboratoristas ni equipos)
           const eventoSeguimiento = {
             ...visitaData,
+            estado: 'CREADA',
             titulo: `Seguimiento ${clientes.find(c => c.clienteId === formData.clienteId)?.razonSocial} - ${servicio2003.nombre} (${fechaSeguimiento.toLocaleDateString('es-ES')})`,
             fechaInicio: formatDateForBackendPreserveTime(fechaSeguimiento),
             fechaFin: formatDateForBackendPreserveTime(fechaFinSeguimiento),
@@ -1041,22 +1037,22 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
 
     // Mostrar mensaje informativo si el evento quedó con estado CREADA por falta de campos
     if (estadoFinal === 'CREADA') {
-      const camposFaltantes = []
+      const { missingFields } = validateAgendaForAgendada({
+        fechaInicio: fechaInicio || visitaData.fechaInicio,
+        fechaFin: fechaFin || visitaData.fechaFin,
+        clienteId: formData.clienteId,
+        obraId: formData.obraId,
+        sectorComercial: formData.sectorComercial,
+        region: formData.region,
+        comuna: formData.comuna,
+        direccion: formData.direccion,
+        contactosCount: contactos.length,
+        serviciosCount: serviciosAgendados.length,
+        laboratoristasCount: laboratoristasAgendados.length
+      })
 
-      const tieneFechaInicio = !!formData.fechaInicio
-      const tieneFechaFin = !!formData.fechaFin
-      const tieneHoraInicio = !!fechaInicio && (fechaInicio.getHours() !== 0 || fechaInicio.getMinutes() !== 0)
-      const tieneHoraFin = !!fechaFin && (fechaFin.getHours() !== 0 || fechaFin.getMinutes() !== 0)
-      const tieneLaboratoristas = laboratoristasAgendados.length > 0
-
-      if (!tieneFechaInicio) camposFaltantes.push('Fecha de inicio')
-      if (!tieneFechaFin) camposFaltantes.push('Fecha de fin')
-      if (!tieneHoraInicio) camposFaltantes.push('Hora de inicio')
-      if (!tieneHoraFin) camposFaltantes.push('Hora de fin')
-      if (!tieneLaboratoristas) camposFaltantes.push('Laboratoristas')
-
-      if (camposFaltantes.length > 0) {
-        toast(`ℹ️ El evento se creó con estado "Creada". Para que pase a "Agendada" debe completar: ${camposFaltantes.join(', ')}`, {
+      if (missingFields.length > 0) {
+        toast(`ℹ️ El evento se creó con estado "Creada". Para que pase a "Agendada" debe completar: ${missingFields.join(', ')}`, {
           duration: 6000,
           style: {
             background: '#e3f2fd',
@@ -1250,9 +1246,23 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
       const cliente = clientes.find(c => c.clienteId === formData.clienteId)
       const serviciosPrincipales = serviciosAgendados.map(s => s.servicio).join(', ')
 
+      const estadoRecurrente = resolveAgendaEstado('CREADA', {
+        fechaInicio: recurringData.fechaInicio,
+        fechaFin: recurringData.fechaFin,
+        clienteId: formData.clienteId,
+        obraId: formData.obraId,
+        sectorComercial: formData.sectorComercial,
+        region: formData.region,
+        comuna: formData.comuna,
+        direccion: formData.direccion,
+        contactosCount: contactos.length,
+        serviciosCount: serviciosAgendados.length,
+        laboratoristasCount: laboratoristasAgendados.length
+      })
+
       const baseEventData = {
         ...formData,
-        estado: 'CREADA', // Los eventos recurrentes siempre se crean con estado CREADA
+        estado: estadoRecurrente,
         referencia: selectedReferencia,
         georreferencia: selectedGeorreferencia,
         servicios: serviciosAgendados.map(servicio => ({
@@ -1635,14 +1645,16 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                   : ''
               }
               onChange={e => {
+                if (!e.target.value) return
                 const [hours, minutes] = e.target.value.split(':').map(Number)
+                if (isNaN(hours) || isNaN(minutes)) return
                 const newDate = fechaInicio ? new Date(fechaInicio) : new Date()
-                newDate.setHours(hours, minutes)
+                newDate.setHours(hours, minutes, 0, 0)
                 setFechaInicio(newDate)
 
                 // Siempre actualizar fecha fin para mantener al menos 1 hora de diferencia
                 const endDate = new Date(newDate)
-                endDate.setHours(newDate.getHours() + 1)
+                endDate.setHours(newDate.getHours() + 1, newDate.getMinutes(), 0, 0)
                 setFechaFin(endDate)
               }}
               InputLabelProps={{
@@ -1663,9 +1675,11 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                   : ''
               }
               onChange={e => {
+                if (!e.target.value) return
                 const [hours, minutes] = e.target.value.split(':').map(Number)
+                if (isNaN(hours) || isNaN(minutes)) return
                 const newDate = fechaFin ? new Date(fechaFin) : new Date(fechaInicio || new Date())
-                newDate.setHours(hours, minutes)
+                newDate.setHours(hours, minutes, 0, 0)
                 setFechaFin(newDate)
               }}
               InputLabelProps={{

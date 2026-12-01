@@ -45,6 +45,7 @@ import { toast } from 'react-hot-toast'
 // Hooks
 import { useRegionesYComunas } from '@/hooks/useRegionesYComunas'
 import { formatDateForBackend, formatBackendDateForInput, parseDateFromBackend } from '@/utils/dateUtils'
+import { resolveAgendaEstado } from '@/utils/agendaStatusUtils'
 
 // Types
 interface EditEventSidebarProps {
@@ -840,31 +841,23 @@ const EditEventSidebar = ({
         throw new Error(`Por favor complete los siguientes campos: ${camposFaltantes.join(', ')}`)
       }
 
-      // Lógica para cambiar estado de CREADA a AGENDADA
-      let nuevoEstado = estado
-
-      // Si el estado actual es CREADA, verificar si se cumplen las condiciones para cambiar a AGENDADA
-      if (estado === 'CREADA') {
-        const tieneFechaInicio = !!formData.fechaInicio
-        const tieneFechaFin = !!formData.fechaFin
-        const tieneHoraInicio = !!horaInicio
-        const tieneHoraFin = !!horaFin
-        const tieneLaboratoristas = laboratoristasAgendados.length > 0
-
-        // Si se cumplen todas las condiciones, cambiar a AGENDADA
-        if (tieneFechaInicio && tieneFechaFin && tieneHoraInicio && tieneHoraFin && tieneLaboratoristas) {
-          nuevoEstado = 'AGENDADA'
-          console.log('Cambiando estado de CREADA a AGENDADA - se cumplen todas las condiciones')
-        } else {
-          console.log('Estado permanece CREADA - no se cumplen todas las condiciones:', {
-            tieneFechaInicio,
-            tieneFechaFin,
-            tieneHoraInicio,
-            tieneHoraFin,
-            tieneLaboratoristas
-          })
-        }
-      }
+      // Lógica para cambiar estado de CREADA a AGENDADA:
+      // si tiene los campos obligatorios y al menos un laboratorista (incluyendo hora 00:00), pasa a AGENDADA
+      const nuevoEstado = resolveAgendaEstado(estado, {
+        fechaInicio: fechaInicio || formData.fechaInicio,
+        fechaFin: fechaFin || formData.fechaFin,
+        horaInicio,
+        horaFin,
+        clienteId: formData.clienteId,
+        obraId: formData.obraId,
+        sectorComercial: formData.sectorComercial,
+        region: formData.region,
+        comuna: formData.comuna,
+        direccion: formData.direccion,
+        contactosCount: contactos.length,
+        serviciosCount: serviciosAgendados.length,
+        laboratoristasCount: laboratoristasAgendados.length
+      })
 
       // Generar título automáticamente
       const cliente = clientes.find(c => c.clienteId === formData.clienteId)
@@ -957,6 +950,7 @@ const EditEventSidebar = ({
             // Preparar datos para el evento de seguimiento (sin laboratoristas ni equipos)
             const eventoSeguimiento = {
               ...visitaData,
+              estado: 'CREADA',
               titulo: `Seguimiento ${cliente?.razonSocial} - ${servicio2003.nombre} (${fechaSeguimiento.toLocaleDateString('es-ES')})`,
               fechaInicio: formatDateForBackendPreserveTime(fechaSeguimiento),
               fechaFin: formatDateForBackendPreserveTime(fechaFinSeguimiento),

@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server'
 
+import type { EstadoAgenda } from '@prisma/client'
+
 import { prisma } from '@/lib/prisma'
+import { resolveAgendaEstado } from '@/utils/agendaStatusUtils'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -38,6 +41,27 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       return new Date(dateString)
     }
 
+    const fechaInicioParsed = parseLocalDate(data.fechaInicio)
+    const fechaFinParsed = parseLocalDate(data.fechaFin)
+    const serviciosList = Array.isArray(data.servicios) ? data.servicios : []
+    const laboratoristasList = Array.isArray(data.laboratoristas) ? data.laboratoristas : []
+    const equiposList = Array.isArray(data.equipos) ? data.equipos : []
+    const contactosList = Array.isArray(data.contactos) ? data.contactos : []
+
+    const estadoFinal = resolveAgendaEstado(data.estado || existeAgenda.estado, {
+      fechaInicio: fechaInicioParsed,
+      fechaFin: fechaFinParsed,
+      clienteId: data.clienteId,
+      obraId: data.obraId,
+      sectorComercial: data.sectorComercial,
+      region: data.region,
+      comuna: data.comuna,
+      direccion: data.direccion,
+      contactosCount: contactosList.length,
+      serviciosCount: serviciosList.length,
+      laboratoristasCount: laboratoristasList.length
+    }) as EstadoAgenda
+
     // Actualizar el evento con los nuevos datos
     const agendaActualizada = await prisma.agenda.update({
       where: { id },
@@ -45,8 +69,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
         titulo: data.titulo,
         tipoVisita: data.tipoVisita,
         esRecurrente: data.esRecurrente,
-        fechaInicio: parseLocalDate(data.fechaInicio),
-        fechaFin: parseLocalDate(data.fechaFin),
+        fechaInicio: fechaInicioParsed,
+        fechaFin: fechaFinParsed,
         clienteId: data.clienteId,
         obraId: data.obraId,
         solicitudId: data.solicitudId,
@@ -56,11 +80,11 @@ export async function PUT(request: Request, { params }: { params: { id: string }
         direccion: data.direccion || '',
         referencia: data.referencia || '',
         observaciones: data.observaciones,
-        estado: data.estado,
+        estado: estadoFinal,
 
         // Crear servicios relacionados
         servicios: {
-          create: data.servicios.map((servicio: any) => ({
+          create: serviciosList.map((servicio: any) => ({
             codigo: servicio.codigo,
             servicio: servicio.servicio,
             cantidad: servicio.cantidad,
@@ -71,7 +95,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
         // Crear asignaciones de laboratoristas
         asignados: {
-          create: data.laboratoristas.map((lab: any) => ({
+          create: laboratoristasList.map((lab: any) => ({
             userId: lab.id,
             esPrincipal: lab.esPrincipal || false
           }))
@@ -79,7 +103,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
         // Crear asignaciones de equipos
         equipos: {
-          create: data.equipos.map((equipo: any) => ({
+          create: equiposList.map((equipo: any) => ({
             equipoId: equipo.id,
             cantidad: equipo.cantidad || 1,
             observacion: equipo.observacion
@@ -88,14 +112,14 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
         // Crear contactos relacionados
         contactos: {
-          create: data.contactos?.map((contacto: any) => ({
+          create: contactosList.map((contacto: any) => ({
             nombre: contacto.nombre,
             rol: contacto.rol,
             email: contacto.email,
             telefono1: contacto.telefono1,
             telefono2: contacto.telefono2,
             isPrincipal: contacto.isPrincipal
-          })) || []
+          }))
         }
       },
       include: {

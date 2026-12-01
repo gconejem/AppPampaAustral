@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 
 import { alpha } from '@mui/material/styles'
 import Box from '@mui/material/Box'
@@ -160,7 +160,6 @@ console.log('🔍 Permisos agenda:', {
     SUSPENDIDA: false
   })
 
-  const [filteredEvents, setFilteredEvents] = useState<EventInput[]>([])
   const [calendarKey, setCalendarKey] = useState<number>(0)
   const [currentView, setCurrentView] = useState<string>('listMonth')
   const [calendarInitialDate, setCalendarInitialDate] = useState<Date>(() => {
@@ -749,8 +748,8 @@ console.log('🔍 Permisos agenda:', {
     }, 50)
   }
 
-  // Aplicar filtros cuando cambien los eventos o los filtros
-  useEffect(() => {
+  // Aplicar filtros de forma síncrona cuando cambien los eventos o los filtros
+  const filteredEvents = useMemo<EventInput[]>(() => {
     let filtered = [...events]
 
     // Filtrar por fecha solo si tenemos un rango específico o si estamos en vista de día/lista
@@ -873,9 +872,11 @@ console.log('🔍 Permisos agenda:', {
       })
     }
 
-    setFilteredEvents(filtered)
+    return filtered
+  }, [props.selectedDate, props.selectedDateRange, currentView, props.filters, events, statusFilters])
 
-    // Limpiar eventos seleccionados cuando cambian las fechas
+  // Limpiar eventos seleccionados cuando cambian las fechas, filtros o eventos
+  useEffect(() => {
     if (props.selectedDate || (props.selectedDateRange && props.selectedDateRange.start && props.selectedDateRange.end)) {
       setSelectedEvents([])
       setSelectAll(false)
@@ -1095,6 +1096,8 @@ console.log('🔍 Permisos agenda:', {
   }
 
   const handleBulkMenuAction = (action: string) => {
+    setSelectedEventId(null)
+
     switch (action) {
       case 'reprogramar':
         setReprogramarModalOpen(true)
@@ -2722,7 +2725,7 @@ console.log('🔍 Permisos agenda:', {
         url += `?${params.toString()}`
       }
 
-      const response = await fetch(url)
+      const response = await fetch(url, { cache: 'no-store' })
 
       if (!response.ok) throw new Error('Error al obtener eventos')
       const data = await response.json()
@@ -2744,13 +2747,13 @@ console.log('🔍 Permisos agenda:', {
           extendedProps: {
             estado: event.estado,
             cliente: event.cliente,
-            clienteId: event.cliente?.clienteId,
+            clienteId: event.clienteId ?? event.cliente?.clienteId,
             tipoVisita: event.tipoVisita,
             servicios: event.servicios,
             asignados: event.asignados,
             equipos: event.equipos,
             obra: event.obra,
-            obraId: event.obra?.obraId,
+            obraId: event.obraId ?? event.obra?.obraId,
             solicitud: event.solicitud,
             solicitudId: event.solicitud?.id || event.solicitudId,
             direccion: event.direccion,
@@ -2872,8 +2875,9 @@ console.log('🔍 Permisos agenda:', {
     // Solo ejecutar si el sidebar se está cerrando (era true y ahora es false)
     if (prevAddEventSidebarOpen.current && !props.addEventSidebarOpen) {
       // Usar un pequeño delay para asegurar que el evento se haya creado
-      setTimeout(() => {
-        fetchEvents()
+      setTimeout(async () => {
+        await fetchEvents()
+        setCalendarKey(prev => prev + 1)
       }, 100)
     }
     // Actualizar la referencia para el próximo ciclo
