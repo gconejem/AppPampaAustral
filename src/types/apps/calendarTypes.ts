@@ -50,7 +50,7 @@ export interface ServicioTerreno {
 }
 
 export interface CalendarFilters {
-  cliente: Cliente | null
+  clientes: Cliente[]
   obras: Obra[]
   laboratoristas: Laboratorista[]
   sectoresComerciales: string[]

@@ -788,11 +788,12 @@ console.log('🔍 Permisos agenda:', {
     // En vista semanal o mensual, no aplicamos filtro de fecha aquí porque 
     // el backend ya devuelve el rango correcto
 
-    // Filtrar por cliente
-    if (props.filters.cliente) {
+    // Filtrar por clientes
+    if (props.filters.clientes.length > 0) {
+      const clienteIds = props.filters.clientes.map(c => c.clienteId)
       filtered = filtered.filter(event => {
         const eventClienteId = event.extendedProps?.clienteId
-        return eventClienteId === props.filters.cliente?.clienteId
+        return eventClienteId && clienteIds.includes(eventClienteId)
       })
     }
 
@@ -2707,8 +2708,9 @@ console.log('🔍 Permisos agenda:', {
       }
 
       // Agregar parámetros de filtro
-      if (props.filters.cliente) {
-        params.append('clienteId', props.filters.cliente.clienteId.toString())
+      if (props.filters.clientes.length > 0) {
+        const clienteIds = props.filters.clientes.map(c => c.clienteId)
+        params.append('clienteIds', clienteIds.join(','))
       }
 
       if (props.filters.obras.length > 0) {
