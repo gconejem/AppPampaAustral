@@ -88,7 +88,16 @@ const AppCalendar = () => {
   // Hooks
   const dispatch = useDispatch()
   const calendarStore = useSelector((state: { calendarReducer: CalendarType }) => state.calendarReducer)
-  const mdAbove = useMediaQuery((theme: Theme) => theme.breakpoints.up('md'))
+  const lgAbove = useMediaQuery((theme: Theme) => theme.breakpoints.up('lg'))
+
+  const activeFiltersCount =
+    (filters.cliente ? 1 : 0) +
+    filters.obras.length +
+    filters.laboratoristas.length +
+    filters.sectoresComerciales.length +
+    filters.regiones.length +
+    filters.comunas.length +
+    filters.tiposEvento.length
 
   const handleLeftSidebarToggle = () => setLeftSidebarOpen(!leftSidebarOpen)
 
@@ -169,7 +178,7 @@ const AppCalendar = () => {
   return (
     <>
       <SidebarLeft
-        mdAbove={mdAbove}
+        mdAbove={lgAbove}
         dispatch={dispatch}
         calendarApi={calendarApi}
         calendarStore={calendarStore}
@@ -183,9 +192,12 @@ const AppCalendar = () => {
         onFilterChange={handleFilterChange}
         onClearAllFilters={handleClearAllFilters}
       />
-      <div className='p-5 pbe-0 flex-grow overflow-visible bg-backgroundPaper rounded'>
+      <div className='p-2 sm:p-4 lg:p-4 xl:p-5 pbe-0 flex-1 min-is-0 max-is-full overflow-x-hidden bg-backgroundPaper rounded'>
         <Calendar
           handleAddEventSidebarToggle={handleAddEventSidebarToggle}
+          handleLeftSidebarToggle={handleLeftSidebarToggle}
+          lgAbove={lgAbove}
+          activeFiltersCount={activeFiltersCount}
           addEventSidebarOpen={addEventSidebarOpen}
           selectedDate={selectedDate}
           selectedDateRange={selectedDateRange}

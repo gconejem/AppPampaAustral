@@ -70,6 +70,9 @@ export type SidebarLeftProps = {
 
 export type CalendarProps = {
   handleAddEventSidebarToggle: () => void
+  handleLeftSidebarToggle?: () => void
+  lgAbove?: boolean
+  activeFiltersCount?: number
   selectedDate?: Date | null
   selectedDateRange?: { start: Date | null; end: Date | null } | null
   filters: CalendarFilters

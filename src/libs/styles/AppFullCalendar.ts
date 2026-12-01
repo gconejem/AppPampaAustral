@@ -8,9 +8,14 @@ import type { Theme } from '@mui/material/styles'
 const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
   display: 'flex',
   position: 'relative',
+  width: '100%',
+  maxWidth: '100%',
+  minWidth: 0,
   borderRadius: 'var(--mui-shape-borderRadius)',
   '& .fc': {
     zIndex: 1,
+    width: '100%',
+    maxWidth: '100%',
 
     '.fc-col-header, .fc-daygrid-body, .fc-scrollgrid-sync-table, .fc-timegrid-body, .fc-timegrid-body table': {
       width: '100% !important'
@@ -105,6 +110,14 @@ const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
         '.fc-dayGridMonth-button, .fc-timeGridWeek-button, .fc-timeGridDay-button, & .fc-listMonth-button': {
           padding: theme.spacing(2.2, 6),
 
+          [theme.breakpoints.down('xl')]: {
+            padding: theme.spacing(1.5, 3)
+          },
+          [theme.breakpoints.down('sm')]: {
+            padding: theme.spacing(1, 2),
+            fontSize: '0.75rem'
+          },
+
           '&:last-of-type, &:first-of-type': {
             borderRadius: 'var(--mui-shape-borderRadius)'
           },
@@ -122,8 +135,23 @@ const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
         marginLeft: 0
       },
       '& .fc-toolbar-title': {
-        marginInline: theme.spacing(4),
-        ...theme.typography.h4
+        marginInline: theme.spacing(2),
+        ...theme.typography.h4,
+        [theme.breakpoints.down('xl')]: {
+          fontSize: '1.25rem',
+          marginInline: theme.spacing(1)
+        },
+        [theme.breakpoints.down('sm')]: {
+          fontSize: '1.05rem',
+          marginInline: 0
+        }
+      },
+      [theme.breakpoints.down('sm')]: {
+        '&.fc-header-toolbar': {
+          justifyContent: 'center',
+          rowGap: theme.spacing(2),
+          marginBottom: theme.spacing(3)
+        }
       },
       '.fc-button:empty:not(.fc-sidebarToggle-button), & .fc-toolbar-chunk:empty': {
         display: 'none'
@@ -141,7 +169,7 @@ const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
         borderInline: 0
       }
     },
-    '& colgroup col': {
+    '& .fc-timegrid colgroup col': {
       width: '60px !important'
     },
 
@@ -259,8 +287,13 @@ const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
     },
 
     '& .fc-view-harness': {
-      minHeight: '650px',
-      margin: theme.spacing(0, -5.25)
+      minHeight: '500px',
+      width: '100%',
+      maxWidth: '100%',
+      margin: 0,
+      [theme.breakpoints.up('md')]: {
+        minHeight: '650px'
+      }
     },
 
     // Calendar Head
@@ -411,7 +444,15 @@ const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
       },
       '& .fc-list-day-cushion': {
         background: 'transparent',
-        padding: theme.spacing(2, 4)
+        padding: theme.spacing(2, 3),
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: theme.spacing(2),
+        flexWrap: 'wrap',
+        '&::after': {
+          display: 'none'
+        }
       },
       '.fc-list-event': {
         cursor: 'pointer',
@@ -433,7 +474,8 @@ const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
         '& .fc-list-day-text, & .fc-list-day-side-text': {
           ...theme.typography.body1,
           fontWeight: 500,
-          textDecoration: 'none'
+          textDecoration: 'none',
+          float: 'none'
         },
 
         '&  >  *': {
@@ -455,6 +497,8 @@ const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
         borderTop: '1px solid var(--mui-palette-divider)'
       },
       '.fc-list-table': {
+        width: '100% !important',
+        tableLayout: 'fixed !important',
         borderBottom: '1px solid var(--mui-palette-divider)'
       }
     },

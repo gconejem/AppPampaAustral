@@ -9,7 +9,7 @@ import AppFullCalendar from '@/libs/styles/AppFullCalendar'
 
 const CalendarApp = () => {
   return (
-    <Card className='overflow-visible'>
+    <Card className='overflow-visible is-full max-is-full'>
       <AppFullCalendar className='app-calendar'>
         <CalendarWrapper />
       </AppFullCalendar>

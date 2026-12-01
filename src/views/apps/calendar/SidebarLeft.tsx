@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography'
 import FormControl from '@mui/material/FormControl'
 import SearchIcon from '@mui/icons-material/Search'
 import ClearIcon from '@mui/icons-material/Clear'
-import { TextField, InputAdornment, Autocomplete } from '@mui/material'
+import { TextField, InputAdornment, Autocomplete, IconButton } from '@mui/material'
 import Box from '@mui/material/Box'
 
 // Third-party imports
@@ -263,55 +263,76 @@ const SidebarLeft = (props: SidebarLeftProps) => {
       onClose={handleLeftSidebarToggle}
       variant={mdAbove ? 'permanent' : 'temporary'}
       ModalProps={{
-        disablePortal: true,
+        disablePortal: mdAbove,
         disableAutoFocus: true,
-        disableScrollLock: true,
+        disableScrollLock: mdAbove,
         keepMounted: true // Better open performance on mobile.
       }}
-      className={classnames('block', { static: mdAbove, absolute: !mdAbove })}
+      className={classnames('block shrink-0', { static: mdAbove, absolute: !mdAbove })}
       PaperProps={{
-        className: classnames('items-start is-[280px] shadow-none rounded rounded-se-none rounded-ee-none', {
-          static: mdAbove,
-          absolute: !mdAbove
+        className: classnames('items-start shadow-none rounded rounded-se-none rounded-ee-none', {
+          static: mdAbove
         })
       }}
       sx={{
-        zIndex: 3,
+        zIndex: mdAbove ? 3 : 1200,
         '& .MuiDrawer-paper': {
-          zIndex: mdAbove ? 2 : 'drawer'
+          width: { xs: 280, lg: 245, xl: 280 },
+          maxWidth: '85vw',
+          zIndex: mdAbove ? 2 : 'drawer',
+          boxSizing: 'border-box',
+          borderRight: mdAbove ? '1px solid var(--mui-palette-divider)' : 'none'
         },
         '& .MuiBackdrop-root': {
-          borderRadius: 1,
-          position: 'absolute'
+          borderRadius: mdAbove ? 1 : 0
         }
       }}
     >
+      {/* Header para cerrar en móvil/tablet */}
+      {!mdAbove && (
+        <Box
+          sx={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            px: 4,
+            pt: 3,
+            pb: 1
+          }}
+        >
+          <Typography variant='h6'>Filtros y Acciones</Typography>
+          <IconButton size='small' onClick={handleLeftSidebarToggle} aria-label='Cerrar filtros'>
+            <ClearIcon fontSize='small' />
+          </IconButton>
+        </Box>
+      )}
+
       {/* Botón Añadir Cita */}
-      <div className='is-full p-5'>
+      <div className='is-full p-4 xl:p-5'>
         <Button
           disabled={soloLectura}
           fullWidth
           variant='contained'
-          onClick={handleSidebarToggleSidebar}
+          onClick={() => {
+            if (!mdAbove) handleLeftSidebarToggle()
+            handleSidebarToggleSidebar()
+          }}
           startIcon={<i className='ri-add-line' />}
         >
           Añadir Cita
         </Button>
       </div>
 
-
-
       {/* Sección de Rango de Fechas */}
-      <Box sx={{ px: 5 }}>
-        <div className='flex flex-col p-5 is-full'>
-          <PickersRange onRangeChange={onRangeSelect} />
-        </div>
-      </Box>
+      <div className='flex flex-col px-4 xl:px-5 pb-4 is-full'>
+        <PickersRange onRangeChange={onRangeSelect} />
+      </div>
 
       <Divider className='is-full' />
 
       {/* Sección de Filtros */}
-      <div className='flex flex-col p-5 is-full'>
+      <div className='flex flex-col p-4 xl:p-5 is-full'>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
           <Typography variant='h6'>
             Filtros

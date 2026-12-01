@@ -88,6 +88,7 @@ interface SelectedEvent {
 
 const Calendar = (props: CalenderProps) => {
   const calendarRef = useRef<FullCalendar>(null)
+  const overflowTooltipRef = useRef<HTMLDivElement | null>(null)
   const [eventMenuAnchorEl, setEventMenuAnchorEl] = useState<null | HTMLElement>(null)
   const [bulkEditMenuAnchorEl, setBulkEditMenuAnchorEl] = useState<null | HTMLElement>(null)
   const [events, setEvents] = useState<EventInput[]>([])
@@ -169,6 +170,85 @@ console.log('🔍 Permisos agenda:', {
   })
 
   const { enqueueSnackbar } = useSnackbar()
+
+  const hideOverflowTooltip = useCallback(() => {
+    const tooltip = overflowTooltipRef.current
+    if (tooltip) {
+      tooltip.style.opacity = '0'
+      tooltip.style.visibility = 'hidden'
+    }
+  }, [])
+
+  const attachOverflowTooltip = useCallback(
+    (el: HTMLElement, text: string) => {
+      if (!text) return
+      el.style.setProperty('pointer-events', 'auto', 'important')
+
+      el.addEventListener('mouseenter', () => {
+        if (el.scrollWidth <= el.clientWidth + 1) return
+
+        let tooltip = overflowTooltipRef.current
+        if (!tooltip) {
+          tooltip = document.createElement('div')
+          tooltip.style.cssText = `
+            position: fixed;
+            background: rgba(33, 33, 33, 0.94);
+            color: #fff;
+            padding: 6px 10px;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 400;
+            line-height: 1.4;
+            z-index: 10000;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.15s ease;
+            pointer-events: none;
+            max-width: min(420px, calc(100vw - 24px));
+            white-space: normal;
+            word-break: break-word;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+          `
+          document.body.appendChild(tooltip)
+          overflowTooltipRef.current = tooltip
+        }
+
+        tooltip.textContent = text
+        tooltip.style.visibility = 'visible'
+        tooltip.style.opacity = '0'
+
+        const rect = el.getBoundingClientRect()
+        const tooltipWidth = tooltip.offsetWidth
+        const tooltipHeight = tooltip.offsetHeight
+        const left = Math.max(12, Math.min(rect.left, window.innerWidth - tooltipWidth - 12))
+        let top = rect.top - tooltipHeight - 8
+        if (top < 8) {
+          top = rect.bottom + 8
+        }
+
+        tooltip.style.left = `${left}px`
+        tooltip.style.top = `${top}px`
+        tooltip.style.opacity = '1'
+      })
+
+      el.addEventListener('mouseleave', hideOverflowTooltip)
+    },
+    [hideOverflowTooltip]
+  )
+
+  useEffect(() => {
+    window.addEventListener('scroll', hideOverflowTooltip, true)
+    window.addEventListener('mousedown', hideOverflowTooltip)
+
+    return () => {
+      window.removeEventListener('scroll', hideOverflowTooltip, true)
+      window.removeEventListener('mousedown', hideOverflowTooltip)
+      if (overflowTooltipRef.current) {
+        overflowTooltipRef.current.remove()
+        overflowTooltipRef.current = null
+      }
+    }
+  }, [hideOverflowTooltip])
 
 
   // Helper function to format date to YYYY-MM-DD in local timezone
@@ -1594,7 +1674,7 @@ console.log('🔍 Permisos agenda:', {
               width: 100%;
               cursor: default !important;
               background-color: transparent !important;
-              height: 60px !important;
+              height: auto !important;
               pointer-events: none !important;
             `
             row.classList.remove('fc-event-clickable')
@@ -1768,24 +1848,14 @@ console.log('🔍 Permisos agenda:', {
 
             const actionContainer = document.createElement('div')
 
-            actionContainer.className = 'fc-list-event-actions'
+            actionContainer.className = 'fc-list-event-actions fc-agenda-actions-row'
             actionContainer.style.cssText = `
-              display: flex;
-              align-items: center;
-              justify-content: space-between;
-              width: 100%;
               pointer-events: auto !important;
             `
 
             // Contenedor para las acciones (centrado)
             const actionsCenterContainer = document.createElement('div')
-            actionsCenterContainer.style.cssText = `
-              display: flex;
-              align-items: center;
-              gap: 8px;
-              flex: 1;
-              justify-content: center;
-            `
+            actionsCenterContainer.className = 'fc-agenda-actions-buttons'
             actionsCenterContainer.appendChild(viewButton)
             actionsCenterContainer.appendChild(editButton)
             actionsCenterContainer.appendChild(personButton)
@@ -1793,13 +1863,7 @@ console.log('🔍 Permisos agenda:', {
 
             // Contenedor para el nombre del laboratorista (derecha)
             const laboratoristaContainer = document.createElement('div')
-            laboratoristaContainer.style.cssText = `
-              display: flex;
-              align-items: center;
-              justify-content: flex-end;
-              min-width: 120px;
-              margin-left: 16px;
-            `
+            laboratoristaContainer.className = 'fc-agenda-lab-col'
 
             // Obtener el primer laboratorista asignado
             const asignados = info.event.extendedProps?.asignados || []
@@ -1811,21 +1875,16 @@ console.log('🔍 Permisos agenda:', {
                 'Laboratorista'
 
               const laboratoristaText = document.createElement('div')
-              laboratoristaText.style.cssText = `
-                font-size: 0.75rem;
-                color: #666;
-                font-weight: 500;
-                white-space: nowrap;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                max-width: 100px;
-              `
+              laboratoristaText.className = 'fc-agenda-lab-name'
               laboratoristaText.textContent = nombreLaboratorista
+              attachOverflowTooltip(laboratoristaText, nombreLaboratorista)
               laboratoristaContainer.appendChild(laboratoristaText)
             }
 
             actionContainer.appendChild(actionsCenterContainer)
-            actionContainer.appendChild(laboratoristaContainer)
+            if (asignados.length > 0) {
+              actionContainer.appendChild(laboratoristaContainer)
+            }
 
             // Crear la columna de checkbox como botón simple
             const checkboxCell = document.createElement('div')
@@ -1910,15 +1969,7 @@ console.log('🔍 Permisos agenda:', {
 
             // Ajustar estilos de las columnas existentes
             if (timeCol instanceof HTMLElement) {
-              timeCol.style.cssText = `
-                width: 150px;
-                min-width: 150px;
-                padding: 16px 8px;
-                vertical-align: middle;
-                display: flex;
-                flex-direction: column;
-                gap: 4px;
-              `
+              timeCol.style.display = 'none'
             }
 
             if (dotCol instanceof HTMLElement) {
@@ -1926,14 +1977,14 @@ console.log('🔍 Permisos agenda:', {
             }
 
             if (titleCol instanceof HTMLElement) {
+              titleCol.setAttribute('colspan', '3')
               titleCol.style.cssText = `
                 width: 100%;
+                max-width: 100%;
                 position: relative;
-                padding: 16px 8px;
+                padding: 12px;
                 vertical-align: middle;
-                display: flex;
-                flex-direction: column;
-                gap: 12px;
+                box-sizing: border-box;
               `
 
               // Obtener los datos del evento
@@ -1983,25 +2034,15 @@ console.log('🔍 Permisos agenda:', {
               // Limpiar el contenido original
               titleCol.textContent = ''
 
-              const infoContainer = document.createElement('div')
+              const eventCardWrapper = document.createElement('div')
+              eventCardWrapper.className = 'fc-agenda-event-card'
 
-              infoContainer.style.cssText = `
-                display: flex;
-                align-items: center;
-                gap: 24px;
-                width: 100%;
-                min-width: 0;
-                justify-content: space-between;
-              `
+              const infoContainer = document.createElement('div')
+              infoContainer.className = 'fc-agenda-event-main'
 
               // Crear el contenedor de fecha y checkbox
               const dateCheckboxContainer = document.createElement('div')
-              dateCheckboxContainer.style.cssText = `
-                min-width: 150px;
-                display: flex;
-                align-items: center;
-                gap: 12px;
-              `
+              dateCheckboxContainer.className = 'fc-agenda-date-col'
 
               // Agregar el checkbox al contenedor de fecha
               dateCheckboxContainer.appendChild(checkboxCell)
@@ -2011,32 +2052,30 @@ console.log('🔍 Permisos agenda:', {
               dateContainer.style.cssText = `
                 display: flex;
                 flex-direction: column;
-                gap: 4px;
+                gap: 2px;
+                min-width: 0;
               `
               dateContainer.innerHTML = `
                 <div style="
-                  font-size: 0.875rem;
+                  font-size: 0.8125rem;
                   color: #666;
                   font-weight: 500;
+                  white-space: nowrap;
                 ">${dayName} ${dayNumber}</div>
                 <div style="
-                  font-size: 0.875rem;
+                  font-size: 0.8125rem;
                   color: #333;
+                  white-space: nowrap;
                 ">${timeRange}</div>
               `
               dateCheckboxContainer.appendChild(dateContainer)
 
               // Crear el contenedor de información del cliente/obra
               const clienteObraContainer = document.createElement('div')
-              clienteObraContainer.style.cssText = `
-                flex: 0.9;
-                display: flex;
-                flex-direction: column;
-                gap: 4px;
-                min-width: 0;
-              `
+              clienteObraContainer.className = 'fc-agenda-client-col'
 
               // Crear elemento del cliente con comuna
+              const clienteText = `${numeroObra} - ${comuna} - ${cliente}`
               const clienteDiv = document.createElement('div')
               clienteDiv.style.cssText = `
                 font-size: 0.875rem;
@@ -2045,48 +2084,39 @@ console.log('🔍 Permisos agenda:', {
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
+                max-width: 100%;
               `
-              clienteDiv.textContent = `${numeroObra} - ${comuna} - ${cliente}`
+              clienteDiv.textContent = clienteText
+              attachOverflowTooltip(clienteDiv, clienteText)
               clienteObraContainer.appendChild(clienteDiv)
 
               // Crear elemento de la obra
               const obraDiv = document.createElement('div')
               obraDiv.style.cssText = `
-                font-size: 0.875rem;
+                font-size: 0.8125rem;
                 color: #666;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
+                max-width: 100%;
               `
-              // Truncar el nombre de la obra a 50 caracteres máximo
-              const obraTruncada = obra.length > 50 ? obra.substring(0, 50) + '...' : obra
-              obraDiv.textContent = obraTruncada
+              obraDiv.textContent = obra
+              attachOverflowTooltip(obraDiv, obra)
               clienteObraContainer.appendChild(obraDiv)
-
-
 
               // Crear el contenedor del estado
               const estadoContainer = document.createElement('div')
-              estadoContainer.style.cssText = `
-                  display: flex;
-                  align-items: center;
-                  justify-content: flex-end;
-                  gap: 16px;
-                  pointer-events: auto;
-                  flex-shrink: 0;
-                  margin-left: auto;
-                  width: 120px;
-                  min-width: 120px;
-                `
+              estadoContainer.className = 'fc-agenda-status-col'
               estadoContainer.innerHTML = `
                 <div style="
-                  padding: 4px 12px;
+                  padding: 4px 10px;
                   border-radius: 16px;
-                  font-size: 0.75rem;
-                  font-weight: 500;
-                  background-color: ${alpha(statusColors[info.event.extendedProps?.estado as StatusType] || statusColors.AGENDADA, 0.1)};
+                  font-size: 0.72rem;
+                  font-weight: 600;
+                  background-color: ${alpha(statusColors[info.event.extendedProps?.estado as StatusType] || statusColors.AGENDADA, 0.12)};
                   color: ${statusColors[info.event.extendedProps?.estado as StatusType] || statusColors.AGENDADA};
                   text-align: center;
+                  white-space: nowrap;
                 ">
                   ${formatStatusForDisplay(info.event.extendedProps?.estado || 'AGENDADA')}
                 </div>
@@ -2094,17 +2124,7 @@ console.log('🔍 Permisos agenda:', {
 
               // Crear contenedor para servicios (a la derecha de cliente/obra)
               const serviciosContainer = document.createElement('div')
-              serviciosContainer.style.cssText = `
-                display: flex;
-                flex-direction: column;
-                gap: 2px;
-                min-width: 150px;
-                max-width: 200px;
-                margin-left: 16px;
-                align-items: flex-start;
-                justify-content: flex-start;
-                width: 100%;
-              `
+              serviciosContainer.className = 'fc-agenda-services-col'
 
               // Crear elementos de servicios (máximo 2, con tooltip si hay más)
               if (servicios.length > 0) {
@@ -2124,15 +2144,15 @@ console.log('🔍 Permisos agenda:', {
                     text-overflow: ellipsis;
                     text-align: left;
                     width: 100%;
+                    max-width: 100%;
                     padding-left: 0;
                     margin-left: 0;
                   `
                   const servicioText = typeof servicio === 'string'
                     ? servicio
                     : servicio.servicio || servicio.nombre || servicio.tipoServicio || servicio.descripcion || 'Servicio'
-                  // Truncar el nombre del servicio a 50 caracteres máximo
-                  const servicioTruncado = servicioText.length > 50 ? servicioText.substring(0, 50) + '...' : servicioText
-                  servicioDiv.textContent = servicioTruncado
+                  servicioDiv.textContent = servicioText
+                  attachOverflowTooltip(servicioDiv, servicioText)
                   serviciosContainer.appendChild(servicioDiv)
                 })
 
@@ -2175,7 +2195,7 @@ console.log('🔍 Permisos agenda:', {
                     visibility: hidden;
                     transition: opacity 0.3s ease, visibility 0.3s ease;
                     pointer-events: none;
-                    max-width: 400px;
+                    max-width: min(400px, calc(100vw - 24px));
                     white-space: normal;
                     line-height: 1.5;
                     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
@@ -2217,10 +2237,13 @@ console.log('🔍 Permisos agenda:', {
                   document.body.appendChild(tooltip)
 
                   // Agregar eventos para mostrar/ocultar tooltip
-                  masServiciosDiv.addEventListener('mouseenter', (e) => {
+                  masServiciosDiv.addEventListener('mouseenter', () => {
                     const rect = masServiciosDiv.getBoundingClientRect()
-                    tooltip.style.left = `${rect.left}px`
-                    tooltip.style.top = `${rect.top - tooltip.offsetHeight - 8}px`
+                    const tooltipWidth = tooltip.offsetWidth || 300
+                    const clampedLeft = Math.max(12, Math.min(rect.left, window.innerWidth - tooltipWidth - 12))
+                    const clampedTop = Math.max(12, rect.top - tooltip.offsetHeight - 8)
+                    tooltip.style.left = `${clampedLeft}px`
+                    tooltip.style.top = `${clampedTop}px`
                     tooltip.style.opacity = '1'
                     tooltip.style.visibility = 'visible'
                   })
@@ -2266,9 +2289,9 @@ console.log('🔍 Permisos agenda:', {
               infoContainer.appendChild(clienteObraContainer)
               infoContainer.appendChild(serviciosContainer)
               infoContainer.appendChild(estadoContainer)
-              //titleCol.appendChild(checkboxCell)
-              titleCol.appendChild(infoContainer)
-              titleCol.appendChild(actionContainer)
+              eventCardWrapper.appendChild(infoContainer)
+              eventCardWrapper.appendChild(actionContainer)
+              titleCol.appendChild(eventCardWrapper)
 
               // Agregar el ID del evento al título para referencia
               titleCol.setAttribute('data-event-id', String(info.event.id))
@@ -3023,16 +3046,22 @@ console.log('🔍 Permisos agenda:', {
 
   return (
     <>
-      <Card>
-        <CardContent>
+      <Card sx={{ width: '100%', maxWidth: '100%', overflow: 'hidden' }}>
+        <CardContent sx={{ p: { xs: 2, sm: 3, lg: 4 }, '&:last-child': { pb: { xs: 2, sm: 3, lg: 4 } } }}>
           <Box sx={{
             height: '100%',
-            overflow: 'auto',
+            width: '100%',
+            maxWidth: '100%',
+            minWidth: 0,
+            overflow: 'visible',
+            '& .fc': {
+              width: '100%',
+              maxWidth: '100%'
+            },
             '& .fc-view-harness': {
               width: '100%',
-              maxWidth: '100%', // Cambia este valor según necesites
-              margin: '0 auto',
-              marginLeft: '0px !important'
+              maxWidth: '100%',
+              margin: '0 !important'
             },
             // Quitar fondo azul por defecto de los eventos en vistas de día y semana
             '& .fc-timegrid-event, & .fc-v-event': {
@@ -3050,10 +3079,192 @@ console.log('🔍 Permisos agenda:', {
               width: '100% !important'
             },
             '& .fc-listMonth-view': {
-              width: '100%'
+              width: '100%',
+              maxWidth: '100%',
+              containerType: 'inline-size',
+              containerName: 'agenda-list'
             },
             '& .fc-list-table': {
-              width: '100%'
+              width: '100% !important',
+              tableLayout: 'fixed !important'
+            },
+            '& .fc-listMonth-view .fc-scroller': {
+              overflowX: 'hidden !important'
+            },
+            // Estilos responsivos para cada fila de evento en vista Lista
+            '& .fc-agenda-event-card': {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              width: '100%',
+              minWidth: 0
+            },
+            '& .fc-agenda-event-main': {
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              width: '100%',
+              minWidth: 0
+            },
+            '& .fc-agenda-date-col': {
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              flex: '0 0 112px',
+              minWidth: '104px'
+            },
+            '& .fc-agenda-client-col': {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px',
+              flex: '1 1 0%',
+              minWidth: 0,
+              overflow: 'hidden'
+            },
+            '& .fc-agenda-services-col': {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '2px',
+              flex: '0 1 175px',
+              minWidth: '110px',
+              maxWidth: '210px',
+              alignItems: 'flex-start',
+              justifyContent: 'flex-start',
+              overflow: 'hidden'
+            },
+            '& .fc-agenda-status-col': {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              flex: '0 0 auto',
+              pointerEvents: 'auto'
+            },
+            '& .fc-agenda-actions-row': {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              width: '100%',
+              minWidth: 0
+            },
+            '& .fc-agenda-actions-buttons': {
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              flex: 1,
+              justifyContent: 'center',
+              minWidth: 0
+            },
+            '& .fc-agenda-lab-col': {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              flex: '0 1 auto',
+              minWidth: 0,
+              maxWidth: '140px'
+            },
+            '& .fc-agenda-lab-name': {
+              fontSize: '0.75rem',
+              color: '#666',
+              fontWeight: 500,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              maxWidth: '100%'
+            },
+            // Reflow en contenedores angostos (tablets, móviles o ventanas divididas)
+            '@container agenda-list (max-width: 580px)': {
+              '& .fc-agenda-event-main': {
+                flexWrap: 'wrap',
+                alignItems: 'flex-start',
+                rowGap: '8px',
+                columnGap: '10px'
+              },
+              '& .fc-agenda-date-col': {
+                order: 1,
+                flex: '1 1 auto',
+                minWidth: 0
+              },
+              '& .fc-agenda-status-col': {
+                order: 2,
+                marginLeft: 'auto'
+              },
+              '& .fc-agenda-client-col': {
+                order: 3,
+                flex: '1 0 100%',
+                width: '100%',
+                paddingLeft: '26px',
+                boxSizing: 'border-box'
+              },
+              '& .fc-agenda-services-col': {
+                order: 4,
+                flex: '1 0 100%',
+                width: '100%',
+                maxWidth: '100%',
+                minWidth: 0,
+                paddingLeft: '26px',
+                boxSizing: 'border-box'
+              },
+              '& .fc-agenda-actions-row': {
+                flexWrap: 'wrap',
+                paddingLeft: '22px',
+                boxSizing: 'border-box'
+              },
+              '& .fc-agenda-actions-buttons': {
+                justifyContent: 'flex-start'
+              }
+            },
+            // Fallback por media query para navegadores sin @container o pantallas móviles
+            '@media (max-width: 600px)': {
+              '& .fc-agenda-event-main': {
+                flexWrap: 'wrap',
+                alignItems: 'flex-start',
+                rowGap: '8px',
+                columnGap: '10px'
+              },
+              '& .fc-agenda-date-col': {
+                order: 1,
+                flex: '1 1 auto',
+                minWidth: 0
+              },
+              '& .fc-agenda-status-col': {
+                order: 2,
+                marginLeft: 'auto'
+              },
+              '& .fc-agenda-client-col': {
+                order: 3,
+                flex: '1 0 100%',
+                width: '100%',
+                paddingLeft: '26px',
+                boxSizing: 'border-box'
+              },
+              '& .fc-agenda-services-col': {
+                order: 4,
+                flex: '1 0 100%',
+                width: '100%',
+                maxWidth: '100%',
+                minWidth: 0,
+                paddingLeft: '26px',
+                boxSizing: 'border-box'
+              },
+              '& .fc-agenda-actions-row': {
+                flexWrap: 'wrap',
+                paddingLeft: '22px',
+                boxSizing: 'border-box'
+              },
+              '& .fc-agenda-actions-buttons': {
+                justifyContent: 'flex-start'
+              }
+            },
+            // Scroll horizontal suave en vistas Mes y Semana en pantallas angostas
+            '@media (max-width: 767px)': {
+              '& .fc-dayGridMonth-view, & .fc-timeGridWeek-view': {
+                overflowX: 'auto',
+                WebkitOverflowScrolling: 'touch'
+              },
+              '& .fc-dayGridMonth-view .fc-scrollgrid, & .fc-timeGridWeek-view .fc-scrollgrid': {
+                minWidth: '640px'
+              }
             },
             // Eliminar hover gris en eventos de todas las vistas y agregar cursor pointer
             '& .fc-daygrid-event:hover, & .fc-timegrid-event:hover': {
@@ -3127,14 +3338,39 @@ console.log('🔍 Permisos agenda:', {
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  p: 2,
+                  flexWrap: 'wrap',
+                  gap: 1.5,
+                  p: { xs: 1.5, sm: 2 },
                   borderBottom: theme => `1px solid ${theme.palette.divider}`
                 }}
               >
-                <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+                <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {!props.lgAbove && props.handleLeftSidebarToggle && (
+                    <Button
+                      variant='outlined'
+                      size='small'
+                      color='primary'
+                      onClick={props.handleLeftSidebarToggle}
+                      startIcon={<i className='ri-filter-3-line' />}
+                    >
+                      Filtros{props.activeFiltersCount ? ` (${props.activeFiltersCount})` : ''}
+                    </Button>
+                  )}
+                  {!props.lgAbove && !soloLectura && (
+                    <Button
+                      variant='contained'
+                      size='small'
+                      color='primary'
+                      onClick={handleAddEventSidebarToggleInternal}
+                      startIcon={<i className='ri-add-line' />}
+                    >
+                      Añadir Cita
+                    </Button>
+                  )}
                   <Button
                     disabled={soloLectura}
                     variant='text'
+                    size='small'
                     color='primary'
                     onClick={handleSelectAll}
                     startIcon={<i className={`ri-${selectAll ? 'checkbox-fill' : 'checkbox-blank-line'}`}></i>}
@@ -3149,12 +3385,13 @@ console.log('🔍 Permisos agenda:', {
                   )}
                 </Box>
 
-                <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+                <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
                   {/* Botón de Reportes - solo visible en vista de lista */}
                   {currentView === 'listMonth' && (
                     <Button
                       disabled={soloLectura}
                       variant='outlined'
+                      size='small'
                       color='primary'
                       startIcon={<i className='ri-file-chart-line'></i>}
                       endIcon={<i className='ri-arrow-down-s-line'></i>}
@@ -3168,6 +3405,7 @@ console.log('🔍 Permisos agenda:', {
                     <Button
                       disabled={soloLectura}
                       variant='contained'
+                      size='small'
                       color='primary'
                       startIcon={<i className='ri-edit-line'></i>}
                       onClick={handleEditSelected}
@@ -3183,7 +3421,7 @@ console.log('🔍 Permisos agenda:', {
                 sx={{
                   display: 'flex',
                   gap: 1,
-                  p: 2,
+                  p: { xs: 1.5, sm: 2 },
                   flexWrap: 'wrap',
                   justifyContent: 'center'
                 }}
@@ -3212,8 +3450,9 @@ console.log('🔍 Permisos agenda:', {
                     display: 'flex',
                     alignItems: 'center',
                     gap: 1,
-                    px: 3,
-                    py: 1,
+                    px: { xs: 2, sm: 2.5 },
+                    py: { xs: 0.5, sm: 0.75 },
+                    fontSize: { xs: '0.78rem', sm: '0.85rem' },
                     borderRadius: 2,
                     cursor: 'pointer',
                     backgroundColor: visibleStatusFilters.TODOS ? 'rgba(25, 118, 210, 0.08)' : 'transparent',
@@ -3266,8 +3505,9 @@ console.log('🔍 Permisos agenda:', {
                         display: 'flex',
                         alignItems: 'center',
                         gap: 1,
-                        px: 3,
-                        py: 1,
+                        px: { xs: 2, sm: 2.5 },
+                        py: { xs: 0.5, sm: 0.75 },
+                        fontSize: { xs: '0.78rem', sm: '0.85rem' },
                         borderRadius: 2,
                         cursor: visibleStatusFilters.TODOS ? 'not-allowed' : 'pointer',
                         backgroundColor: visibleStatusFilters[status] ? 'rgba(25, 118, 210, 0.08)' : 'transparent',
