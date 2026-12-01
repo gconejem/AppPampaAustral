@@ -276,6 +276,21 @@ console.log('🔍 Permisos agenda:', {
     return status.replace(/_/g, ' ')
   }
 
+  // Solo CREADA y AGENDADA permiten asignar laboratorista (y reprogramar)
+  const isEstadoPermiteAsignacion = (status?: string): boolean => {
+    const normalized = status || 'AGENDADA'
+    return normalized === 'CREADA' || normalized === 'AGENDADA'
+  }
+
+  const getLabDotColor = (key: string): string => {
+    const palette = ['#7c4dff', '#1976d2', '#00897b', '#e65100', '#c2185b', '#5e35b1', '#0288d1', '#2e7d32']
+    let hash = 0
+    for (let i = 0; i < key.length; i++) {
+      hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0
+    }
+    return palette[Math.abs(hash) % palette.length]
+  }
+
   // Helper function to update date or date range after reprogramming
   const updateDateAfterReprogramming = (fechaInicio: Date, fechaFin: Date): Date => {
     if (props.selectedDateRange && props.onDateRangeChange) {
@@ -406,8 +421,10 @@ console.log('🔍 Permisos agenda:', {
   }
 
   // Función para abrir el menú de opciones desde las vistas de semana/día
-  const openEventMenu = (eventId: string) => {
+  const openEventMenu = useCallback((eventId: string) => {
     setSelectedEventId(eventId)
+    const targetEvent = events.find(event => String(event.id) === String(eventId))
+    setSelectedEventEstado(targetEvent?.extendedProps?.estado || 'AGENDADA')
 
     // Buscar el botón que fue clickeado
     const menuButton = document.querySelector(`[data-event-id="${eventId}"] .event-menu-button`) as HTMLElement | null
@@ -433,7 +450,7 @@ console.log('🔍 Permisos agenda:', {
         }
       }, 100)
     }
-  }
+  }, [events])
 
   const handleDuplicarEvento = async () => {
     if (!selectedEventId) return
@@ -557,10 +574,22 @@ console.log('🔍 Permisos agenda:', {
         }
 
         break
-      case 'asignarLaboratorista':
-        // Esta acción ya abre el modal de asignar laboratorista
+      case 'asignarLaboratorista': {
+        const eventToAssign = events.find(event => String(event.id) === String(selectedEventId))
+        const estadoAssign = eventToAssign?.extendedProps?.estado || 'AGENDADA'
+        if (!isEstadoPermiteAsignacion(estadoAssign)) {
+          setSnackbarMessage(
+            `No se puede asignar laboratorista a un evento con estado ${formatStatusForDisplay(estadoAssign)}. Solo está habilitado para eventos en estado Creada o Agendada`
+          )
+          setSnackbarSeverity('error')
+          setOpenSnackbar(true)
+          handleEventMenuClose()
+          return
+        }
+        // Esta acción abre el modal de asignar laboratorista
         setAsignarLaboratoristaOpen(true)
         break
+      }
       case 'reprogramar':
         const eventToReprogramar = events.find(event => String(event.id) === String(selectedEventId))
 
@@ -927,7 +956,7 @@ console.log('🔍 Permisos agenda:', {
       delete (window as any).toggleEventSelection
       delete (window as any).openEventMenu
     }
-  }, [handleSelectEvent])
+  }, [handleSelectEvent, openEventMenu])
 
   // Actualizar los botones de checkbox cuando cambia selectedEvents
   useEffect(() => {
@@ -1202,6 +1231,19 @@ console.log('🔍 Permisos agenda:', {
 
   const handleBulkAssignLaboratoristas = async (laboratoristas: string[]) => {
     try {
+      const eventosNoAsignables = selectedEvents.filter(selectedEvent => {
+        const evento = events.find(e => String(e.id) === String(selectedEvent.id))
+        return !isEstadoPermiteAsignacion(evento?.extendedProps?.estado)
+      })
+
+      if (eventosNoAsignables.length > 0) {
+        enqueueSnackbar(
+          'Solo se puede asignar laboratorista a eventos en estado Creada o Agendada',
+          { variant: 'error' }
+        )
+        return
+      }
+
       const responses = await Promise.all(
         selectedEvents.map(event =>
           axios.post(`/api/agenda/${event.id}/asignar-laboratoristas`, {
@@ -2126,11 +2168,14 @@ console.log('🔍 Permisos agenda:', {
               const serviciosContainer = document.createElement('div')
               serviciosContainer.className = 'fc-agenda-services-col'
 
-              // Crear elementos de servicios (máximo 2, con tooltip si hay más)
+              // Crear elementos de servicios (máximo 2 visibles, con tooltip siempre disponible)
               if (servicios.length > 0) {
                 const maxServiciosVisibles = 2
                 const serviciosVisibles = servicios.slice(0, maxServiciosVisibles)
                 const serviciosRestantes = servicios.slice(maxServiciosVisibles)
+
+                serviciosContainer.style.setProperty('pointer-events', 'auto', 'important')
+                serviciosContainer.style.cursor = 'help'
 
                 // Mostrar los primeros 2 servicios
                 serviciosVisibles.forEach((servicio: any) => {
@@ -2152,122 +2197,122 @@ console.log('🔍 Permisos agenda:', {
                     ? servicio
                     : servicio.servicio || servicio.nombre || servicio.tipoServicio || servicio.descripcion || 'Servicio'
                   servicioDiv.textContent = servicioText
-                  attachOverflowTooltip(servicioDiv, servicioText)
                   serviciosContainer.appendChild(servicioDiv)
                 })
 
-                // Si hay más de 2 servicios, mostrar indicador con tooltip
+                // Si hay más de 2 servicios, mostrar indicador
                 if (serviciosRestantes.length > 0) {
                   const masServiciosDiv = document.createElement('div')
                   masServiciosDiv.style.cssText = `
                     font-size: 0.75rem;
                     color: #666;
                     font-weight: 500;
-                    cursor: help;
                     position: relative;
                     display: block;
-                    pointer-events: auto !important;
                     text-align: left;
                     width: 100%;
                     padding-left: 0;
                     margin-left: 0;
                   `
                   masServiciosDiv.textContent = `+${serviciosRestantes.length} más...`
-
-                  // Crear contenido del tooltip con TODOS los servicios
-                  const todosLosServicios = servicios.map((servicio: any) => {
-                    return typeof servicio === 'string'
-                      ? servicio
-                      : servicio.servicio || servicio.nombre || servicio.tipoServicio || servicio.descripcion || 'Servicio'
-                  })
-
-                  // Crear tooltip con todos los servicios
-                  const tooltip = document.createElement('div')
-                  tooltip.style.cssText = `
-                    position: fixed;
-                    background: rgba(0, 0, 0, 0.9);
-                    color: white;
-                    padding: 12px 16px;
-                    border-radius: 6px;
-                    font-size: 0.75rem;
-                    z-index: 9999;
-                    opacity: 0;
-                    visibility: hidden;
-                    transition: opacity 0.3s ease, visibility 0.3s ease;
-                    pointer-events: none;
-                    max-width: min(400px, calc(100vw - 24px));
-                    white-space: normal;
-                    line-height: 1.5;
-                    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-                    word-wrap: break-word;
-                  `
-
-                  // Crear lista con bullet points
-                  const serviciosList = document.createElement('ul')
-                  serviciosList.style.cssText = `
-                    margin: 0;
-                    padding-left: 16px;
-                    list-style-type: disc;
-                  `
-
-                  todosLosServicios.forEach((servicioText: string) => {
-                    const listItem = document.createElement('li')
-                    listItem.style.cssText = `
-                      margin-bottom: 4px;
-                      line-height: 1.4;
-                    `
-                    // En el tooltip mostrar los servicios completos sin truncar
-                    listItem.textContent = servicioText
-                    serviciosList.appendChild(listItem)
-                  })
-
-                  // Agregar título al tooltip
-                  const tooltipTitle = document.createElement('div')
-                  tooltipTitle.style.cssText = `
-                    font-weight: 600;
-                    margin-bottom: 8px;
-                    color: #fff;
-                  `
-                  tooltipTitle.textContent = 'Servicios de la visita:'
-
-                  tooltip.appendChild(tooltipTitle)
-                  tooltip.appendChild(serviciosList)
-
-                  // Agregar tooltip al body para evitar problemas de overflow
-                  document.body.appendChild(tooltip)
-
-                  // Agregar eventos para mostrar/ocultar tooltip
-                  masServiciosDiv.addEventListener('mouseenter', () => {
-                    const rect = masServiciosDiv.getBoundingClientRect()
-                    const tooltipWidth = tooltip.offsetWidth || 300
-                    const clampedLeft = Math.max(12, Math.min(rect.left, window.innerWidth - tooltipWidth - 12))
-                    const clampedTop = Math.max(12, rect.top - tooltip.offsetHeight - 8)
-                    tooltip.style.left = `${clampedLeft}px`
-                    tooltip.style.top = `${clampedTop}px`
-                    tooltip.style.opacity = '1'
-                    tooltip.style.visibility = 'visible'
-                  })
-
-                  masServiciosDiv.addEventListener('mouseleave', () => {
-                    tooltip.style.opacity = '0'
-                    tooltip.style.visibility = 'hidden'
-                  })
-
-                  // Limpiar tooltip cuando se destruya el elemento
-                  const observer = new MutationObserver((mutations) => {
-                    mutations.forEach((mutation) => {
-                      mutation.removedNodes.forEach((node) => {
-                        if (node === masServiciosDiv || (node instanceof Element && node.contains(masServiciosDiv))) {
-                          tooltip.remove()
-                          observer.disconnect()
-                        }
-                      })
-                    })
-                  })
-                  observer.observe(document.body, { childList: true, subtree: true })
-
                   serviciosContainer.appendChild(masServiciosDiv)
                 }
+
+                // Crear contenido del tooltip con TODOS los servicios (se muestra siempre al pasar por la sección)
+                const todosLosServicios = servicios.map((servicio: any) => {
+                  return typeof servicio === 'string'
+                    ? servicio
+                    : servicio.servicio || servicio.nombre || servicio.tipoServicio || servicio.descripcion || 'Servicio'
+                })
+
+                // Crear tooltip con todos los servicios
+                const tooltip = document.createElement('div')
+                tooltip.style.cssText = `
+                  position: fixed;
+                  background: rgba(0, 0, 0, 0.9);
+                  color: white;
+                  padding: 12px 16px;
+                  border-radius: 6px;
+                  font-size: 0.75rem;
+                  z-index: 9999;
+                  opacity: 0;
+                  visibility: hidden;
+                  transition: opacity 0.3s ease, visibility 0.3s ease;
+                  pointer-events: none;
+                  max-width: min(400px, calc(100vw - 24px));
+                  white-space: normal;
+                  line-height: 1.5;
+                  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+                  word-wrap: break-word;
+                `
+
+                // Crear lista con bullet points
+                const serviciosList = document.createElement('ul')
+                serviciosList.style.cssText = `
+                  margin: 0;
+                  padding-left: 16px;
+                  list-style-type: disc;
+                `
+
+                todosLosServicios.forEach((servicioText: string) => {
+                  const listItem = document.createElement('li')
+                  listItem.style.cssText = `
+                    margin-bottom: 4px;
+                    line-height: 1.4;
+                  `
+                  // En el tooltip mostrar los servicios completos sin truncar
+                  listItem.textContent = servicioText
+                  serviciosList.appendChild(listItem)
+                })
+
+                // Agregar título al tooltip
+                const tooltipTitle = document.createElement('div')
+                tooltipTitle.style.cssText = `
+                  font-weight: 600;
+                  margin-bottom: 8px;
+                  color: #fff;
+                `
+                tooltipTitle.textContent = 'Servicios de la visita:'
+
+                tooltip.appendChild(tooltipTitle)
+                tooltip.appendChild(serviciosList)
+
+                // Agregar tooltip al body para evitar problemas de overflow
+                document.body.appendChild(tooltip)
+
+                // Agregar eventos para mostrar/ocultar tooltip en toda la sección de servicios
+                serviciosContainer.addEventListener('mouseenter', () => {
+                  const rect = serviciosContainer.getBoundingClientRect()
+                  const tooltipWidth = tooltip.offsetWidth || 300
+                  const tooltipHeight = tooltip.offsetHeight || 60
+                  const clampedLeft = Math.max(12, Math.min(rect.left, window.innerWidth - tooltipWidth - 12))
+                  let top = rect.top - tooltipHeight - 8
+                  if (top < 12) {
+                    top = rect.bottom + 8
+                  }
+                  tooltip.style.left = `${clampedLeft}px`
+                  tooltip.style.top = `${top}px`
+                  tooltip.style.opacity = '1'
+                  tooltip.style.visibility = 'visible'
+                })
+
+                serviciosContainer.addEventListener('mouseleave', () => {
+                  tooltip.style.opacity = '0'
+                  tooltip.style.visibility = 'hidden'
+                })
+
+                // Limpiar tooltip cuando se destruya el elemento
+                const observer = new MutationObserver((mutations) => {
+                  mutations.forEach((mutation) => {
+                    mutation.removedNodes.forEach((node) => {
+                      if (node === serviciosContainer || (node instanceof Element && node.contains(serviciosContainer))) {
+                        tooltip.remove()
+                        observer.disconnect()
+                      }
+                    })
+                  })
+                })
+                observer.observe(document.body, { childList: true, subtree: true })
               } else {
                 const noServiciosDiv = document.createElement('div')
                 noServiciosDiv.style.cssText = `
