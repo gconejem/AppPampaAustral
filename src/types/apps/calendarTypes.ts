@@ -19,12 +19,24 @@ export interface Obra {
   direccion: string
   comuna: string
   region: string
+  rut?: string
+  nombreCliente?: string
+  razonSocial?: string | null
 }
 
 export interface Laboratorista {
   id: string
   name: string
   email: string
+}
+
+// Opción especial del filtro de laboratoristas: visitas sin laboratorista asignado
+export const SIN_ASIGNAR_LABORATORISTA_ID = '__SIN_ASIGNAR__'
+
+export const SIN_ASIGNAR_LABORATORISTA: Laboratorista = {
+  id: SIN_ASIGNAR_LABORATORISTA_ID,
+  name: 'Sin Asignar',
+  email: ''
 }
 
 // Producto del maestro con tipo «Terreno» (se guarda en AgendaServicio.codigo vía sku)

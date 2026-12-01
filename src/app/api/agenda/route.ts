@@ -4,6 +4,7 @@ import type { EstadoAgenda } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
 import { resolveAgendaEstado } from '@/utils/agendaStatusUtils'
+import { SIN_ASIGNAR_LABORATORISTA_ID } from '@/types/apps/calendarTypes'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -296,18 +297,16 @@ export async function GET(request: Request) {
     // Filtrar por laboratoristas si se especifica (esto se hace en memoria porque requiere join complejo)
     let filteredAgendas = agendas
 
-    // Filtrar por IDs de laboratoristas
+    // Filtrar por IDs de laboratoristas (incluye opción "Sin Asignar")
     if (laboratoristaIds) {
       const laboratoristaIdsArray = laboratoristaIds.split(',')
-      console.log('Filtrando por laboratoristas IDs:', laboratoristaIdsArray)
+      const incluirSinAsignar = laboratoristaIdsArray.includes(SIN_ASIGNAR_LABORATORISTA_ID)
       filteredAgendas = filteredAgendas.filter(agenda => {
+        if (incluirSinAsignar && agenda.asignados.length === 0) return true
         const agendaLaboratoristaIds = agenda.asignados.map(asignado => asignado.user.id)
-        console.log('Agenda laboratoristas:', agendaLaboratoristaIds)
-        const hasMatch = agendaLaboratoristaIds.some(id =>
+        return agendaLaboratoristaIds.some(id =>
           laboratoristaIdsArray.includes(String(id))
         )
-        console.log('Tiene coincidencia:', hasMatch)
-        return hasMatch
       })
     }
 

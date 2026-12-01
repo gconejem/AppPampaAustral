@@ -17,6 +17,7 @@ import type { CalendarColors, CalendarType, ServicioTerreno } from '@/types/apps
 import Calendar from './Calendar'
 import SidebarLeft from './SidebarLeft'
 import AddEventSidebar from './AddEventSidebar'
+import { REGIONES_CHILE } from '@/data/clientData'
 
 // CalendarColors Object
 const calendarsColor: CalendarColors = {
@@ -42,6 +43,9 @@ interface Obra {
   direccion: string
   comuna: string
   region: string
+  rut?: string
+  nombreCliente?: string
+  razonSocial?: string | null
 }
 
 interface Laboratorista {
@@ -134,6 +138,13 @@ const AppCalendar = () => {
             ...prev,
             obras: value
           }
+        case 'ObraConCliente':
+          // Selección de obra sin cliente previo: se prellena el cliente sin limpiar las obras
+          return {
+            ...prev,
+            cliente: value.cliente,
+            obras: value.obras
+          }
         case 'Laboratorista':
           return {
             ...prev,
@@ -144,11 +155,27 @@ const AppCalendar = () => {
             ...prev,
             sectoresComerciales: value
           }
-        case 'Region':
+        case 'Region': {
+          // Mantener solo las comunas que pertenecen a las regiones seleccionadas
+          const regionesSeleccionadas: string[] = value || []
+          const comunasValidas = new Set(
+            regionesSeleccionadas.flatMap(
+              region => (REGIONES_CHILE as Record<string, { comunas: string[] }>)[region]?.comunas || []
+            )
+          )
+
           return {
             ...prev,
-            regiones: value,
-            comunas: [] // Limpiar comunas cuando cambian las regiones
+            regiones: regionesSeleccionadas,
+            comunas: prev.comunas.filter(comuna => comunasValidas.has(comuna))
+          }
+        }
+        case 'ComunaConRegion':
+          // Selección de comuna: se prellenan las regiones correspondientes
+          return {
+            ...prev,
+            regiones: value.regiones,
+            comunas: value.comunas
           }
         case 'Comuna':
           return {

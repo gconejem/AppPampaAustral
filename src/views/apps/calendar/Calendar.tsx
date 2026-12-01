@@ -41,6 +41,7 @@ import ReprogramarEventoModal from './modals/ReprogramarEventoModal'
 import { formatDateForBackend, parseDateFromBackend } from '@/utils/dateUtils'
 import CambiarEstadoModal from './modals/CambiarEstadoModal'
 import type { CalendarProps } from '@/types/apps/calendarTypes'
+import { SIN_ASIGNAR_LABORATORISTA_ID } from '@/types/apps/calendarTypes'
 import { canEditAgendaVisita, getAgendaNoEditableMessage } from '@/utils/agendaStatusUtils'
 import { getInitials } from '@/utils/getInitials'
 
@@ -813,22 +814,21 @@ console.log('🔍 Permisos agenda:', {
       })
     }
 
-    // Filtrar por laboratoristas
+    // Filtrar por laboratoristas (incluye opción "Sin Asignar")
     if (props.filters.laboratoristas.length > 0) {
-      const laboratoristaIds = props.filters.laboratoristas.map(lab => lab.id)
-      console.log('Filtros de laboratoristas (frontend):', laboratoristaIds)
+      const incluirSinAsignar = props.filters.laboratoristas.some(lab => lab.id === SIN_ASIGNAR_LABORATORISTA_ID)
+      const laboratoristaIds = props.filters.laboratoristas
+        .filter(lab => lab.id !== SIN_ASIGNAR_LABORATORISTA_ID)
+        .map(lab => lab.id)
       filtered = filtered.filter(event => {
         const eventAsignados = event.extendedProps?.asignados || []
-        console.log('Evento asignados:', eventAsignados)
-        const hasMatch = eventAsignados.some((asignado: any) => {
+        if (incluirSinAsignar && eventAsignados.length === 0) return true
+        return eventAsignados.some((asignado: any) => {
           // Los asignados vienen con estructura { user: { id: string } }
           const asignadoId = asignado.user?.id || asignado.id || asignado
-          console.log('Comparando:', asignadoId, 'con:', laboratoristaIds)
           // Convertir ambos a string para comparación consistente
           return laboratoristaIds.includes(String(asignadoId))
         })
-        console.log('Evento tiene coincidencia:', hasMatch)
-        return hasMatch
       })
     }
 
@@ -1609,7 +1609,7 @@ console.log('🔍 Permisos agenda:', {
 
   // Función para verificar si se cumplen las condiciones para agenda diaria
   const canShowAgendaDiaria = () => {
-    const hasLaboratoristaFilter = props.filters.laboratoristas.length > 0
+    const hasLaboratoristaFilter = props.filters.laboratoristas.some(lab => lab.id !== SIN_ASIGNAR_LABORATORISTA_ID)
 
     return hasLaboratoristaFilter
   }
@@ -1710,7 +1710,7 @@ console.log('🔍 Permisos agenda:', {
         }
 
         // Obtener el laboratorista seleccionado
-        const laboratoristaSeleccionado = props.filters.laboratoristas[0]
+        const laboratoristaSeleccionado = props.filters.laboratoristas.find(lab => lab.id !== SIN_ASIGNAR_LABORATORISTA_ID)
         const fechaSeleccionada = props.selectedDate
 
         console.log('Generando agenda diaria para:', {

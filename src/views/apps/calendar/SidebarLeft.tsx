@@ -1,5 +1,5 @@
 // React Imports
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 
 // MUI Imports
 import Button from '@mui/material/Button'
@@ -17,6 +17,7 @@ import classnames from 'classnames'
 
 // Types Imports
 import type { SidebarLeftProps, ServicioTerreno } from '@/types/apps/calendarTypes'
+import { SIN_ASIGNAR_LABORATORISTA, SIN_ASIGNAR_LABORATORISTA_ID } from '@/types/apps/calendarTypes'
 
 // Component Imports
 
@@ -47,7 +48,29 @@ interface Obra {
   direccion: string
   comuna: string
   region: string
+  rut?: string
+  nombreCliente?: string
+  razonSocial?: string | null
 }
+
+// Normaliza un RUT para comparación (sin puntos, guiones ni espacios)
+const normalizarRut = (rut?: string | null) => (rut || '').replace(/[.\-\s]/g, '').toUpperCase()
+
+// Mapa comuna -> región a partir del listado oficial
+const REGIONES_MAP = REGIONES_CHILE as Record<string, { comunas: string[] }>
+
+const COMUNA_A_REGION: Record<string, string> = Object.entries(REGIONES_MAP).reduce(
+  (acc, [region, { comunas }]) => {
+    comunas.forEach(comuna => {
+      if (!acc[comuna]) acc[comuna] = region
+    })
+
+    return acc
+  },
+  {} as Record<string, string>
+)
+
+const TODAS_LAS_COMUNAS = Object.keys(COMUNA_A_REGION).sort((a, b) => a.localeCompare(b, 'es'))
 
 interface Laboratorista {
   id: string
@@ -91,11 +114,9 @@ const SidebarLeft = (props: SidebarLeftProps) => {
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [obras, setObras] = useState<Obra[]>([])
   const [laboratoristas, setLaboratoristas] = useState<Laboratorista[]>([])
-  const [comunas, setComunas] = useState<string[]>([])
   const [loadingClientes, setLoadingClientes] = useState(true)
   const [loadingObras, setLoadingObras] = useState(true)
   const [loadingLaboratoristas, setLoadingLaboratoristas] = useState(true)
-  const [loadingComunas, setLoadingComunas] = useState(true)
   const [serviciosTerreno, setServiciosTerreno] = useState<ServicioTerreno[]>([])
   const [loadingServiciosTerreno, setLoadingServiciosTerreno] = useState(true)
 
@@ -152,23 +173,18 @@ const SidebarLeft = (props: SidebarLeftProps) => {
     fetchClientes()
   }, [])
 
-  // Cargar obras al montar el componente o cuando cambie el cliente seleccionado
+  // Cargar todas las obras al montar el componente (se filtran por cliente en memoria)
   useEffect(() => {
     const fetchObras = async () => {
       try {
         setLoadingObras(true)
 
-        let url = '/api/obras'
-        if (filters.cliente) {
-          url += `?clienteId=${filters.cliente.clienteId}`
-        }
-
-        const response = await fetch(url)
+        const response = await fetch('/api/obras')
 
         if (!response.ok) throw new Error('Error al cargar obras')
         const data = await response.json()
 
-        setObras(data)
+        setObras(Array.isArray(data) ? data : [])
       } catch (error) {
         console.error('Error cargando obras:', error)
       } finally {
@@ -177,7 +193,18 @@ const SidebarLeft = (props: SidebarLeftProps) => {
     }
 
     fetchObras()
-  }, [filters.cliente])
+  }, [])
+
+  // Obras disponibles: si hay cliente seleccionado, solo las de ese cliente
+  const obrasDisponibles = useMemo(() => {
+    if (!filters.cliente) return obras
+    const rutCliente = normalizarRut(filters.cliente.rut)
+
+    return obras.filter(obra => normalizarRut(obra.rut) === rutCliente)
+  }, [obras, filters.cliente])
+
+  // Opciones de laboratorista, con "Sin Asignar" al inicio
+  const opcionesLaboratoristas = useMemo(() => [SIN_ASIGNAR_LABORATORISTA, ...laboratoristas], [laboratoristas])
 
   // Cargar laboratoristas al montar el componente
   useEffect(() => {
@@ -199,39 +226,11 @@ const SidebarLeft = (props: SidebarLeftProps) => {
     fetchLaboratoristas()
   }, [])
 
-  // Cargar comunas al montar el componente
-  useEffect(() => {
-    const fetchComunas = async () => {
-      try {
-        const response = await fetch('/api/agenda/comunas')
+  // Comunas disponibles: si hay regiones seleccionadas, solo las de esas regiones; si no, todas
+  const comunasDisponibles = useMemo(() => {
+    if (filters.regiones.length === 0) return TODAS_LAS_COMUNAS
 
-        if (!response.ok) throw new Error('Error al cargar comunas')
-        const data = await response.json()
-
-        setComunas(data)
-      } catch (error) {
-        console.error('Error cargando comunas:', error)
-      } finally {
-        setLoadingComunas(false)
-      }
-    }
-
-    fetchComunas()
-  }, [])
-
-  // Actualizar comunas según las regiones seleccionadas
-  useEffect(() => {
-    if (filters.regiones.length > 0) {
-      const todasLasComunas: string[] = []
-      filters.regiones.forEach(region => {
-        if ((REGIONES_CHILE as Record<string, { comunas: string[] }>)[region]) {
-          todasLasComunas.push(...(REGIONES_CHILE as Record<string, { comunas: string[] }>)[region].comunas)
-        }
-      })
-      setComunas(todasLasComunas)
-    } else {
-      setComunas([])
-    }
+    return filters.regiones.flatMap(region => REGIONES_MAP[region]?.comunas || [])
   }, [filters.regiones])
 
   const handleFilterChange = (filterType: string, value: any) => {
@@ -248,12 +247,30 @@ const SidebarLeft = (props: SidebarLeftProps) => {
           dispatch(filterCalendarLabel(value.razonSocial))
         }
         break
-      case 'Obra':
-        onFilterChange('Obra', value)
-        if (value && value.length > 0) {
-          dispatch(filterCalendarLabel(value[0].nombreObra))
+      case 'Obra': {
+        const obrasSeleccionadas: Obra[] = value || []
+
+        // Si no hay cliente seleccionado, prellenarlo a partir de la obra elegida
+        if (!filters.cliente && obrasSeleccionadas.length > 0) {
+          const rutObra = normalizarRut(obrasSeleccionadas[0].rut)
+          const clienteObra = clientes.find(c => normalizarRut(c.rut) === rutObra)
+
+          if (clienteObra) {
+            // Mantener solo obras del mismo cliente
+            const obrasDelCliente = obrasSeleccionadas.filter(o => normalizarRut(o.rut) === rutObra)
+
+            onFilterChange('ObraConCliente', { cliente: clienteObra, obras: obrasDelCliente })
+            dispatch(filterCalendarLabel(obrasDelCliente[0].nombreObra))
+            break
+          }
+        }
+
+        onFilterChange('Obra', obrasSeleccionadas)
+        if (obrasSeleccionadas.length > 0) {
+          dispatch(filterCalendarLabel(obrasSeleccionadas[0].nombreObra))
         }
         break
+      }
       case 'Laboratorista':
         onFilterChange('Laboratorista', value)
         if (value && value.length > 0) {
@@ -269,12 +286,24 @@ const SidebarLeft = (props: SidebarLeftProps) => {
       case 'Region':
         onFilterChange('Region', value)
         break
-      case 'Comuna':
-        onFilterChange('Comuna', value)
-        if (value && value.length > 0) {
-          dispatch(filterCalendarLabel(value[0]))
+      case 'Comuna': {
+        const comunasSeleccionadas: string[] = value || []
+
+        // Prellenar las regiones correspondientes a las comunas elegidas
+        const regiones = [...filters.regiones]
+
+        comunasSeleccionadas.forEach(comuna => {
+          const region = COMUNA_A_REGION[comuna]
+
+          if (region && !regiones.includes(region)) regiones.push(region)
+        })
+
+        onFilterChange('ComunaConRegion', { regiones, comunas: comunasSeleccionadas })
+        if (comunasSeleccionadas.length > 0) {
+          dispatch(filterCalendarLabel(comunasSeleccionadas[0]))
         }
         break
+      }
       case 'ServicioTerreno':
         onFilterChange('ServicioTerreno', value)
         break
@@ -423,16 +452,17 @@ const SidebarLeft = (props: SidebarLeftProps) => {
         <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
           <Autocomplete
             multiple
-            options={laboratoristas}
+            options={opcionesLaboratoristas}
             getOptionLabel={option => option.name}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
             value={filters.laboratoristas}
             onChange={(_, newValue) => handleFilterChange('Laboratorista', newValue)}
             loading={loadingLaboratoristas}
             filterOptions={(options, { inputValue }) => {
               const searchTerm = inputValue.toLowerCase()
               return options.filter(option =>
-                option.name.toLowerCase().includes(searchTerm) ||
-                option.email.toLowerCase().includes(searchTerm)
+                (option.name || '').toLowerCase().includes(searchTerm) ||
+                (option.email || '').toLowerCase().includes(searchTerm)
               )
             }}
             renderInput={params => (
@@ -451,11 +481,16 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               />
             )}
             renderOption={(props, option) => (
-              <li {...props}>
+              <li {...props} key={option.id}>
                 <Box>
-                  <Typography variant='body1'>{option.name}</Typography>
+                  <Typography
+                    variant='body1'
+                    sx={option.id === SIN_ASIGNAR_LABORATORISTA_ID ? { fontStyle: 'italic' } : undefined}
+                  >
+                    {option.name}
+                  </Typography>
                   <Typography variant='caption' color='textSecondary'>
-                    {option.email}
+                    {option.id === SIN_ASIGNAR_LABORATORISTA_ID ? 'Visitas sin laboratorista asociado' : option.email}
                   </Typography>
                 </Box>
               </li>
@@ -516,18 +551,18 @@ const SidebarLeft = (props: SidebarLeftProps) => {
         <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
           <Autocomplete
             multiple
-            options={obras}
+            options={obrasDisponibles}
             getOptionLabel={option => `${option.numeroObra} - ${option.comuna} - ${option.nombreObra.length > 30 ? option.nombreObra.substring(0, 30) + '...' : option.nombreObra}`}
+            isOptionEqualToValue={(option, value) => option.obraId === value.obraId}
             value={filters.obras}
             onChange={(_, newValue) => handleFilterChange('Obra', newValue)}
             loading={loadingObras}
-            disabled={!filters.cliente}
             filterOptions={(options, { inputValue }) => {
               const searchTerm = inputValue.toLowerCase()
               return options.filter(option =>
-                option.nombreObra.toLowerCase().includes(searchTerm) ||
-                option.numeroObra.toLowerCase().includes(searchTerm) ||
-                option.direccion.toLowerCase().includes(searchTerm)
+                (option.nombreObra || '').toLowerCase().includes(searchTerm) ||
+                (option.numeroObra || '').toLowerCase().includes(searchTerm) ||
+                (option.direccion || '').toLowerCase().includes(searchTerm)
               )
             }}
             renderInput={params => (
@@ -546,10 +581,17 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               />
             )}
             renderOption={(props, option) => (
-              <li {...props}>
-                <Typography variant='body1'>
-                  {option.numeroObra} - {option.comuna} - {option.nombreObra.length > 30 ? option.nombreObra.substring(0, 30) + '...' : option.nombreObra}
-                </Typography>
+              <li {...props} key={option.obraId}>
+                <Box>
+                  <Typography variant='body1'>
+                    {option.numeroObra} - {option.comuna} - {option.nombreObra.length > 30 ? option.nombreObra.substring(0, 30) + '...' : option.nombreObra}
+                  </Typography>
+                  {!filters.cliente && (option.razonSocial || option.nombreCliente) && (
+                    <Typography variant='caption' color='textSecondary'>
+                      {option.razonSocial || option.nombreCliente}
+                    </Typography>
+                  )}
+                </Box>
               </li>
             )}
           />
@@ -598,14 +640,25 @@ const SidebarLeft = (props: SidebarLeftProps) => {
         <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
           <Autocomplete
             multiple
-            options={comunas}
+            options={comunasDisponibles}
             value={filters.comunas}
             onChange={(_, newValue) => handleFilterChange('Comuna', newValue)}
-            disabled={filters.regiones.length === 0}
             filterOptions={(options, { inputValue }) => {
               const searchTerm = inputValue.toLowerCase()
               return options.filter(option => option.toLowerCase().includes(searchTerm))
             }}
+            renderOption={(props, option) => (
+              <li {...props} key={option}>
+                <Box>
+                  <Typography variant='body1'>{option}</Typography>
+                  {filters.regiones.length !== 1 && COMUNA_A_REGION[option] && (
+                    <Typography variant='caption' color='textSecondary'>
+                      {COMUNA_A_REGION[option]}
+                    </Typography>
+                  )}
+                </Box>
+              </li>
+            )}
             renderInput={params => (
               <TextField
                 {...params}
