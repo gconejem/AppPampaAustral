@@ -1,8 +1,9 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { alpha } from '@mui/material/styles'
 import Box from '@mui/material/Box'
 import Checkbox from '@mui/material/Checkbox'
+import Collapse from '@mui/material/Collapse'
 import IconButton from '@mui/material/IconButton'
 import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
@@ -147,6 +148,24 @@ const AgendaListView = ({
   onAssignLaboratorista,
   onOpenEventMenu
 }: AgendaListViewProps) => {
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set())
+
+  useEffect(() => {
+    setCollapsedGroups(new Set())
+  }, [groupBy])
+
+  const toggleGroupCollapsed = (groupKey: string) => {
+    setCollapsedGroups(prev => {
+      const next = new Set(prev)
+      if (next.has(groupKey)) {
+        next.delete(groupKey)
+      } else {
+        next.add(groupKey)
+      }
+      return next
+    })
+  }
+
   const groups = useMemo<AgendaEventGroup[]>(() => {
     if (events.length === 0) return []
     const map = new Map<string, AgendaEventGroup>()
@@ -484,12 +503,14 @@ const AgendaListView = ({
               const selectedInGroupCount = groupEventIds.filter(id => selectedEventIds.has(id)).length
               const allInGroupSelected = groupEventIds.length > 0 && selectedInGroupCount === groupEventIds.length
               const someInGroupSelected = selectedInGroupCount > 0 && !allInGroupSelected
+              const isCollapsed = collapsedGroups.has(group.key)
 
               return (
                 <Box key={group.key}>
                   {/* Cabecera de grupo */}
                   <Box
                     data-testid='agenda-list-group-header'
+                    onClick={() => toggleGroupCollapsed(group.key)}
                     sx={theme => ({
                       display: 'flex',
                       alignItems: 'center',
@@ -497,8 +518,14 @@ const AgendaListView = ({
                       gap: 1,
                       px: '10px',
                       py: '6px',
+                      cursor: 'pointer',
+                      userSelect: 'none',
                       backgroundColor: alpha(theme.palette.text.primary, 0.035),
-                      borderBottom: `1px solid ${theme.palette.divider}`
+                      borderBottom: `1px solid ${theme.palette.divider}`,
+                      transition: 'background-color 0.12s ease',
+                      '&:hover': {
+                        backgroundColor: alpha(theme.palette.text.primary, 0.06)
+                      }
                     })}
                   >
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
@@ -507,10 +534,31 @@ const AgendaListView = ({
                         disabled={soloLectura}
                         checked={allInGroupSelected}
                         indeterminate={someInGroupSelected}
+                        onClick={e => e.stopPropagation()}
                         onChange={() => onToggleGroupSelection(groupEventIds, !allInGroupSelected)}
                         inputProps={{ 'aria-label': `Seleccionar visitas de ${group.label}` }}
                         sx={{ p: 0, width: 20, height: 20 }}
                       />
+                      <IconButton
+                        size='small'
+                        data-testid='agenda-list-group-toggle'
+                        aria-expanded={!isCollapsed}
+                        aria-label={isCollapsed ? `Expandir grupo ${group.label}` : `Contraer grupo ${group.label}`}
+                        onClick={e => {
+                          e.stopPropagation()
+                          toggleGroupCollapsed(group.key)
+                        }}
+                        sx={{ width: 22, height: 22, p: 0, color: 'text.secondary' }}
+                      >
+                        <i
+                          className='ri-arrow-down-s-line'
+                          style={{
+                            fontSize: '1.1rem',
+                            transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
+                            transition: 'transform 0.15s ease'
+                          }}
+                        />
+                      </IconButton>
                       {group.dotColor && (
                         <Box
                           component='span'
@@ -546,7 +594,8 @@ const AgendaListView = ({
                     )}
                   </Box>
                   {/* Filas de eventos */}
-                  {group.events.map(event => {
+                  <Collapse in={!isCollapsed} unmountOnExit>
+                    {group.events.map(event => {
                     const eventId = String(event.id)
                     const isSelected = selectedEventIds.has(eventId)
                     const start = toDate(event.start)
@@ -949,6 +998,7 @@ const AgendaListView = ({
                       </Box>
                     )
                   })}
+                  </Collapse>
                 </Box>
               )
             })}
