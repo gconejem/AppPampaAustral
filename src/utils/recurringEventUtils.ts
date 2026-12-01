@@ -1,5 +1,5 @@
-import { RecurringEventData } from '@/views/apps/calendar/modals/RecurringEventModal'
-import { formatDateForBackend } from './dateUtils'
+import type { RecurringEventData } from '@/views/apps/calendar/modals/RecurringEventModal'
+import { formatDateForBackendPreserveTime } from './dateUtils'
 
 export interface RecurringEventInstance {
     fecha: Date
@@ -22,86 +22,77 @@ export function generateRecurringEventInstances(config: RecurringEventData): Rec
     } = config
 
     const instancias: RecurringEventInstance[] = []
-    let currentDate = new Date(fechaInicio)
     let count = 0
     const maxEvents = cantidadEventos || 1000
+    const startBoundary = new Date(fechaInicio)
+    const endBoundary = new Date(fechaTermino)
+    endBoundary.setHours(23, 59, 59, 999)
+    const rawDurationMs = fechaFin.getTime() - fechaInicio.getTime()
+    const hasValidDuration = rawDurationMs >= 0 && rawDurationMs < 24 * 60 * 60 * 1000
+    const buildEventEnd = (eventoInicio: Date): Date => {
+        if (hasValidDuration) {
+            return new Date(eventoInicio.getTime() + rawDurationMs)
+        }
+        const eventoFin = new Date(eventoInicio)
+        eventoFin.setHours(fechaFin.getHours(), fechaFin.getMinutes(), fechaFin.getSeconds(), fechaFin.getMilliseconds())
+        if (eventoFin < eventoInicio) {
+            eventoFin.setDate(eventoFin.getDate() + 1)
+        }
+        return eventoFin
+    }
 
-    // Calcular la duración del evento original
-    const duracionMinutos = fechaFin.getTime() - fechaInicio.getTime()
+    if (frecuencia === 'semanal') {
+        const weekStart = new Date(fechaInicio)
+        weekStart.setHours(0, 0, 0, 0)
+        weekStart.setDate(weekStart.getDate() - weekStart.getDay()) // Ir al domingo de esa semana
+        const sortedDias = [...diasSemana].sort((a, b) => a - b)
+        let iterations = 0
 
-    while (count < maxEvents && currentDate <= fechaTermino) {
-        if (frecuencia === 'diaria') {
-            const eventoInicio = new Date(currentDate)
-            // Siempre preservar la hora original del evento (incluyendo 00:00 si fue seleccionada)
-            eventoInicio.setHours(fechaInicio.getHours(), fechaInicio.getMinutes(), fechaInicio.getSeconds(), fechaInicio.getMilliseconds())
-            const eventoFin = new Date(eventoInicio.getTime() + duracionMinutos)
-
-            instancias.push({
-                fecha: new Date(eventoInicio),
-                fechaInicio: formatDateForBackend(eventoInicio),
-                fechaFin: formatDateForBackend(eventoFin)
-            })
-
-            currentDate.setDate(currentDate.getDate() + intervalo)
-            count++
-        } else if (frecuencia === 'semanal') {
-            // Para frecuencia semanal, necesitamos manejar múltiples días por semana
-            const weekStart = new Date(currentDate)
-            weekStart.setDate(currentDate.getDate() - currentDate.getDay()) // Ir al domingo de esa semana
-
-            let eventosEstaSemanana = 0
-            for (const dia of diasSemana.sort()) {
+        while (count < maxEvents && weekStart <= endBoundary && iterations < 2000) {
+            for (const dia of sortedDias) {
                 if (count >= maxEvents) break
-
                 const eventoInicio = new Date(weekStart)
                 eventoInicio.setDate(weekStart.getDate() + dia)
                 // Siempre preservar la hora original del evento (incluyendo 00:00 si fue seleccionada)
                 eventoInicio.setHours(fechaInicio.getHours(), fechaInicio.getMinutes(), fechaInicio.getSeconds(), fechaInicio.getMilliseconds())
 
-                // Solo agregar si la fecha está dentro del rango válido
-                if (eventoInicio >= fechaInicio && eventoInicio <= fechaTermino) {
-                    const eventoFin = new Date(eventoInicio.getTime() + duracionMinutos)
-
+                if (eventoInicio >= startBoundary && eventoInicio <= endBoundary) {
+                    const eventoFin = buildEventEnd(eventoInicio)
                     instancias.push({
                         fecha: new Date(eventoInicio),
-                        fechaInicio: formatDateForBackend(eventoInicio),
-                        fechaFin: formatDateForBackend(eventoFin)
+                        fechaInicio: formatDateForBackendPreserveTime(eventoInicio),
+                        fechaFin: formatDateForBackendPreserveTime(eventoFin)
                     })
-
                     count++
-                    eventosEstaSemanana++
                 }
             }
 
-            // Si no se agregó ningún evento esta semana, avanzar a la siguiente
-            if (eventosEstaSemanana === 0) {
-                currentDate.setDate(currentDate.getDate() + (7 * intervalo))
-            } else {
-                // Avanzar según el intervalo de semanas
-                currentDate.setDate(currentDate.getDate() + (7 * intervalo))
-            }
-        } else if (frecuencia === 'mensual') {
+            weekStart.setDate(weekStart.getDate() + (7 * intervalo))
+            iterations++
+        }
+    } else {
+        const currentDate = new Date(fechaInicio)
+        let iterations = 0
+
+        while (count < maxEvents && currentDate <= endBoundary && iterations < 2000) {
             const eventoInicio = new Date(currentDate)
             // Siempre preservar la hora original del evento (incluyendo 00:00 si fue seleccionada)
             eventoInicio.setHours(fechaInicio.getHours(), fechaInicio.getMinutes(), fechaInicio.getSeconds(), fechaInicio.getMilliseconds())
-            const eventoFin = new Date(eventoInicio.getTime() + duracionMinutos)
-
-            if (eventoInicio <= fechaTermino) {
+            if (eventoInicio <= endBoundary) {
+                const eventoFin = buildEventEnd(eventoInicio)
                 instancias.push({
                     fecha: new Date(eventoInicio),
-                    fechaInicio: formatDateForBackend(eventoInicio),
-                    fechaFin: formatDateForBackend(eventoFin)
+                    fechaInicio: formatDateForBackendPreserveTime(eventoInicio),
+                    fechaFin: formatDateForBackendPreserveTime(eventoFin)
                 })
+                count++
             }
-
-            currentDate.setMonth(currentDate.getMonth() + intervalo)
-            count++
-        }
-
-        // Protección contra loops infinitos
-        if (count > 2000) {
-            console.warn('Se alcanzó el límite máximo de eventos recurrentes')
-            break
+            if (frecuencia === 'diaria') {
+                currentDate.setDate(currentDate.getDate() + intervalo)
+            } else if (frecuencia === 'mensual') {
+                currentDate.setMonth(currentDate.getMonth() + intervalo)
+            }
+            iterations++
         }
     }
 
@@ -126,8 +117,14 @@ export function validateRecurringConfig(config: RecurringEventData): string[] {
         errors.push('La fecha de término es requerida')
     }
 
-    if (config.fechaInicio && config.fechaTermino && config.fechaInicio > config.fechaTermino) {
-        errors.push('La fecha de término debe ser posterior a la fecha de inicio')
+    if (config.fechaInicio && config.fechaTermino) {
+        const startDay = new Date(config.fechaInicio)
+        startDay.setHours(0, 0, 0, 0)
+        const endDay = new Date(config.fechaTermino)
+        endDay.setHours(23, 59, 59, 999)
+        if (startDay > endDay) {
+            errors.push('La fecha de término debe ser posterior a la fecha de inicio')
+        }
     }
 
     if (config.intervalo < 1) {

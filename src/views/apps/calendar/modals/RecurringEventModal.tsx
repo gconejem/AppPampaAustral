@@ -36,10 +36,11 @@ interface RecurringEventModalProps {
 export interface RecurringEventData {
     fechaInicio: Date
     fechaFin: Date
-    frecuencia: 'semanal' // Siempre semanal
-    intervalo: 1 // Siempre 1 semana
+    frecuencia: 'diaria' | 'semanal' | 'mensual'
+    intervalo: number
     diasSemana: number[] // 0 = domingo, 1 = lunes, etc.
     fechaTermino: Date
+    cantidadEventos?: number
 }
 
 const DIAS_SEMANA = [
@@ -260,33 +261,32 @@ function generateRecurringDates(config: RecurringEventData): Date[] {
     } = config
 
     const eventos: Date[] = []
-    let currentDate = new Date(fechaInicio)
+    const endBoundary = new Date(fechaTermino)
+    endBoundary.setHours(23, 59, 59, 999)
+    const weekStart = new Date(fechaInicio)
+    weekStart.setHours(0, 0, 0, 0)
+    weekStart.setDate(weekStart.getDate() - weekStart.getDay()) // Ir al domingo de esa semana
     let count = 0
+    let iterations = 0
     const maxEvents = 1000 // Límite de seguridad
 
-    while (count < maxEvents && currentDate <= fechaTermino) {
-        // Para frecuencia semanal, generar eventos en los días seleccionados
-        const startOfWeek = new Date(currentDate)
-        startOfWeek.setDate(currentDate.getDate() - currentDate.getDay()) // Ir al domingo de esa semana
-
-        for (const dia of diasSemana) {
-            const eventDate = new Date(startOfWeek)
-            eventDate.setDate(startOfWeek.getDate() + dia)
+    while (count < maxEvents && weekStart <= endBoundary && iterations < 1000) {
+        const sortedDias = [...diasSemana].sort((a, b) => a - b)
+        for (const dia of sortedDias) {
+            const eventDate = new Date(weekStart)
+            eventDate.setDate(weekStart.getDate() + dia)
             // Siempre preservar la hora original del evento (incluyendo 00:00 si fue seleccionada)
             eventDate.setHours(fechaInicio.getHours(), fechaInicio.getMinutes(), fechaInicio.getSeconds(), fechaInicio.getMilliseconds())
 
-            if (eventDate >= fechaInicio && eventDate <= fechaTermino && count < maxEvents) {
+            if (eventDate >= fechaInicio && eventDate <= endBoundary && count < maxEvents) {
                 eventos.push(new Date(eventDate))
                 count++
             }
         }
 
         // Avanzar a la siguiente semana (siempre intervalo de 1)
-        currentDate.setDate(currentDate.getDate() + 7)
-        count++
-
-        // Protección contra loops infinitos
-        if (count > 1000) break
+        weekStart.setDate(weekStart.getDate() + 7)
+        iterations++
     }
 
     return eventos.sort((a, b) => a.getTime() - b.getTime())

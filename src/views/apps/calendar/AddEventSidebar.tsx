@@ -1188,6 +1188,27 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
   const [recurringModalOpen, setRecurringModalOpen] = useState(false)
   const [recurringData, setRecurringData] = useState<RecurringEventData | null>(null)
 
+  // Mantener sincronizada la fecha y hora de recurrencia si el usuario cambia Fecha/Hora después de configurar el modal
+  useEffect(() => {
+    if (!fechaInicio) return
+    setRecurringData(prev => {
+      if (!prev) return prev
+      const updatedInicio = new Date(fechaInicio)
+      const updatedFin = fechaFin ? new Date(fechaFin) : new Date(fechaInicio)
+      if (
+        prev.fechaInicio.getTime() === updatedInicio.getTime() &&
+        prev.fechaFin.getTime() === updatedFin.getTime()
+      ) {
+        return prev
+      }
+      return {
+        ...prev,
+        fechaInicio: updatedInicio,
+        fechaFin: updatedFin
+      }
+    })
+  }, [fechaInicio, fechaFin])
+
   // Función para manejar la confirmación de eventos recurrentes
   const handleRecurringConfirm = async (recurringConfig: RecurringEventData) => {
     try {
@@ -1235,8 +1256,26 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
         throw new Error(`Por favor complete los siguientes campos antes de crear los eventos recurrentes: ${camposFaltantes.join(', ')}`)
       }
 
+      // Usar siempre las fechas y horas actuales del formulario al generar las instancias recurrentes
+      const effectiveFechaInicio = fechaInicio ? new Date(fechaInicio) : new Date(recurringData.fechaInicio)
+      const effectiveFechaFin = fechaFin
+        ? new Date(fechaFin)
+        : recurringData.fechaFin
+          ? new Date(recurringData.fechaFin)
+          : new Date(effectiveFechaInicio)
+      const effectiveRecurringData: RecurringEventData = {
+        ...recurringData,
+        fechaInicio: effectiveFechaInicio,
+        fechaFin: effectiveFechaFin
+      }
+
+      const validationErrors = validateRecurringConfig(effectiveRecurringData)
+      if (validationErrors.length > 0) {
+        throw new Error(validationErrors.join(', '))
+      }
+
       // Generar todas las instancias del evento recurrente
-      const instancias = generateRecurringEventInstances(recurringData)
+      const instancias = generateRecurringEventInstances(effectiveRecurringData)
 
       if (instancias.length === 0) {
         throw new Error('No se pudieron generar eventos con la configuración especificada')
@@ -1247,8 +1286,8 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
       const serviciosPrincipales = serviciosAgendados.map(s => s.servicio).join(', ')
 
       const estadoRecurrente = resolveAgendaEstado('CREADA', {
-        fechaInicio: recurringData.fechaInicio,
-        fechaFin: recurringData.fechaFin,
+        fechaInicio: effectiveRecurringData.fechaInicio,
+        fechaFin: effectiveRecurringData.fechaFin,
         clienteId: formData.clienteId,
         obraId: formData.obraId,
         sectorComercial: formData.sectorComercial,
@@ -1581,6 +1620,9 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                           return diasMap[dia as keyof typeof diasMap]
                         }).join(', ')}
                       </Typography>
+                      <Typography variant='caption' color='text.secondary' sx={{ display: 'block' }}>
+                        • Horario: {(fechaInicio || recurringData.fechaInicio).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })} - {(fechaFin || recurringData.fechaFin).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
+                      </Typography>
                       <Button
                         variant='outlined'
                         size='small'
@@ -1604,21 +1646,23 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                 value={fechaInicio}
                 onChange={newDate => {
                   if (newDate) {
-                    setFechaInicio(newDate)
-                    // Si la fecha de término está vacía, usamos la misma fecha
-                    if (!fechaFin) {
-                      const endDate = new Date(newDate)
-                      endDate.setHours(newDate.getHours() + 1)
-                      setFechaFin(endDate)
+                    const updatedStart = new Date(newDate)
+                    if (fechaInicio) {
+                      updatedStart.setHours(fechaInicio.getHours(), fechaInicio.getMinutes(), 0, 0)
                     }
-                    // Si el tipo de visita es EVENTO, sincronizar fechaFin con fechaInicio
-                    else if (formData.tipoVisita === 'EVENTO') {
-                      const endDate = new Date(newDate)
-                      // Mantener la hora de fin actual si existe
-                      if (fechaFin) {
-                        endDate.setHours(fechaFin.getHours(), fechaFin.getMinutes())
+                    setFechaInicio(updatedStart)
+                    if (!fechaFin) {
+                      const endDate = new Date(updatedStart)
+                      endDate.setHours(updatedStart.getHours() + 1, updatedStart.getMinutes(), 0, 0)
+                      setFechaFin(endDate)
+                    } else {
+                      const diffMs = fechaInicio ? fechaFin.getTime() - fechaInicio.getTime() : -1
+                      let endDate: Date
+                      if (diffMs >= 0 && diffMs < 24 * 60 * 60 * 1000) {
+                        endDate = new Date(updatedStart.getTime() + diffMs)
                       } else {
-                        endDate.setHours(newDate.getHours() + 1)
+                        endDate = new Date(updatedStart)
+                        endDate.setHours(fechaFin.getHours(), fechaFin.getMinutes(), 0, 0)
                       }
                       setFechaFin(endDate)
                     }
@@ -1678,7 +1722,8 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                 if (!e.target.value) return
                 const [hours, minutes] = e.target.value.split(':').map(Number)
                 if (isNaN(hours) || isNaN(minutes)) return
-                const newDate = fechaFin ? new Date(fechaFin) : new Date(fechaInicio || new Date())
+                const baseDate = fechaInicio || fechaFin || new Date()
+                const newDate = new Date(baseDate)
                 newDate.setHours(hours, minutes, 0, 0)
                 setFechaFin(newDate)
               }}
