@@ -144,28 +144,28 @@ const ReprogramarEventoModal = ({
   }
 
   const handleStartTimeChange = (newTime: Date | null) => {
-    if (newTime && fechaInicio) {
+    if (newTime && !isNaN(newTime.getTime()) && fechaInicio) {
       const updatedStart = new Date(fechaInicio)
 
-      updatedStart.setHours(newTime.getHours(), newTime.getMinutes())
+      updatedStart.setHours(newTime.getHours(), newTime.getMinutes(), 0, 0)
       setFechaInicio(updatedStart)
 
-      if (!fechaFin || fechaFin <= updatedStart) {
-        const updatedEnd = new Date(updatedStart)
+      const updatedEnd = new Date(updatedStart)
 
-        updatedEnd.setHours(updatedStart.getHours() + 1)
-        setFechaFin(updatedEnd)
-      }
+      updatedEnd.setHours(updatedStart.getHours() + 1, updatedStart.getMinutes(), 0, 0)
+      setFechaFin(updatedEnd)
 
       setError('')
     }
   }
 
   const handleEndTimeChange = (newTime: Date | null) => {
-    if (newTime && fechaFin) {
-      const updatedEnd = new Date(fechaFin)
+    const baseDate = fechaInicio || fechaFin
 
-      updatedEnd.setHours(newTime.getHours(), newTime.getMinutes())
+    if (newTime && !isNaN(newTime.getTime()) && baseDate) {
+      const updatedEnd = new Date(baseDate)
+
+      updatedEnd.setHours(newTime.getHours(), newTime.getMinutes(), 0, 0)
 
       if (fechaInicio && updatedEnd <= fechaInicio) {
         setError('La hora de fin debe ser posterior a la hora de inicio')
