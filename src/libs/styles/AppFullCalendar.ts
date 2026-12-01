@@ -444,7 +444,7 @@ const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
       },
       '& .fc-list-day-cushion': {
         background: 'transparent',
-        padding: theme.spacing(2, 3),
+        padding: theme.spacing(1.25, 2.5),
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
@@ -472,8 +472,8 @@ const AppFullCalendar = styled('div')(({ theme }: { theme: Theme }) => ({
         backgroundColor: 'var(--mui-palette-action-hover)',
 
         '& .fc-list-day-text, & .fc-list-day-side-text': {
-          ...theme.typography.body1,
-          fontWeight: 500,
+          ...theme.typography.body2,
+          fontWeight: 600,
           textDecoration: 'none',
           float: 'none'
         },

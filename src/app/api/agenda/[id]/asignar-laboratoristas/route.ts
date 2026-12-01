@@ -22,6 +22,13 @@ export async function POST(request: Request, { params }: { params: { id: string 
       return NextResponse.json({ error: 'Agenda no encontrada' }, { status: 404 })
     }
 
+    if (existeAgenda.estado !== 'CREADA' && existeAgenda.estado !== 'AGENDADA') {
+      return NextResponse.json(
+        { error: 'Solo se puede asignar laboratorista cuando la visita está en estado Creada o Agendada' },
+        { status: 400 }
+      )
+    }
+
     // Obtener los roles de laboratorista
     const rolesLaboratorista = await prisma.rol.findMany({
       where: {
