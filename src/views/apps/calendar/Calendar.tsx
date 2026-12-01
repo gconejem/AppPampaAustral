@@ -372,6 +372,26 @@ console.log('🔍 Permisos agenda:', {
     return start.getHours() === 0 && start.getMinutes() === 0
   }
 
+  const isVisitaAgendada = (event: EventInput): boolean => {
+    return (event.extendedProps?.estado || 'AGENDADA') === 'AGENDADA'
+  }
+
+  const isVisitaPorAsignar = (event: EventInput): boolean => {
+    const estado = event.extendedProps?.estado || 'AGENDADA'
+    const asignados = event.extendedProps?.asignados || []
+    return isEstadoPermiteAsignacion(estado) && asignados.length === 0
+  }
+
+  const isVisitaSinHorario = (event: EventInput): boolean => {
+    const estado = event.extendedProps?.estado || 'AGENDADA'
+    return isEstadoPermiteAsignacion(estado) && isEventoSinHorario(event)
+  }
+
+  const isVisitaSuspendida = (event: EventInput): boolean => {
+    const estado = event.extendedProps?.estado || 'AGENDADA'
+    return estado === 'SUSPENDIDA' || estado === 'SUSPENDIDA_TERRENO'
+  }
+
   const getLabDotColor = (key: string): string => {
     const palette = ['#7c4dff', '#1976d2', '#00897b', '#e65100', '#c2185b', '#5e35b1', '#0288d1', '#2e7d32']
     let hash = 0
@@ -917,7 +937,7 @@ console.log('🔍 Permisos agenda:', {
     baseFilteredEvents.forEach(event => {
       const estado = event.extendedProps?.estado || 'AGENDADA'
       const asignados = event.extendedProps?.asignados || []
-      if (estado === 'AGENDADA') {
+      if (isVisitaAgendada(event)) {
         visitasAgendadas++
         if (event.start) {
           const startDate = event.start instanceof Date ? event.start : new Date(event.start as string)
@@ -926,13 +946,13 @@ console.log('🔍 Permisos agenda:', {
           }
         }
       }
-      if (isEstadoPermiteAsignacion(estado) && asignados.length === 0) {
+      if (isVisitaPorAsignar(event)) {
         visitasPorAsignar++
       }
-      if (isEstadoPermiteAsignacion(estado) && isEventoSinHorario(event)) {
+      if (isVisitaSinHorario(event)) {
         sinHorario++
       }
-      if (estado === 'SUSPENDIDA' || estado === 'SUSPENDIDA_TERRENO') {
+      if (isVisitaSuspendida(event)) {
         suspendidas++
       }
       if (estado !== 'ELIMINADA' && estado !== 'SUSPENDIDA' && estado !== 'SUSPENDIDA_TERRENO' && estado !== 'ANULADA') {
@@ -981,17 +1001,15 @@ console.log('🔍 Permisos agenda:', {
   const filteredEvents = useMemo<EventInput[]>(() => {
     if (activeKpiFilter !== null) {
       return baseFilteredEvents.filter(event => {
-        const eventStatus = event.extendedProps?.estado || 'AGENDADA'
-        const asignados = event.extendedProps?.asignados || []
         switch (activeKpiFilter) {
           case 'AGENDADAS':
-            return eventStatus === 'AGENDADA'
+            return isVisitaAgendada(event)
           case 'POR_ASIGNAR':
-            return isEstadoPermiteAsignacion(eventStatus) && asignados.length === 0
+            return isVisitaPorAsignar(event)
           case 'SIN_HORARIO':
-            return isEstadoPermiteAsignacion(eventStatus) && isEventoSinHorario(event)
+            return isVisitaSinHorario(event)
           case 'SUSPENDIDAS':
-            return eventStatus === 'SUSPENDIDA' || eventStatus === 'SUSPENDIDA_TERRENO'
+            return isVisitaSuspendida(event)
           default:
             return true
         }
@@ -3589,12 +3607,12 @@ console.log('🔍 Permisos agenda:', {
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   flexWrap: 'wrap',
-                  gap: 1.5,
+                  gap: 1,
                   pt: 2,
                   borderTop: theme => `1px solid ${theme.palette.divider}`
                 }}
               >
-                <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                   <Button
                     disabled={soloLectura}
                     variant='text'
@@ -3602,7 +3620,7 @@ console.log('🔍 Permisos agenda:', {
                     color='primary'
                     onClick={handleSelectAll}
                     startIcon={<i className={`ri-${selectAll ? 'checkbox-fill' : 'checkbox-blank-line'}`}></i>}
-                    sx={{ px: 0.5, fontWeight: 500 }}
+                    sx={{ px: 0.5, fontWeight: 500, fontSize: '0.8rem', whiteSpace: 'nowrap' }}
                   >
                     Seleccionar todo
                   </Button>
@@ -3628,7 +3646,7 @@ console.log('🔍 Permisos agenda:', {
                 <Box
                   sx={{
                     display: 'flex',
-                    gap: 1,
+                    gap: 0.75,
                     flexWrap: 'wrap',
                     justifyContent: { xs: 'flex-start', lg: 'flex-end' }
                   }}
@@ -3657,10 +3675,11 @@ console.log('🔍 Permisos agenda:', {
                       return {
                         display: 'flex',
                         alignItems: 'center',
-                        gap: 0.75,
-                        px: 1.75,
-                        py: 0.5,
-                        fontSize: '0.8rem',
+                        gap: 0.65,
+                        px: { xs: 1.5, lg: 1.25, xl: 1.5 },
+                        py: 0.4,
+                        fontSize: { xs: '0.78rem', lg: '0.74rem', xl: '0.78rem' },
+                        whiteSpace: 'nowrap',
                         borderRadius: '999px',
                         cursor: 'pointer',
                         backgroundColor: isActive ? alpha(theme.palette.primary.main, 0.08) : 'transparent',
@@ -3715,18 +3734,31 @@ console.log('🔍 Permisos agenda:', {
                           if (isAllActive) {
                             return
                           }
+                          if (activeKpiFilter !== null) {
+                            handleVisibleFilterStatus({
+                              TODOS: false,
+                              CREADA: status === 'CREADA',
+                              AGENDADA: status === 'AGENDADA',
+                              COMPLETADA: status === 'COMPLETADA',
+                              SUSPENDIDA: status === 'SUSPENDIDA',
+                              SUSPENDIDA_TERRENO: status === 'SUSPENDIDA_TERRENO',
+                              ELIMINADA: status === 'ELIMINADA'
+                            })
+                            return
+                          }
                           handleVisibleFilterStatus({
                             ...visibleStatusFilters,
-                            [status]: activeKpiFilter !== null ? true : !visibleStatusFilters[status]
+                            [status]: !visibleStatusFilters[status]
                           })
                         }}
                         sx={theme => ({
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 0.75,
-                          px: 1.75,
-                          py: 0.5,
-                          fontSize: '0.8rem',
+                          gap: 0.65,
+                          px: { xs: 1.5, lg: 1.25, xl: 1.5 },
+                          py: 0.4,
+                          fontSize: { xs: '0.78rem', lg: '0.74rem', xl: '0.78rem' },
+                          whiteSpace: 'nowrap',
                           borderRadius: '999px',
                           cursor: isAllActive ? 'not-allowed' : 'pointer',
                           backgroundColor: isActive ? alpha(theme.palette.primary.main, 0.08) : 'transparent',
