@@ -9,7 +9,8 @@ import Typography from '@mui/material/Typography'
 import FormControl from '@mui/material/FormControl'
 import SearchIcon from '@mui/icons-material/Search'
 import ClearIcon from '@mui/icons-material/Clear'
-import { TextField, InputAdornment, Autocomplete, IconButton } from '@mui/material'
+import { TextField, InputAdornment, Autocomplete, IconButton, Chip, Popover, Tooltip } from '@mui/material'
+import { alpha } from '@mui/material/styles'
 import Box from '@mui/material/Box'
 
 // Third-party imports
@@ -81,6 +82,150 @@ interface Laboratorista {
 interface SectorComercial {
   id: string
   nombre: string
+}
+
+interface SelectedFilterChipsProps<T> {
+  items: T[]
+  getKey: (item: T) => string | number
+  getLabel: (item: T) => string
+  getTooltip?: (item: T) => string
+  onRemove: (item: T) => void
+  maxVisible?: number
+}
+
+function SelectedFilterChips<T>({
+  items,
+  getKey,
+  getLabel,
+  getTooltip,
+  onRemove,
+  maxVisible = 2
+}: SelectedFilterChipsProps<T>) {
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null)
+
+  const visibleItems = items.slice(0, maxVisible)
+  const hiddenItems = items.slice(maxVisible)
+
+  useEffect(() => {
+    if (hiddenItems.length === 0 && anchorEl) {
+      setAnchorEl(null)
+    }
+  }, [hiddenItems.length, anchorEl])
+
+  if (items.length === 0) return null
+
+  const chipSx = (theme: any) => ({
+    maxWidth: '100%',
+    height: 26,
+    borderRadius: '6px',
+    fontSize: '0.75rem',
+    fontWeight: 500,
+    backgroundColor: alpha(theme.palette.primary.main, 0.1),
+    color: theme.palette.primary.main,
+    border: `1px solid ${alpha(theme.palette.primary.main, 0.25)}`,
+    '& .MuiChip-label': {
+      pl: 2,
+      pr: 1,
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap'
+    },
+    '& .MuiChip-deleteIcon': {
+      color: theme.palette.primary.main,
+      fontSize: '0.95rem',
+      ml: 0.75,
+      mr: 1,
+      '&:hover': {
+        color: theme.palette.primary.dark
+      }
+    }
+  })
+
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1 }}>
+      {visibleItems.map(item => {
+        const label = getLabel(item)
+        const tooltip = getTooltip ? getTooltip(item) : label
+
+        return (
+          <Tooltip key={getKey(item)} title={tooltip} arrow enterDelay={400}>
+            <Chip
+              size='small'
+              label={label}
+              onDelete={() => onRemove(item)}
+              deleteIcon={<ClearIcon />}
+              sx={chipSx}
+            />
+          </Tooltip>
+        )
+      })}
+
+      {hiddenItems.length > 0 && (
+        <>
+          <Tooltip title={`Ver ${hiddenItems.length} más`} arrow enterDelay={300}>
+            <Chip
+              size='small'
+              label={`+${hiddenItems.length}`}
+              onClick={e => setAnchorEl(e.currentTarget)}
+              sx={theme => ({
+                height: 26,
+                borderRadius: '6px',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                backgroundColor: alpha(theme.palette.primary.main, 0.16),
+                color: theme.palette.primary.main,
+                border: `1px solid ${alpha(theme.palette.primary.main, 0.35)}`,
+                '& .MuiChip-label': { px: 1.25 },
+                '&:hover': {
+                  backgroundColor: alpha(theme.palette.primary.main, 0.24)
+                }
+              })}
+            />
+          </Tooltip>
+
+          <Popover
+            open={Boolean(anchorEl)}
+            anchorEl={anchorEl}
+            onClose={() => setAnchorEl(null)}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+            transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+            PaperProps={{
+              sx: {
+                p: 1.5,
+                mt: 0.5,
+                maxWidth: 280,
+                maxHeight: 240,
+                overflowY: 'auto'
+              }
+            }}
+          >
+            <Typography variant='caption' color='textSecondary' sx={{ display: 'block', mb: 1, fontWeight: 600 }}>
+              {hiddenItems.length} seleccionado{hiddenItems.length !== 1 ? 's' : ''} adicional{hiddenItems.length !== 1 ? 'es' : ''}
+            </Typography>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+              {hiddenItems.map(item => {
+                const label = getLabel(item)
+                const tooltip = getTooltip ? getTooltip(item) : label
+
+                return (
+                  <Tooltip key={getKey(item)} title={tooltip} arrow enterDelay={400}>
+                    <Chip
+                      size='small'
+                      label={label}
+                      onDelete={() => onRemove(item)}
+                      deleteIcon={<ClearIcon />}
+                      sx={chipSx}
+                    />
+                  </Tooltip>
+                )
+              })}
+            </Box>
+          </Popover>
+        </>
+      )}
+    </Box>
+  )
 }
 
 const SidebarLeft = (props: SidebarLeftProps) => {
@@ -322,6 +467,16 @@ const SidebarLeft = (props: SidebarLeftProps) => {
     dispatch(filterCalendarLabel(''))
   }
 
+  const totalActiveFilters =
+    (filters.cliente ? 1 : 0) +
+    filters.obras.length +
+    filters.laboratoristas.length +
+    filters.sectoresComerciales.length +
+    filters.regiones.length +
+    filters.comunas.length +
+    filters.tiposEvento.length +
+    filters.serviciosTerreno.length
+
   return (
     <Drawer
       open={leftSidebarOpen}
@@ -400,7 +555,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
       <div className='flex flex-col p-4 xl:p-5 is-full'>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
           <Typography variant='h6'>
-            Filtros
+            Filtros{totalActiveFilters > 0 ? ` (${totalActiveFilters})` : ''}
           </Typography>
           <Button
             disabled={soloLectura}
@@ -425,6 +580,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               const searchTerm = inputValue.toLowerCase()
               return options.filter(option => option.toLowerCase().includes(searchTerm))
             }}
+            renderTags={() => null}
             renderInput={params => (
               <TextField
                 {...params}
@@ -441,11 +597,17 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               />
             )}
           />
-          {filters.sectoresComerciales.length > 0 && (
-            <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
-              {filters.sectoresComerciales.length} sector{filters.sectoresComerciales.length !== 1 ? 'es' : ''} seleccionado{filters.sectoresComerciales.length !== 1 ? 's' : ''}
-            </Typography>
-          )}
+          <SelectedFilterChips
+            items={filters.sectoresComerciales}
+            getKey={sector => sector}
+            getLabel={sector => sector}
+            onRemove={sector =>
+              handleFilterChange(
+                'SectorComercial',
+                filters.sectoresComerciales.filter(s => s !== sector)
+              )
+            }
+          />
         </FormControl>
 
         {/* Campo Laboratorista con Autocomplete */}
@@ -465,6 +627,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
                 (option.email || '').toLowerCase().includes(searchTerm)
               )
             }}
+            renderTags={() => null}
             renderInput={params => (
               <TextField
                 {...params}
@@ -496,11 +659,18 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               </li>
             )}
           />
-          {filters.laboratoristas.length > 0 && (
-            <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
-              {filters.laboratoristas.length} laboratorista{filters.laboratoristas.length !== 1 ? 's' : ''} seleccionado{filters.laboratoristas.length !== 1 ? 's' : ''}
-            </Typography>
-          )}
+          <SelectedFilterChips
+            items={filters.laboratoristas}
+            getKey={lab => lab.id}
+            getLabel={lab => lab.name}
+            getTooltip={lab => (lab.email ? `${lab.name} (${lab.email})` : lab.name)}
+            onRemove={lab =>
+              handleFilterChange(
+                'Laboratorista',
+                filters.laboratoristas.filter(l => l.id !== lab.id)
+              )
+            }
+          />
         </FormControl>
 
         {/* Campo Cliente con Autocomplete */}
@@ -508,15 +678,16 @@ const SidebarLeft = (props: SidebarLeftProps) => {
           <Autocomplete
             options={clientes}
             getOptionLabel={option => `${option.razonSocial} (${option.rut})`}
+            isOptionEqualToValue={(option, value) => option.clienteId === value.clienteId}
             value={filters.cliente}
             onChange={(_, newValue) => handleFilterChange('Cliente', newValue)}
             loading={loadingClientes}
             filterOptions={(options, { inputValue }) => {
               const searchTerm = inputValue.toLowerCase()
               return options.filter(option =>
-                option.razonSocial.toLowerCase().includes(searchTerm) ||
-                option.rut.toLowerCase().includes(searchTerm) ||
-                option.nombreCliente.toLowerCase().includes(searchTerm)
+                (option.razonSocial || '').toLowerCase().includes(searchTerm) ||
+                (option.rut || '').toLowerCase().includes(searchTerm) ||
+                (option.nombreCliente || '').toLowerCase().includes(searchTerm)
               )
             }}
             renderInput={params => (
@@ -535,7 +706,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               />
             )}
             renderOption={(props, option) => (
-              <li {...props}>
+              <li {...props} key={option.clienteId}>
                 <Box>
                   <Typography variant='body1'>{option.razonSocial}</Typography>
                   <Typography variant='caption' color='textSecondary'>
@@ -544,6 +715,13 @@ const SidebarLeft = (props: SidebarLeftProps) => {
                 </Box>
               </li>
             )}
+          />
+          <SelectedFilterChips
+            items={filters.cliente ? [filters.cliente] : []}
+            getKey={cliente => cliente.clienteId}
+            getLabel={cliente => cliente.razonSocial}
+            getTooltip={cliente => `${cliente.razonSocial} (${cliente.rut})`}
+            onRemove={() => handleFilterChange('Cliente', null)}
           />
         </FormControl>
 
@@ -565,6 +743,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
                 (option.direccion || '').toLowerCase().includes(searchTerm)
               )
             }}
+            renderTags={() => null}
             renderInput={params => (
               <TextField
                 {...params}
@@ -595,11 +774,18 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               </li>
             )}
           />
-          {filters.obras.length > 0 && (
-            <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
-              {filters.obras.length} obra{filters.obras.length !== 1 ? 's' : ''} seleccionada{filters.obras.length !== 1 ? 's' : ''}
-            </Typography>
-          )}
+          <SelectedFilterChips
+            items={filters.obras}
+            getKey={obra => obra.obraId}
+            getLabel={obra => `${obra.numeroObra} - ${obra.nombreObra}`}
+            getTooltip={obra => `${obra.numeroObra} - ${obra.comuna} - ${obra.nombreObra}`}
+            onRemove={obra =>
+              handleFilterChange(
+                'Obra',
+                filters.obras.filter(o => o.obraId !== obra.obraId)
+              )
+            }
+          />
         </FormControl>
 
         {/* Campo Región con Autocomplete */}
@@ -613,6 +799,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               const searchTerm = inputValue.toLowerCase()
               return options.filter(option => option.toLowerCase().includes(searchTerm))
             }}
+            renderTags={() => null}
             renderInput={params => (
               <TextField
                 {...params}
@@ -629,11 +816,17 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               />
             )}
           />
-          {filters.regiones.length > 0 && (
-            <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
-              {filters.regiones.length} región{filters.regiones.length !== 1 ? 'es' : ''} seleccionada{filters.regiones.length !== 1 ? 's' : ''}
-            </Typography>
-          )}
+          <SelectedFilterChips
+            items={filters.regiones}
+            getKey={region => region}
+            getLabel={region => region}
+            onRemove={region =>
+              handleFilterChange(
+                'Region',
+                filters.regiones.filter(r => r !== region)
+              )
+            }
+          />
         </FormControl>
 
         {/* Campo Comuna con Autocomplete */}
@@ -659,6 +852,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
                 </Box>
               </li>
             )}
+            renderTags={() => null}
             renderInput={params => (
               <TextField
                 {...params}
@@ -675,11 +869,18 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               />
             )}
           />
-          {filters.comunas.length > 0 && (
-            <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
-              {filters.comunas.length} comuna{filters.comunas.length !== 1 ? 's' : ''} seleccionada{filters.comunas.length !== 1 ? 's' : ''}
-            </Typography>
-          )}
+          <SelectedFilterChips
+            items={filters.comunas}
+            getKey={comuna => comuna}
+            getLabel={comuna => comuna}
+            getTooltip={comuna => (COMUNA_A_REGION[comuna] ? `${comuna} (${COMUNA_A_REGION[comuna]})` : comuna)}
+            onRemove={comuna =>
+              handleFilterChange(
+                'Comuna',
+                filters.comunas.filter(c => c !== comuna)
+              )
+            }
+          />
         </FormControl>
 
         {/* Campo Tipo de Evento con Autocomplete */}
@@ -708,7 +909,12 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               />
             )}
           />
-
+          <SelectedFilterChips
+            items={filters.tiposEvento}
+            getKey={tipo => tipo}
+            getLabel={tipo => tipo}
+            onRemove={() => handleFilterChange('TipoEvento', [])}
+          />
         </FormControl>
 
         {/* Campo Servicios de terreno con Autocomplete (productos del maestro tipo «Terreno») */}
@@ -729,6 +935,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
                 option.sku?.toLowerCase().includes(searchTerm)
               )
             }}
+            renderTags={() => null}
             renderInput={params => (
               <TextField
                 {...params}
@@ -757,11 +964,20 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               </li>
             )}
           />
-          {filters.serviciosTerreno.length > 0 && (
-            <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
-              {filters.serviciosTerreno.length} servicio{filters.serviciosTerreno.length !== 1 ? 's' : ''} seleccionado{filters.serviciosTerreno.length !== 1 ? 's' : ''}
-            </Typography>
-          )}
+          <SelectedFilterChips
+            items={filters.serviciosTerreno}
+            getKey={servicio => servicio.productoId}
+            getLabel={servicio => servicio.nombre}
+            getTooltip={servicio =>
+              servicio.area ? `${servicio.nombre} (${servicio.area})` : servicio.nombre
+            }
+            onRemove={servicio =>
+              handleFilterChange(
+                'ServicioTerreno',
+                filters.serviciosTerreno.filter(s => s.productoId !== servicio.productoId)
+              )
+            }
+          />
         </FormControl>
       </div>
     </Drawer>
