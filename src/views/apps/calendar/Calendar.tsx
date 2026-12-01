@@ -38,6 +38,8 @@ import DuplicateEventSidebar from './duplicate/DuplicateEventSidebar'
 import AddEventSidebar from './AddEventSidebar'
 import AsignarLaboratoristaModal from './modals/AsignarLaboratoristaModal'
 import ReprogramarEventoModal from './modals/ReprogramarEventoModal'
+import AgendaSummaryCards from './AgendaSummaryCards'
+import type { AgendaKpiFilter, AgendaSummaryStats, AgendaLabResumen } from './AgendaSummaryCards'
 import { formatDateForBackend, parseDateFromBackend } from '@/utils/dateUtils'
 import CambiarEstadoModal from './modals/CambiarEstadoModal'
 import type { CalendarProps } from '@/types/apps/calendarTypes'
@@ -161,6 +163,7 @@ console.log('🔍 Permisos agenda:', {
     SUSPENDIDA_TERRENO: false,
     ELIMINADA: false
   })
+  const [activeKpiFilter, setActiveKpiFilter] = useState<AgendaKpiFilter>(null)
 
   const [calendarKey, setCalendarKey] = useState<number>(0)
   const [currentView, setCurrentView] = useState<string>('listMonth')
@@ -360,6 +363,13 @@ console.log('🔍 Permisos agenda:', {
   const isEstadoPermiteAsignacion = (status?: string): boolean => {
     const normalized = status || 'AGENDADA'
     return normalized === 'CREADA' || normalized === 'AGENDADA'
+  }
+
+  const isEventoSinHorario = (event: EventInput): boolean => {
+    if (!event.start) return true
+    const start = event.start instanceof Date ? event.start : new Date(event.start as string)
+    if (isNaN(start.getTime())) return true
+    return start.getHours() === 0 && start.getMinutes() === 0
   }
 
   const getLabDotColor = (key: string): string => {
@@ -728,6 +738,7 @@ console.log('🔍 Permisos agenda:', {
   }
 
   const handleVisibleFilterStatus = (filters: VisibleStatusFiltersType) => {
+    setActiveKpiFilter(null)
     setVisibleStatusFilters(filters)
 
     // Mapear los filtros visibles a los filtros completos
@@ -761,8 +772,29 @@ console.log('🔍 Permisos agenda:', {
     }, 50)
   }
 
-  // Aplicar filtros de forma síncrona cuando cambien los eventos o los filtros
-  const filteredEvents = useMemo<EventInput[]>(() => {
+  const handleToggleKpiFilter = (filter: Exclude<AgendaKpiFilter, null>) => {
+    const preservedView = currentView
+    const targetDate = calendarRef.current
+      ? calendarRef.current.getApi().getDate()
+      : (props.selectedDate || props.selectedDateRange?.start || new Date())
+    setActiveKpiFilter(prev => (prev === filter ? null : filter))
+    setCalendarInitialDate(targetDate)
+    setCurrentCalendarDate(targetDate)
+    setTimeout(() => {
+      setCalendarKey(prev => prev + 1)
+      setTimeout(() => {
+        if (calendarRef.current && preservedView !== 'listMonth') {
+          const calendarApi = calendarRef.current.getApi()
+          if (calendarApi.view.type !== preservedView) {
+            calendarApi.changeView(preservedView)
+          }
+        }
+      }, 100)
+    }, 50)
+  }
+
+  // Aplicar filtros base (fecha y sidebar) antes de los filtros de estado/KPI
+  const baseFilteredEvents = useMemo<EventInput[]>(() => {
     let filtered = [...events]
 
     // Filtrar por fecha solo si tenemos un rango específico o si estamos en vista de día/lista
@@ -871,31 +903,116 @@ console.log('🔍 Permisos agenda:', {
       })
     }
 
-    // Aplicar filtros de estado
-    if (statusFilters.TODOS) {
-      // Si "TODOS" está seleccionado, mostrar todos los eventos incluyendo eliminados
-      // No aplicar ningún filtro de estado
-    } else {
-      // Aplicar filtros de estado
-      filtered = filtered.filter(event => {
-        const eventStatus = event.extendedProps?.estado || 'AGENDADA'
+    return filtered
+  }, [props.selectedDate, props.selectedDateRange, currentView, props.filters, events])
 
-        // Verificar si algún filtro de estado está activo (excluyendo TODOS)
-        const { TODOS, ...otherFilters } = statusFilters
-        const algunFiltroActivo = Object.values(otherFilters).some(value => value)
+  const summaryStats = useMemo<AgendaSummaryStats>(() => {
+    let visitasAgendadas = 0
+    let visitasPorAsignar = 0
+    let sinHorario = 0
+    let suspendidas = 0
+    const labMap = new Map<string, AgendaLabResumen>()
+    const diasConAgendadas = new Set<string>()
 
-        // Si no hay filtros activos, mostrar todos los eventos excepto eliminados
-        if (!algunFiltroActivo) {
-          return eventStatus !== 'ELIMINADA'
+    baseFilteredEvents.forEach(event => {
+      const estado = event.extendedProps?.estado || 'AGENDADA'
+      const asignados = event.extendedProps?.asignados || []
+      if (estado === 'AGENDADA') {
+        visitasAgendadas++
+        if (event.start) {
+          const startDate = event.start instanceof Date ? event.start : new Date(event.start as string)
+          if (!isNaN(startDate.getTime())) {
+            diasConAgendadas.add(formatDateToString(startDate))
+          }
         }
+      }
+      if (isEstadoPermiteAsignacion(estado) && asignados.length === 0) {
+        visitasPorAsignar++
+      }
+      if (isEstadoPermiteAsignacion(estado) && isEventoSinHorario(event)) {
+        sinHorario++
+      }
+      if (estado === 'SUSPENDIDA' || estado === 'SUSPENDIDA_TERRENO') {
+        suspendidas++
+      }
+      if (estado !== 'ELIMINADA' && estado !== 'SUSPENDIDA' && estado !== 'SUSPENDIDA_TERRENO' && estado !== 'ANULADA') {
+        asignados.forEach((asignado: any) => {
+          const id = String(asignado.user?.id || asignado.userId || asignado.id || asignado)
+          const name = asignado.user?.name || asignado.user?.nombre || asignado.nombre || asignado.name || 'Laboratorista'
+          const existing = labMap.get(id)
+          if (existing) {
+            existing.count += 1
+          } else {
+            labMap.set(id, { id, name, count: 1 })
+          }
+        })
+      }
+    })
 
-        // Si hay filtros activos, aplicarlos (incluyendo ELIMINADA si está seleccionado)
-        return statusFilters[eventStatus as StatusType]
+    const laboratoristasDetalle = Array.from(labMap.values()).sort((a, b) => b.count - a.count)
+    const labAsignados = laboratoristasDetalle.length
+    let diasPeriodo = 1
+    if (props.selectedDateRange?.start && props.selectedDateRange?.end) {
+      const start = new Date(props.selectedDateRange.start)
+      const end = new Date(props.selectedDateRange.end)
+      start.setHours(0, 0, 0, 0)
+      end.setHours(0, 0, 0, 0)
+      const diffDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
+      diasPeriodo = Math.max(1, diffDays)
+    } else if (props.selectedDate && currentView === 'timeGridDay') {
+      diasPeriodo = 1
+    } else {
+      diasPeriodo = Math.max(1, diasConAgendadas.size)
+    }
+    const visitasPorLabPorDia = labAsignados > 0 ? visitasAgendadas / labAsignados / diasPeriodo : 0
+
+    return {
+      visitasAgendadas,
+      visitasPorAsignar,
+      sinHorario,
+      suspendidas,
+      labAsignados,
+      visitasPorLabPorDia,
+      laboratoristasDetalle
+    }
+  }, [baseFilteredEvents, props.selectedDateRange, props.selectedDate, currentView])
+
+  // Aplicar filtros de KPI o de estado sobre baseFilteredEvents
+  const filteredEvents = useMemo<EventInput[]>(() => {
+    if (activeKpiFilter !== null) {
+      return baseFilteredEvents.filter(event => {
+        const eventStatus = event.extendedProps?.estado || 'AGENDADA'
+        const asignados = event.extendedProps?.asignados || []
+        switch (activeKpiFilter) {
+          case 'AGENDADAS':
+            return eventStatus === 'AGENDADA'
+          case 'POR_ASIGNAR':
+            return isEstadoPermiteAsignacion(eventStatus) && asignados.length === 0
+          case 'SIN_HORARIO':
+            return isEstadoPermiteAsignacion(eventStatus) && isEventoSinHorario(event)
+          case 'SUSPENDIDAS':
+            return eventStatus === 'SUSPENDIDA' || eventStatus === 'SUSPENDIDA_TERRENO'
+          default:
+            return true
+        }
       })
     }
 
-    return filtered
-  }, [props.selectedDate, props.selectedDateRange, currentView, props.filters, events, statusFilters])
+    if (statusFilters.TODOS) {
+      return baseFilteredEvents
+    }
+
+    const { TODOS, ...otherFilters } = statusFilters
+    const algunFiltroActivo = Object.values(otherFilters).some(value => value)
+
+    return baseFilteredEvents.filter(event => {
+      const eventStatus = event.extendedProps?.estado || 'AGENDADA'
+      if (!algunFiltroActivo) {
+        return eventStatus !== 'ELIMINADA'
+      }
+      return statusFilters[eventStatus as StatusType]
+    })
+  }, [baseFilteredEvents, statusFilters, activeKpiFilter])
 
   // Limpiar eventos seleccionados cuando cambian las fechas, filtros o eventos
   useEffect(() => {
@@ -903,7 +1020,7 @@ console.log('🔍 Permisos agenda:', {
       setSelectedEvents([])
       setSelectAll(false)
     }
-  }, [props.selectedDate, props.selectedDateRange, props.filters, events, statusFilters])
+  }, [props.selectedDate, props.selectedDateRange, props.filters, events, statusFilters, activeKpiFilter])
 
   // Eliminar el encabezado de columnas de la vista Lista cuando no hay eventos visibles
   useEffect(() => {
@@ -3398,20 +3515,27 @@ console.log('🔍 Permisos agenda:', {
               width: '100% !important'
             }
           }}>
-            {/* Contenedor principal de los filtros */}
-            <Box sx={{ borderBottom: theme => `1px solid ${theme.palette.divider}` }}>
-              {/* Fila de selección y edición */}
+            {/* Cabecera principal: título, tarjetas KPI y controles */}
+            <Box sx={{ borderBottom: theme => `1px solid ${theme.palette.divider}`, pb: 2, mb: 1.5 }}>
+              {/* Fila superior: título + botones de acción */}
               <Box
                 sx={{
                   display: 'flex',
                   justifyContent: 'space-between',
-                  alignItems: 'center',
+                  alignItems: { xs: 'flex-start', sm: 'center' },
                   flexWrap: 'wrap',
                   gap: 1.5,
-                  p: { xs: 1.5, sm: 2 },
-                  borderBottom: theme => `1px solid ${theme.palette.divider}`
+                  mb: 2
                 }}
               >
+                <Box>
+                  <Typography variant='h5' sx={{ fontWeight: 700, lineHeight: 1.25 }}>
+                    Agenda
+                  </Typography>
+                  <Typography variant='body2' color='text.secondary'>
+                    Planificación y programación de visitas en terreno
+                  </Typography>
+                </Box>
                 <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
                   {!props.lgAbove && props.handleLeftSidebarToggle && (
                     <Button
@@ -3435,6 +3559,42 @@ console.log('🔍 Permisos agenda:', {
                       Añadir Cita
                     </Button>
                   )}
+                  {currentView === 'listMonth' && (
+                    <Button
+                      disabled={soloLectura}
+                      variant='outlined'
+                      size='small'
+                      color='primary'
+                      startIcon={<i className='ri-file-list-3-line'></i>}
+                      endIcon={<i className='ri-arrow-down-s-line'></i>}
+                      onClick={handleReportsMenuOpen}
+                    >
+                      Reportes
+                    </Button>
+                  )}
+                </Box>
+              </Box>
+              {/* Fila de tarjetas KPI */}
+              <Box sx={{ mb: 2.5 }}>
+                <AgendaSummaryCards
+                  stats={summaryStats}
+                  activeFilter={activeKpiFilter}
+                  onToggleFilter={handleToggleKpiFilter}
+                />
+              </Box>
+              {/* Fila inferior: selección masiva a la izquierda y pastillas de estado a la derecha */}
+              <Box
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 1.5,
+                  pt: 2,
+                  borderTop: theme => `1px solid ${theme.palette.divider}`
+                }}
+              >
+                <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
                   <Button
                     disabled={soloLectura}
                     variant='text'
@@ -3442,8 +3602,9 @@ console.log('🔍 Permisos agenda:', {
                     color='primary'
                     onClick={handleSelectAll}
                     startIcon={<i className={`ri-${selectAll ? 'checkbox-fill' : 'checkbox-blank-line'}`}></i>}
+                    sx={{ px: 0.5, fontWeight: 500 }}
                   >
-                    Seleccionar Todo
+                    Seleccionar todo
                   </Button>
                   {selectedEvents.length > 0 && (
                     <Typography variant='body2' color='text.secondary'>
@@ -3451,24 +3612,6 @@ console.log('🔍 Permisos agenda:', {
                       {selectedEvents.length !== 1 ? 's' : ''}
                     </Typography>
                   )}
-                </Box>
-
-                <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {/* Botón de Reportes - solo visible en vista de lista */}
-                  {currentView === 'listMonth' && (
-                    <Button
-                      disabled={soloLectura}
-                      variant='outlined'
-                      size='small'
-                      color='primary'
-                      startIcon={<i className='ri-file-chart-line'></i>}
-                      endIcon={<i className='ri-arrow-down-s-line'></i>}
-                      onClick={handleReportsMenuOpen}
-                    >
-                      Reportes
-                    </Button>
-                  )}
-
                   {selectedEvents.length > 1 && (
                     <Button
                       disabled={soloLectura}
@@ -3482,128 +3625,140 @@ console.log('🔍 Permisos agenda:', {
                     </Button>
                   )}
                 </Box>
-              </Box>
-
-              {/* Fila de los filtros de estado */}
-              <Box
-                sx={{
-                  display: 'flex',
-                  gap: 1,
-                  p: { xs: 1.5, sm: 2 },
-                  flexWrap: 'wrap',
-                  justifyContent: 'center'
-                }}
-              >
-                {/* Pastilla TODAS */}
                 <Box
-                  onClick={() => {
-                    const newFilters = { ...visibleStatusFilters }
-                    if (visibleStatusFilters.TODOS) {
-                      // Si TODAS está activo, desactivarlo y activar los filtros por defecto
-                      newFilters.TODOS = false
-                      newFilters.CREADA = true
-                      newFilters.AGENDADA = true
-                      newFilters.COMPLETADA = false
-                      newFilters.SUSPENDIDA = false
-                      newFilters.SUSPENDIDA_TERRENO = false
-                      newFilters.ELIMINADA = false
-                    } else {
-                      // Si TODAS no está activo, activarlo y desactivar todos los demás
-                      Object.keys(newFilters).forEach(key => {
-                        newFilters[key as keyof VisibleStatusFiltersType] = key === 'TODOS'
-                      })
-                    }
-                    handleVisibleFilterStatus(newFilters)
-                  }}
                   sx={{
                     display: 'flex',
-                    alignItems: 'center',
                     gap: 1,
-                    px: { xs: 2, sm: 2.5 },
-                    py: { xs: 0.5, sm: 0.75 },
-                    fontSize: { xs: '0.78rem', sm: '0.85rem' },
-                    borderRadius: 2,
-                    cursor: 'pointer',
-                    backgroundColor: visibleStatusFilters.TODOS ? 'rgba(25, 118, 210, 0.08)' : 'transparent',
-                    border: '1px solid #757575',
-                    color: visibleStatusFilters.TODOS ? '#1976d2' : '#757575',
-                    transition: 'all 0.2s',
-                    fontWeight: visibleStatusFilters.TODOS ? 'bold' : 'normal',
-                    '&:hover': {
-                      backgroundColor: 'rgba(25, 118, 210, 0.12)',
-                      color: '#1976d2'
-                    }
+                    flexWrap: 'wrap',
+                    justifyContent: { xs: 'flex-start', lg: 'flex-end' }
                   }}
                 >
+                  {/* Pastilla TODAS */}
                   <Box
-                    component='span'
-                    sx={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: '50%',
-                      backgroundColor: visibleStatusFilters.TODOS ? '#1976d2' : '#757575'
-                    }}
-                  />
-                  Todas
-                </Box>
-
-                {/* Pastillas de estado visibles */}
-                {(['CREADA', 'AGENDADA', 'COMPLETADA', 'SUSPENDIDA', 'SUSPENDIDA_TERRENO', 'ELIMINADA'] as VisibleStatusType[]).map((status) => {
-                  const statusLabels: Record<VisibleStatusType, string> = {
-                    CREADA: 'Creada',
-                    AGENDADA: 'Agendada',
-                    COMPLETADA: 'Completadas',
-                    SUSPENDIDA: 'Suspendidas',
-                    SUSPENDIDA_TERRENO: 'Suspendida Terreno',
-                    ELIMINADA: 'Eliminada'
-                  }
-
-                  return (
-                    <Box
-                      key={status}
-                      onClick={() => {
-                        if (visibleStatusFilters.TODOS) {
-                          // Si TODAS está activo, no permitir cambios individuales
-                          return
-                        }
-                        handleVisibleFilterStatus({
-                          ...visibleStatusFilters,
-                          [status]: !visibleStatusFilters[status]
+                    onClick={() => {
+                      const newFilters = { ...visibleStatusFilters }
+                      if (visibleStatusFilters.TODOS && activeKpiFilter === null) {
+                        newFilters.TODOS = false
+                        newFilters.CREADA = true
+                        newFilters.AGENDADA = true
+                        newFilters.COMPLETADA = false
+                        newFilters.SUSPENDIDA = false
+                        newFilters.SUSPENDIDA_TERRENO = false
+                        newFilters.ELIMINADA = false
+                      } else {
+                        Object.keys(newFilters).forEach(key => {
+                          newFilters[key as keyof VisibleStatusFiltersType] = key === 'TODOS'
                         })
-                      }}
-                      sx={{
+                      }
+                      handleVisibleFilterStatus(newFilters)
+                    }}
+                    sx={theme => {
+                      const isActive = activeKpiFilter === null && visibleStatusFilters.TODOS
+                      return {
                         display: 'flex',
                         alignItems: 'center',
-                        gap: 1,
-                        px: { xs: 2, sm: 2.5 },
-                        py: { xs: 0.5, sm: 0.75 },
-                        fontSize: { xs: '0.78rem', sm: '0.85rem' },
-                        borderRadius: 2,
-                        cursor: visibleStatusFilters.TODOS ? 'not-allowed' : 'pointer',
-                        backgroundColor: visibleStatusFilters[status] ? 'rgba(25, 118, 210, 0.08)' : 'transparent',
-                        border: '1px solid #757575',
-                        color: visibleStatusFilters[status] ? '#1976d2' : '#757575',
-                        opacity: visibleStatusFilters.TODOS ? 0.5 : 1,
+                        gap: 0.75,
+                        px: 1.75,
+                        py: 0.5,
+                        fontSize: '0.8rem',
+                        borderRadius: '999px',
+                        cursor: 'pointer',
+                        backgroundColor: isActive ? alpha(theme.palette.primary.main, 0.08) : 'transparent',
+                        border: '1px solid',
+                        borderColor: isActive ? theme.palette.primary.main : theme.palette.divider,
+                        color: isActive ? theme.palette.primary.main : theme.palette.text.secondary,
                         transition: 'all 0.2s',
-                        '&:hover': visibleStatusFilters.TODOS ? {} : {
-                          backgroundColor: 'rgba(25, 118, 210, 0.12)',
-                          color: '#1976d2'
+                        fontWeight: isActive ? 600 : 500,
+                        '&:hover': {
+                          backgroundColor: alpha(theme.palette.primary.main, 0.08),
+                          borderColor: theme.palette.primary.main,
+                          color: theme.palette.primary.main
                         }
+                      }
+                    }}
+                  >
+                    <Box
+                      component='span'
+                      sx={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        backgroundColor: activeKpiFilter === null && visibleStatusFilters.TODOS ? '#1976d2' : '#757575'
                       }}
-                    >
+                    />
+                    Todas
+                  </Box>
+                  {/* Pastillas de estado visibles */}
+                  {(['CREADA', 'AGENDADA', 'COMPLETADA', 'SUSPENDIDA', 'SUSPENDIDA_TERRENO', 'ELIMINADA'] as VisibleStatusType[]).map(status => {
+                    const statusLabels: Record<VisibleStatusType, string> = {
+                      CREADA: 'Creada',
+                      AGENDADA: 'Agendada',
+                      COMPLETADA: 'Completada',
+                      SUSPENDIDA: 'Suspendida',
+                      SUSPENDIDA_TERRENO: 'Suspendida Terreno',
+                      ELIMINADA: 'Eliminada'
+                    }
+                    const pillDotColors: Record<VisibleStatusType, string> = {
+                      CREADA: statusColors.CREADA,
+                      AGENDADA: statusColors.AGENDADA,
+                      COMPLETADA: statusColors.COMPLETADA,
+                      SUSPENDIDA: '#ED6C02',
+                      SUSPENDIDA_TERRENO: '#F44336',
+                      ELIMINADA: statusColors.ELIMINADA
+                    }
+                    const isAllActive = activeKpiFilter === null && visibleStatusFilters.TODOS
+                    const isActive = activeKpiFilter === null && visibleStatusFilters[status]
+                    return (
                       <Box
-                        component='span'
-                        sx={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: '50%',
-                          backgroundColor: visibleStatusFilters[status] ? '#1976d2' : statusColors[status as StatusType]
+                        key={status}
+                        onClick={() => {
+                          if (isAllActive) {
+                            return
+                          }
+                          handleVisibleFilterStatus({
+                            ...visibleStatusFilters,
+                            [status]: activeKpiFilter !== null ? true : !visibleStatusFilters[status]
+                          })
                         }}
-                      />
-                      {statusLabels[status]}
-                    </Box>
-                  )
-                })}
+                        sx={theme => ({
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 0.75,
+                          px: 1.75,
+                          py: 0.5,
+                          fontSize: '0.8rem',
+                          borderRadius: '999px',
+                          cursor: isAllActive ? 'not-allowed' : 'pointer',
+                          backgroundColor: isActive ? alpha(theme.palette.primary.main, 0.08) : 'transparent',
+                          border: '1px solid',
+                          borderColor: isActive ? theme.palette.primary.main : theme.palette.divider,
+                          color: isActive ? theme.palette.primary.main : theme.palette.text.secondary,
+                          opacity: isAllActive ? 0.5 : 1,
+                          fontWeight: isActive ? 600 : 500,
+                          transition: 'all 0.2s',
+                          '&:hover': isAllActive
+                            ? {}
+                            : {
+                                backgroundColor: alpha(theme.palette.primary.main, 0.08),
+                                borderColor: theme.palette.primary.main,
+                                color: theme.palette.primary.main
+                              }
+                        })}
+                      >
+                        <Box
+                          component='span'
+                          sx={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            backgroundColor: pillDotColors[status]
+                          }}
+                        />
+                        {statusLabels[status]}
+                      </Box>
+                    )
+                  })}
+                </Box>
               </Box>
             </Box>
             <FullCalendar
