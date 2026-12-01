@@ -40,6 +40,8 @@ import AsignarLaboratoristaModal from './modals/AsignarLaboratoristaModal'
 import ReprogramarEventoModal from './modals/ReprogramarEventoModal'
 import AgendaSummaryCards from './AgendaSummaryCards'
 import type { AgendaKpiFilter, AgendaSummaryStats, AgendaLabResumen } from './AgendaSummaryCards'
+import AgendaListView from './AgendaListView'
+import type { AgendaListGroupBy } from './AgendaListView'
 import { formatDateForBackend, parseDateFromBackend } from '@/utils/dateUtils'
 import CambiarEstadoModal from './modals/CambiarEstadoModal'
 import type { CalendarProps } from '@/types/apps/calendarTypes'
@@ -167,6 +169,7 @@ console.log('🔍 Permisos agenda:', {
 
   const [calendarKey, setCalendarKey] = useState<number>(0)
   const [currentView, setCurrentView] = useState<string>('listMonth')
+  const [listGroupBy, setListGroupBy] = useState<AgendaListGroupBy>('fechaHora')
   const [calendarInitialDate, setCalendarInitialDate] = useState<Date>(() => {
     return props.selectedDate || (props.selectedDateRange?.start || new Date())
   })
@@ -1083,107 +1086,61 @@ console.log('🔍 Permisos agenda:', {
     setCurrentCalendarDate(targetDate)
   }, [props.selectedDate, props.selectedDateRange?.start])
 
+  const selectedEventIds = useMemo(() => new Set(selectedEvents.map(e => String(e.id))), [selectedEvents])
+
+  const buildSelectedEvent = useCallback(
+    (event: EventInput): SelectedEvent => ({
+      id: String(event.id),
+      title: String(event.title || ''),
+      start: event.start as string,
+      end: event.end as string,
+      laboratoristas: event.extendedProps?.asignados || []
+    }),
+    []
+  )
+
   const handleSelectAll = () => {
-    setSelectAll(prev => {
-      const newSelectAll = !prev
-
-      if (newSelectAll) {
-        // Solo seleccionar los eventos que están siendo mostrados actualmente en el DOM
-        const visibleEventRows = document.querySelectorAll('.fc-list-event')
-        const visibleEvents: SelectedEvent[] = []
-
-        visibleEventRows.forEach(row => {
-          const eventId = row.querySelector('.fc-list-event-title')?.getAttribute('data-event-id')
-          if (eventId) {
-            const event = filteredEvents.find(e => String(e.id) === eventId)
-            if (event) {
-              visibleEvents.push({
-                id: eventId,
-                title: event.title as string,
-                start: event.start as string,
-                end: event.end as string,
-                laboratoristas: event.extendedProps?.asignados || []
-              })
-            }
-          }
-        })
-
-        setSelectedEvents(visibleEvents)
-      } else {
-        setSelectedEvents([])
-      }
-
-      // Actualizar inmediatamente todos los botones de checkbox visibles
-      setTimeout(() => {
-        const checkboxButtons = document.querySelectorAll('.event-checkbox-button')
-        checkboxButtons.forEach((button: Element) => {
-          if (button instanceof HTMLElement) {
-            if (newSelectAll) {
-              button.style.backgroundColor = '#1976d2'
-              button.innerHTML = `
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                  <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="white"/>
-                </svg>
-              `
-            } else {
-              button.style.backgroundColor = 'transparent'
-              button.innerHTML = ''
-            }
-          }
-        })
-      }, 0)
-
-      return newSelectAll
-    })
+    const allSelected =
+      filteredEvents.length > 0 && filteredEvents.every(event => selectedEventIds.has(String(event.id)))
+    if (allSelected) {
+      setSelectedEvents([])
+    } else {
+      setSelectedEvents(filteredEvents.map(buildSelectedEvent))
+    }
   }
 
-  const handleSelectEvent = useCallback((eventId: string) => {
-    setSelectedEvents(prevSelection => {
-      const event = events.find(e => String(e.id) === String(eventId))
-
-      if (!event) return prevSelection
-
-      const isSelected = prevSelection.some(e => e.id === eventId)
-
-      if (isSelected) {
-        const newSelection = prevSelection.filter(e => e.id !== eventId)
-
-        // Si no quedan eventos seleccionados, desactivar "Seleccionar Todo"
-        if (newSelection.length === 0) {
-          setSelectAll(false)
+  const handleSelectEvent = useCallback(
+    (eventId: string) => {
+      const normalizedId = String(eventId)
+      setSelectedEvents(prevSelection => {
+        const isSelected = prevSelection.some(e => String(e.id) === normalizedId)
+        if (isSelected) {
+          return prevSelection.filter(e => String(e.id) !== normalizedId)
         }
+        const event = events.find(e => String(e.id) === normalizedId)
+        if (!event) return prevSelection
+        return [...prevSelection, buildSelectedEvent(event)]
+      })
+    },
+    [events, buildSelectedEvent]
+  )
 
-        return newSelection
-      } else {
-        const newEvent = {
-          id: String(eventId),
-          title: event.title as string,
-          start: event.start as string,
-          end: event.end as string,
-          laboratoristas: event.extendedProps?.asignados || []
+  const handleToggleGroupSelection = useCallback(
+    (eventIds: string[], selectAllInGroup: boolean) => {
+      const idSet = new Set(eventIds.map(String))
+      setSelectedEvents(prevSelection => {
+        if (!selectAllInGroup) {
+          return prevSelection.filter(e => !idSet.has(String(e.id)))
         }
-
-        const newSelection = [...prevSelection, newEvent]
-
-        // Verificar si todos los eventos visibles están seleccionados para activar "Seleccionar Todo"
-        setTimeout(() => {
-          const visibleEventRows = document.querySelectorAll('.fc-list-event')
-          const visibleEventIds = Array.from(visibleEventRows).map(row =>
-            row.querySelector('.fc-list-event-title')?.getAttribute('data-event-id')
-          ).filter(Boolean)
-
-          const allVisibleSelected = visibleEventIds.length > 0 &&
-            visibleEventIds.every(eventId => newSelection.some(event => event.id === eventId))
-
-          if (allVisibleSelected && !selectAll) {
-            setSelectAll(true)
-          }
-        }, 0)
-
-        return newSelection
-      }
-    })
-  }, [events, selectAll])
+        const existingIds = new Set(prevSelection.map(e => String(e.id)))
+        const toAdd = filteredEvents
+          .filter(e => idSet.has(String(e.id)) && !existingIds.has(String(e.id)))
+          .map(buildSelectedEvent)
+        return [...prevSelection, ...toAdd]
+      })
+    },
+    [filteredEvents, buildSelectedEvent]
+  )
 
   // Hacer la función accesible globalmente para FullCalendar
   // Hacer las funciones accesibles para los checkboxes y botones del calendario
@@ -1202,50 +1159,21 @@ console.log('🔍 Permisos agenda:', {
     }
   }, [handleSelectEvent, openEventMenu])
 
-  // Actualizar los botones de checkbox cuando cambia selectedEvents
+  // Sincronizar el estado de "Seleccionar todo" según los eventos visibles seleccionados
   useEffect(() => {
-    const checkboxButtons = document.querySelectorAll('.event-checkbox-button')
+    const allSelected =
+      filteredEvents.length > 0 && filteredEvents.every(event => selectedEventIds.has(String(event.id)))
+    setSelectAll(allSelected)
+  }, [filteredEvents, selectedEventIds])
 
-    checkboxButtons.forEach((button: Element) => {
-      if (button instanceof HTMLElement) {
-        const row = button.closest('.fc-list-event')
-
-        if (row instanceof HTMLElement) {
-          const eventId = row.querySelector('.fc-list-event-title')?.getAttribute('data-event-id')
-
-          if (eventId) {
-            const isSelected = selectedEvents.some(event => event.id === eventId)
-            if (isSelected) {
-              button.style.backgroundColor = '#1976d2'
-              button.innerHTML = `
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                  <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="white"/>
-                </svg>
-              `
-            } else {
-              button.style.backgroundColor = 'transparent'
-              button.innerHTML = ''
-            }
-          }
-        }
-      }
-    })
-
-    // También actualizar el checkbox de "Seleccionar Todo"
-    const selectAllCheckbox = document.querySelector('.fc-list-day-checkbox input[type="checkbox"]')
-    if (selectAllCheckbox instanceof HTMLInputElement) {
-      // Verificar si todos los eventos visibles en el DOM están seleccionados
-      const visibleEventRows = document.querySelectorAll('.fc-list-event')
-      const visibleEventIds = Array.from(visibleEventRows).map(row =>
-        row.querySelector('.fc-list-event-title')?.getAttribute('data-event-id')
-      ).filter(Boolean)
-
-      const allVisibleSelected = visibleEventIds.length > 0 &&
-        visibleEventIds.every(eventId => selectedEvents.some(event => event.id === eventId))
-
-      selectAllCheckbox.checked = allVisibleSelected
+  // Recalcular dimensiones de FullCalendar al salir de Vista Lista
+  useEffect(() => {
+    if (currentView !== 'listMonth') {
+      requestAnimationFrame(() => {
+        calendarRef.current?.getApi().updateSize()
+      })
     }
-  }, [selectedEvents, selectAll, filteredEvents])
+  }, [currentView])
 
   const handleEditSelected = (event: React.MouseEvent<HTMLElement>) => {
     if (selectedEvents.length === 0) return
@@ -1916,7 +1844,7 @@ console.log('🔍 Permisos agenda:', {
   }
 
   const calendarOptions: CalendarOptions = {
-    events: filteredEvents,
+    events: currentView === 'listMonth' ? [] : filteredEvents,
     plugins: [interactionPlugin, dayGridPlugin, timeGridPlugin, listPlugin],
     initialView: currentView,
     locale: esLocale,
@@ -3069,11 +2997,22 @@ console.log('🔍 Permisos agenda:', {
               width: '100%',
               maxWidth: '100%'
             },
-            '& .fc-view-harness': {
-              width: '100%',
-              maxWidth: '100%',
-              margin: '0 !important'
-            },
+            ...(currentView === 'listMonth'
+              ? {
+                  '& .fc-view-harness': {
+                    display: 'none !important'
+                  },
+                  '& .fc-header-toolbar': {
+                    marginBottom: '12px !important'
+                  }
+                }
+              : {
+                  '& .fc-view-harness': {
+                    width: '100%',
+                    maxWidth: '100%',
+                    margin: '0 !important'
+                  }
+                }),
             // Quitar fondo azul por defecto de los eventos en vistas de día y semana
             '& .fc-timegrid-event, & .fc-v-event': {
               backgroundColor: 'transparent !important',
@@ -3804,6 +3743,28 @@ console.log('🔍 Permisos agenda:', {
                 }
               }}
             />
+            {currentView === 'listMonth' && (
+              <AgendaListView
+                events={filteredEvents}
+                groupBy={listGroupBy}
+                onGroupByChange={setListGroupBy}
+                selectedEventIds={selectedEventIds}
+                soloLectura={soloLectura}
+                statusColors={statusColors}
+                onToggleEventSelection={handleSelectEvent}
+                onToggleGroupSelection={handleToggleGroupSelection}
+                onViewEvent={handleViewEvent}
+                onAssignLaboratorista={eventId => {
+                  setSelectedEventId(eventId)
+                  setAsignarLaboratoristaOpen(true)
+                }}
+                onOpenEventMenu={(eventId, estado, anchorEl) => {
+                  setSelectedEventId(eventId)
+                  setSelectedEventEstado(estado)
+                  setEventMenuAnchorEl(anchorEl)
+                }}
+              />
+            )}
           </Box>
         </CardContent>
       </Card>
