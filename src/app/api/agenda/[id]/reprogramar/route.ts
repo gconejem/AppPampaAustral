@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { formatAgendaEstadoLabel } from '@/utils/agendaStatusUtils'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -19,9 +20,11 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Agenda no encontrada' }, { status: 404 })
     }
 
-    // Verificar que el evento no esté suspendido
-    if (existeAgenda.estado === 'SUSPENDIDA') {
-      return NextResponse.json({ error: 'No se puede reprogramar un evento suspendido' }, { status: 400 })
+    // Verificar que el evento se pueda reprogramar (solo CREADA o AGENDADA)
+    if (existeAgenda.estado !== 'CREADA' && existeAgenda.estado !== 'AGENDADA') {
+      return NextResponse.json({
+        error: `No se puede reprogramar una visita en estado ${formatAgendaEstadoLabel(existeAgenda.estado)}. Solo se pueden reprogramar visitas en estado Creada o Agendada`
+      }, { status: 400 })
     }
 
     // Función helper para parsear fechas que vienen del frontend
@@ -95,11 +98,11 @@ export async function POST(request: Request, { params }: { params: { id: string 
       return NextResponse.json({ error: 'Algunos eventos no fueron encontrados' }, { status: 404 })
     }
 
-    // Verificar que ningún evento esté suspendido
-    const eventosSuspendidos = eventosExistentes.filter(evento => evento.estado === 'SUSPENDIDA')
-    if (eventosSuspendidos.length > 0) {
+    // Verificar que ningún evento esté en un estado no permitido para reprogramar
+    const eventosNoPermitidos = eventosExistentes.filter(evento => evento.estado !== 'CREADA' && evento.estado !== 'AGENDADA')
+    if (eventosNoPermitidos.length > 0) {
       return NextResponse.json({
-        error: `No se pueden reprogramar eventos suspendidos. ${eventosSuspendidos.length} evento(s) tienen estado suspendido.`
+        error: `No se pueden reprogramar visitas en estados distintos a Creada o Agendada. ${eventosNoPermitidos.length} visita(s) no cumplen esta condición.`
       }, { status: 400 })
     }
 

@@ -91,3 +91,32 @@ export const resolveAgendaEstado = (
 
   return normalizedEstado
 }
+
+export const ESTADOS_VISITA_NO_EDITABLES = ['SUSPENDIDA', 'SUSPENDIDA_TERRENO', 'ELIMINADA', 'COMPLETADA', 'CODIFICADA'] as const
+
+export const AGENDA_ESTADO_LABELS: Record<string, string> = {
+  CREADA: 'Creada',
+  AGENDADA: 'Agendada',
+  SUSPENDIDA: 'Suspendida',
+  SUSPENDIDA_TERRENO: 'Suspendida en Terreno',
+  ELIMINADA: 'Eliminada',
+  COMPLETADA: 'Completada',
+  EN_REVISION: 'En Revisión',
+  ANULADA: 'Anulada',
+  RECIBIDA_OK: 'Recibida OK',
+  CODIFICADA: 'Codificada'
+}
+
+export const formatAgendaEstadoLabel = (estado?: string | null): string => {
+  if (!estado) return 'Sin estado'
+  return AGENDA_ESTADO_LABELS[estado] || estado.replace(/_/g, ' ')
+}
+
+export const canEditAgendaVisita = (estado?: string | null): boolean => {
+  if (!estado) return true
+  return !(ESTADOS_VISITA_NO_EDITABLES as readonly string[]).includes(estado)
+}
+
+export const getAgendaNoEditableMessage = (estado?: string | null): string => {
+  return `No se puede editar una visita en estado ${formatAgendaEstadoLabel(estado)}.`
+}

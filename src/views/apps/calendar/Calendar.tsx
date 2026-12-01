@@ -38,10 +38,10 @@ import DuplicateEventSidebar from './duplicate/DuplicateEventSidebar'
 import AddEventSidebar from './AddEventSidebar'
 import AsignarLaboratoristaModal from './modals/AsignarLaboratoristaModal'
 import ReprogramarEventoModal from './modals/ReprogramarEventoModal'
-import { formatDateForBackend } from '@/utils/dateUtils'
+import { formatDateForBackend, parseDateFromBackend } from '@/utils/dateUtils'
 import CambiarEstadoModal from './modals/CambiarEstadoModal'
 import type { CalendarProps } from '@/types/apps/calendarTypes'
-import { parseDateFromBackend } from '@/utils/dateUtils'
+import { canEditAgendaVisita, getAgendaNoEditableMessage } from '@/utils/agendaStatusUtils'
 import { getInitials } from '@/utils/getInitials'
 
 // Imports para permisos - NUEVO
@@ -643,15 +643,22 @@ console.log('🔍 Permisos agenda:', {
 
   const handleMenuAction = async (action: string) => {
     switch (action) {
-      case 'editar':
+      case 'editar': {
         const eventToEdit = events.find(event => String(event.id) === String(selectedEventId))
-
         if (eventToEdit) {
+          const estadoEdit = eventToEdit.extendedProps?.estado || 'AGENDADA'
+          if (!canEditAgendaVisita(estadoEdit)) {
+            setSnackbarMessage(getAgendaNoEditableMessage(estadoEdit))
+            setSnackbarSeverity('error')
+            setOpenSnackbar(true)
+            handleEventMenuClose()
+            return
+          }
           setSelectedEventForView(eventToEdit)
           setEditEventSidebarOpen(true)
         }
-
         break
+      }
       case 'asignarLaboratorista': {
         const eventToAssign = events.find(event => String(event.id) === String(selectedEventId))
         const estadoAssign = eventToAssign?.extendedProps?.estado || 'AGENDADA'
@@ -2827,8 +2834,14 @@ console.log('🔍 Permisos agenda:', {
     const handleEditEventClick = (e: CustomEvent) => {
       const eventId = e.detail
       const eventToEdit = events.find(event => String(event.id) === String(eventId))
-
       if (eventToEdit) {
+        const estadoEdit = eventToEdit.extendedProps?.estado || 'AGENDADA'
+        if (!canEditAgendaVisita(estadoEdit)) {
+          setSnackbarMessage(getAgendaNoEditableMessage(estadoEdit))
+          setSnackbarSeverity('error')
+          setOpenSnackbar(true)
+          return
+        }
         // Cargar el evento y abrir el formulario de edición
         setSelectedEventForView(eventToEdit)
         setEditEventSidebarOpen(true)
@@ -3682,7 +3695,14 @@ console.log('🔍 Permisos agenda:', {
           horizontal: 'right'
         }}
       >
-        <MenuItem onClick={() => handleMenuAction('editar')}>
+        <MenuItem
+          onClick={() => handleMenuAction('editar')}
+          disabled={!canEditAgendaVisita(selectedEventEstado)}
+          sx={{
+            opacity: !canEditAgendaVisita(selectedEventEstado) ? 0.5 : 1,
+            cursor: !canEditAgendaVisita(selectedEventEstado) ? 'not-allowed' : 'pointer'
+          }}
+        >
           <i className='ri-edit-line' style={{ marginRight: '8px' }}></i>
           Editar
         </MenuItem>

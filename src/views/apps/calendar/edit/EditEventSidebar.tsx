@@ -40,12 +40,13 @@ import List from '@mui/material/List'
 import ListItem from '@mui/material/ListItem'
 import ListItemText from '@mui/material/ListItemText'
 import Switch from '@mui/material/Switch'
+import Alert from '@mui/material/Alert'
 import { toast } from 'react-hot-toast'
 
 // Hooks
 import { useRegionesYComunas } from '@/hooks/useRegionesYComunas'
 import { formatDateForBackend, formatBackendDateForInput, parseDateFromBackend } from '@/utils/dateUtils'
-import { resolveAgendaEstado } from '@/utils/agendaStatusUtils'
+import { canEditAgendaVisita, getAgendaNoEditableMessage, resolveAgendaEstado } from '@/utils/agendaStatusUtils'
 
 // Types
 interface EditEventSidebarProps {
@@ -199,6 +200,7 @@ const EditEventSidebar = ({
 }: EditEventSidebarProps) => {
   const [formData, setFormData] = useState<FormData>(initialData)
   const [estado, setEstado] = useState('CREADA')
+  const esEstadoNoEditable = !canEditAgendaVisita(estado)
   const [editandoEstado, setEditandoEstado] = useState(false)
   const [selectedReferencia, setSelectedReferencia] = useState('')
   const [selectedGeorreferencia, setSelectedGeorreferencia] = useState('')
@@ -817,6 +819,9 @@ const EditEventSidebar = ({
 
   const handleSubmit = async () => {
     try {
+      if (!canEditAgendaVisita(estado)) {
+        throw new Error(getAgendaNoEditableMessage(estado))
+      }
       // Validación detallada de campos requeridos
       const camposFaltantes = []
 
@@ -894,7 +899,7 @@ const EditEventSidebar = ({
 
       if (!response.ok) {
         const error = await response.json()
-        throw new Error(error.message || 'Error al actualizar la visita')
+        throw new Error(error.error || error.message || 'Error al actualizar la visita')
       }
 
       // Verificar si algún servicio tiene SKU 2002 Y está marcado para segunda visita para crear evento automático
@@ -1343,6 +1348,11 @@ const EditEventSidebar = ({
           </Grid>
 
           {/* Contenido del formulario */}
+          {esEstadoNoEditable && (
+            <Alert severity='warning' sx={{ mb: 2 }}>
+              {getAgendaNoEditableMessage(estado)}
+            </Alert>
+          )}
           <Box sx={{ flex: 1, overflowY: 'auto', pt: 2 }}>
             <Grid container spacing={3}>
               {/* Primera fila: Tipo/Recurrente, Fecha, Hora inicio, Hora término */}
@@ -2549,7 +2559,7 @@ const EditEventSidebar = ({
           {/* Botón Actualizar */}
           <Grid container spacing={2} mt={2} mb={2}>
             <Grid item xs={12} display='flex' justifyContent='flex-start'>
-              <Button variant='contained' color='primary' onClick={handleSubmit}>
+              <Button variant='contained' color='primary' onClick={handleSubmit} disabled={esEstadoNoEditable}>
                 Actualizar Visita
               </Button>
             </Grid>

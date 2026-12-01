@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import type { EstadoAgenda } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
-import { resolveAgendaEstado } from '@/utils/agendaStatusUtils'
+import { canEditAgendaVisita, getAgendaNoEditableMessage, resolveAgendaEstado } from '@/utils/agendaStatusUtils'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -25,6 +25,11 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
     if (!existeAgenda) {
       return NextResponse.json({ error: 'Agenda no encontrada' }, { status: 404 })
+    }
+
+    if (!canEditAgendaVisita(existeAgenda.estado)) {
+      const mensajeError = getAgendaNoEditableMessage(existeAgenda.estado)
+      return NextResponse.json({ error: mensajeError, message: mensajeError }, { status: 400 })
     }
 
     // Eliminar relaciones existentes para reemplazarlas con las nuevas
