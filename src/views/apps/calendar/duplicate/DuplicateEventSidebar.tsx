@@ -977,12 +977,14 @@ const DuplicateEventSidebar = ({
       }
 
       // Verificar si algún servicio tiene SKU 2002 Y está marcado para segunda visita para crear evento automático
-      const tieneSKU2002 = serviciosAgendados.some(servicio => servicio.codigo === '2002' && servicio.esSegundaVisita)
+      const tieneSKU2002 = serviciosAgendados.some(
+        servicio => String(servicio.codigo ?? '').trim() === '2002' && servicio.esSegundaVisita
+      )
 
       if (tieneSKU2002) {
         try {
           // Buscar el servicio con SKU 2003
-          const servicio2003 = servicios.find(s => s.sku === '2003')
+          const servicio2003 = servicios.find(s => String(s.sku ?? '').trim() === '2003')
 
           if (servicio2003) {
             // Calcular fecha 2 días hábiles en el futuro manteniendo las horas del evento original
@@ -1230,12 +1232,13 @@ const DuplicateEventSidebar = ({
   const handleAgregarServicio = () => {
     if (!servicioSeleccionado || !cantidad) return
 
+    const esSegundaVisitaFinal = String(servicioSeleccionado.sku ?? '').trim() === '2002' ? true : esSegundaVisita
     const nuevoServicio: ServicioAgendado = {
       codigo: servicioSeleccionado.sku,
       servicio: servicioSeleccionado.norma ? `${servicioSeleccionado.nombre} - ${servicioSeleccionado.norma}` : servicioSeleccionado.nombre,
       cantidad: parseInt(cantidad),
       observacion: observacion || undefined,
-      esSegundaVisita
+      esSegundaVisita: esSegundaVisitaFinal
     }
 
     setServiciosAgendados(prev => [...prev, nuevoServicio])

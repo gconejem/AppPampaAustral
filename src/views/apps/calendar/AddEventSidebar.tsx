@@ -485,21 +485,6 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
   }, [clienteSeleccionadoManual, formData.clienteId, clientes, obras])
 
   useEffect(() => {
-    const fetchServicios = async () => {
-      try {
-        const response = await fetch('/api/agenda/servicios')
-        const data = await response.json()
-
-        setServicios(data)
-      } catch (error) {
-        console.error('Error cargando servicios:', error)
-      }
-    }
-
-    fetchServicios()
-  }, [])
-
-  useEffect(() => {
     const fetchLaboratoristas = async () => {
       try {
         const response = await fetch('/api/users/laboratoristas')
@@ -959,12 +944,14 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
     }
 
     // Verificar si algún servicio tiene SKU 2002 Y está marcado para segunda visita para crear evento automático
-    const tieneSKU2002 = serviciosAgendados.some(servicio => servicio.codigo === '2002' && servicio.esSegundaVisita)
+    const tieneSKU2002 = serviciosAgendados.some(
+      servicio => String(servicio.codigo ?? '').trim() === '2002' && servicio.esSegundaVisita
+    )
 
     if (tieneSKU2002) {
       try {
         // Buscar el servicio con SKU 2003
-        const servicio2003 = servicios.find(s => s.sku === '2003')
+        const servicio2003 = servicios.find(s => String(s.sku ?? '').trim() === '2003')
 
         if (servicio2003) {
           // Calcular fecha 2 días hábiles en el futuro manteniendo las horas del evento original
@@ -1081,7 +1068,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
     if (!servicioSeleccionado || !cantidad) return
 
     // Determinar si es segunda visita: automáticamente true para SKU 2002, sino usar el checkbox
-    const esSegundaVisitaFinal = servicioSeleccionado.sku === '2002' ? true : esSegundaVisita
+    const esSegundaVisitaFinal = String(servicioSeleccionado.sku ?? '').trim() === '2002' ? true : esSegundaVisita
 
     const nuevoServicio: ServicioAgendado = {
       codigo: servicioSeleccionado.sku,

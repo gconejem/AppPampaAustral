@@ -2041,7 +2041,7 @@ const VisitListTable = ({
           servicio: producto.norma ? `${producto.nombre} - ${producto.norma}` : producto.nombre,
           cantidad: 1,
           observacion: '',
-          esSegundaVisita: false
+          esSegundaVisita: String(producto.sku ?? '').trim() === '2002'
         })
       })
 
