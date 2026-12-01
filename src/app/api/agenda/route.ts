@@ -230,6 +230,22 @@ export async function GET(request: Request) {
       // Si hay múltiples tipos seleccionados, no aplicamos filtro (mostrar todos)
     }
 
+    // Filtro por servicios de terreno: visitas con al menos uno de los códigos (SKU) indicados
+    const serviciosCodigos = searchParams.get('serviciosCodigos')
+    if (serviciosCodigos) {
+      const codigosArray = serviciosCodigos
+        .split(',')
+        .map(c => c.trim())
+        .filter(c => c.length > 0)
+      if (codigosArray.length > 0) {
+        whereFilter.servicios = {
+          some: {
+            codigo: { in: codigosArray }
+          }
+        }
+      }
+    }
+
     // Filtro por estado (puede ser múltiple, separado por comas)
     if (estado) {
       const estadosArray = estado.split(',').map(e => e.trim()).filter(e => e.length > 0)

@@ -11,7 +11,7 @@ import type { Theme } from '@mui/material/styles'
 import { useDispatch, useSelector } from 'react-redux'
 
 // Type Imports
-import type { CalendarColors, CalendarType } from '@/types/apps/calendarTypes'
+import type { CalendarColors, CalendarType, ServicioTerreno } from '@/types/apps/calendarTypes'
 
 // Component Imports
 import Calendar from './Calendar'
@@ -58,6 +58,7 @@ interface CalendarFilters {
   regiones: string[]
   comunas: string[]
   tiposEvento: string[]
+  serviciosTerreno: ServicioTerreno[]
 }
 
 const AppCalendar = () => {
@@ -82,7 +83,8 @@ const AppCalendar = () => {
     sectoresComerciales: [],
     regiones: [],
     comunas: [],
-    tiposEvento: []
+    tiposEvento: [],
+    serviciosTerreno: []
   })
 
   // Hooks
@@ -97,7 +99,8 @@ const AppCalendar = () => {
     filters.sectoresComerciales.length +
     filters.regiones.length +
     filters.comunas.length +
-    filters.tiposEvento.length
+    filters.tiposEvento.length +
+    filters.serviciosTerreno.length
 
   const handleLeftSidebarToggle = () => setLeftSidebarOpen(!leftSidebarOpen)
 
@@ -157,6 +160,11 @@ const AppCalendar = () => {
             ...prev,
             tiposEvento: value
           }
+        case 'ServicioTerreno':
+          return {
+            ...prev,
+            serviciosTerreno: value
+          }
         default:
           return prev
       }
@@ -171,7 +179,8 @@ const AppCalendar = () => {
       sectoresComerciales: [],
       regiones: [],
       comunas: [],
-      tiposEvento: []
+      tiposEvento: [],
+      serviciosTerreno: []
     })
   }
 

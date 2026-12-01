@@ -27,6 +27,16 @@ export interface Laboratorista {
   email: string
 }
 
+// Producto del maestro con tipo «Terreno» (se guarda en AgendaServicio.codigo vía sku)
+export interface ServicioTerreno {
+  productoId: number
+  sku: string
+  nombre: string
+  descripcion?: string | null
+  area?: string | null
+  familia?: string | null
+}
+
 export interface CalendarFilters {
   cliente: Cliente | null
   obras: Obra[]
@@ -35,6 +45,7 @@ export interface CalendarFilters {
   regiones: string[]
   comunas: string[]
   tiposEvento: string[]
+  serviciosTerreno: ServicioTerreno[]
 }
 
 // Types

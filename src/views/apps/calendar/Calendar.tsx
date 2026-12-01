@@ -856,6 +856,15 @@ console.log('🔍 Permisos agenda:', {
       })
     }
 
+    // Filtrar por servicios de terreno (al menos uno de los seleccionados)
+    if (props.filters.serviciosTerreno?.length > 0) {
+      const skus = new Set(props.filters.serviciosTerreno.map(s => String(s.sku).trim()))
+      filtered = filtered.filter(event => {
+        const eventServicios = event.extendedProps?.servicios || []
+        return eventServicios.some((s: any) => s?.codigo && skus.has(String(s.codigo).trim()))
+      })
+    }
+
     // Aplicar filtros de estado
     if (statusFilters.TODOS) {
       // Si "TODOS" está seleccionado, mostrar todos los eventos incluyendo eliminados
@@ -2726,6 +2735,10 @@ console.log('🔍 Permisos agenda:', {
 
       if (props.filters.tiposEvento.length > 0) {
         params.append('tiposEvento', props.filters.tiposEvento.join(','))
+      }
+
+      if (props.filters.serviciosTerreno?.length > 0) {
+        params.append('serviciosCodigos', props.filters.serviciosTerreno.map(s => s.sku).join(','))
       }
 
       if (params.toString()) {

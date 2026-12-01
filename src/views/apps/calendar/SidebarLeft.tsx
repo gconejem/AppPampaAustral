@@ -16,7 +16,7 @@ import Box from '@mui/material/Box'
 import classnames from 'classnames'
 
 // Types Imports
-import type { SidebarLeftProps } from '@/types/apps/calendarTypes'
+import type { SidebarLeftProps, ServicioTerreno } from '@/types/apps/calendarTypes'
 
 // Component Imports
 
@@ -96,6 +96,39 @@ const SidebarLeft = (props: SidebarLeftProps) => {
   const [loadingObras, setLoadingObras] = useState(true)
   const [loadingLaboratoristas, setLoadingLaboratoristas] = useState(true)
   const [loadingComunas, setLoadingComunas] = useState(true)
+  const [serviciosTerreno, setServiciosTerreno] = useState<ServicioTerreno[]>([])
+  const [loadingServiciosTerreno, setLoadingServiciosTerreno] = useState(true)
+
+  // Cargar servicios de terreno (productos del maestro con tipo «Terreno»)
+  useEffect(() => {
+    const fetchServiciosTerreno = async () => {
+      try {
+        const response = await fetch('/api/productos?tipo=Terreno&limit=5000')
+
+        if (!response.ok) throw new Error('Error al cargar servicios de terreno')
+        const data = await response.json()
+        const productos: ServicioTerreno[] = (data.productos || [])
+          .filter((p: any) => p?.sku)
+          .map((p: any) => ({
+            productoId: p.productoId,
+            sku: String(p.sku),
+            nombre: p.nombre,
+            descripcion: p.descripcion,
+            area: p.area,
+            familia: p.familia
+          }))
+          .sort((a: ServicioTerreno, b: ServicioTerreno) => a.nombre.localeCompare(b.nombre, 'es'))
+
+        setServiciosTerreno(productos)
+      } catch (error) {
+        console.error('Error cargando servicios de terreno:', error)
+      } finally {
+        setLoadingServiciosTerreno(false)
+      }
+    }
+
+    fetchServiciosTerreno()
+  }, [])
 
 
 
@@ -242,6 +275,9 @@ const SidebarLeft = (props: SidebarLeftProps) => {
           dispatch(filterCalendarLabel(value[0]))
         }
         break
+      case 'ServicioTerreno':
+        onFilterChange('ServicioTerreno', value)
+        break
       default:
         break
     }
@@ -349,12 +385,13 @@ const SidebarLeft = (props: SidebarLeftProps) => {
           </Button>
         </Box>
 
-        {/* Campo Tipo de Evento con Autocomplete */}
+        {/* Campo Sector Comercial con Autocomplete */}
         <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
           <Autocomplete
-            options={['Evento', 'Recurrente']}
-            value={filters.tiposEvento.length > 0 ? filters.tiposEvento[0] : null}
-            onChange={(_, newValue) => handleFilterChange('TipoEvento', newValue ? [newValue] : [])}
+            multiple
+            options={SECTORES_COMERCIALES.map(s => s.label)}
+            value={filters.sectoresComerciales}
+            onChange={(_, newValue) => handleFilterChange('SectorComercial', newValue)}
             filterOptions={(options, { inputValue }) => {
               const searchTerm = inputValue.toLowerCase()
               return options.filter(option => option.toLowerCase().includes(searchTerm))
@@ -363,7 +400,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               <TextField
                 {...params}
                 variant='outlined'
-                placeholder='Tipo de Evento'
+                placeholder='Sectores comerciales'
                 InputProps={{
                   ...params.InputProps,
                   startAdornment: (
@@ -375,97 +412,9 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               />
             )}
           />
-
-        </FormControl>
-
-        {/* Campo Cliente con Autocomplete */}
-        <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
-          <Autocomplete
-            options={clientes}
-            getOptionLabel={option => `${option.razonSocial} (${option.rut})`}
-            value={filters.cliente}
-            onChange={(_, newValue) => handleFilterChange('Cliente', newValue)}
-            loading={loadingClientes}
-            filterOptions={(options, { inputValue }) => {
-              const searchTerm = inputValue.toLowerCase()
-              return options.filter(option =>
-                option.razonSocial.toLowerCase().includes(searchTerm) ||
-                option.rut.toLowerCase().includes(searchTerm) ||
-                option.nombreCliente.toLowerCase().includes(searchTerm)
-              )
-            }}
-            renderInput={params => (
-              <TextField
-                {...params}
-                variant='outlined'
-                placeholder='Clientes'
-                InputProps={{
-                  ...params.InputProps,
-                  startAdornment: (
-                    <InputAdornment position='start'>
-                      <SearchIcon />
-                    </InputAdornment>
-                  )
-                }}
-              />
-            )}
-            renderOption={(props, option) => (
-              <li {...props}>
-                <Box>
-                  <Typography variant='body1'>{option.razonSocial}</Typography>
-                  <Typography variant='caption' color='textSecondary'>
-                    RUT: {option.rut}
-                  </Typography>
-                </Box>
-              </li>
-            )}
-          />
-        </FormControl>
-
-        {/* Campo Obra con Autocomplete */}
-        <FormControl fullWidth variant='outlined' className='mbe-2'>
-          <Autocomplete
-            multiple
-            options={obras}
-            getOptionLabel={option => `${option.numeroObra} - ${option.comuna} - ${option.nombreObra.length > 30 ? option.nombreObra.substring(0, 30) + '...' : option.nombreObra}`}
-            value={filters.obras}
-            onChange={(_, newValue) => handleFilterChange('Obra', newValue)}
-            loading={loadingObras}
-            disabled={!filters.cliente}
-            filterOptions={(options, { inputValue }) => {
-              const searchTerm = inputValue.toLowerCase()
-              return options.filter(option =>
-                option.nombreObra.toLowerCase().includes(searchTerm) ||
-                option.numeroObra.toLowerCase().includes(searchTerm) ||
-                option.direccion.toLowerCase().includes(searchTerm)
-              )
-            }}
-            renderInput={params => (
-              <TextField
-                {...params}
-                variant='outlined'
-                placeholder={filters.cliente ? 'Obras' : 'Selecciona un cliente primero'}
-                InputProps={{
-                  ...params.InputProps,
-                  startAdornment: (
-                    <InputAdornment position='start'>
-                      <SearchIcon />
-                    </InputAdornment>
-                  )
-                }}
-              />
-            )}
-            renderOption={(props, option) => (
-              <li {...props}>
-                <Typography variant='body1'>
-                  {option.numeroObra} - {option.comuna} - {option.nombreObra.length > 30 ? option.nombreObra.substring(0, 30) + '...' : option.nombreObra}
-                </Typography>
-              </li>
-            )}
-          />
-          {filters.obras.length > 0 && (
+          {filters.sectoresComerciales.length > 0 && (
             <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
-              {filters.obras.length} obra{filters.obras.length !== 1 ? 's' : ''} seleccionada{filters.obras.length !== 1 ? 's' : ''}
+              {filters.sectoresComerciales.length} sector{filters.sectoresComerciales.length !== 1 ? 'es' : ''} seleccionado{filters.sectoresComerciales.length !== 1 ? 's' : ''}
             </Typography>
           )}
         </FormControl>
@@ -519,22 +468,27 @@ const SidebarLeft = (props: SidebarLeftProps) => {
           )}
         </FormControl>
 
-        {/* Campo Sector Comercial con Autocomplete */}
+        {/* Campo Cliente con Autocomplete */}
         <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
           <Autocomplete
-            multiple
-            options={SECTORES_COMERCIALES.map(s => s.label)}
-            value={filters.sectoresComerciales}
-            onChange={(_, newValue) => handleFilterChange('SectorComercial', newValue)}
+            options={clientes}
+            getOptionLabel={option => `${option.razonSocial} (${option.rut})`}
+            value={filters.cliente}
+            onChange={(_, newValue) => handleFilterChange('Cliente', newValue)}
+            loading={loadingClientes}
             filterOptions={(options, { inputValue }) => {
               const searchTerm = inputValue.toLowerCase()
-              return options.filter(option => option.toLowerCase().includes(searchTerm))
+              return options.filter(option =>
+                option.razonSocial.toLowerCase().includes(searchTerm) ||
+                option.rut.toLowerCase().includes(searchTerm) ||
+                option.nombreCliente.toLowerCase().includes(searchTerm)
+              )
             }}
             renderInput={params => (
               <TextField
                 {...params}
                 variant='outlined'
-                placeholder='Sectores comerciales'
+                placeholder='Clientes'
                 InputProps={{
                   ...params.InputProps,
                   startAdornment: (
@@ -545,10 +499,63 @@ const SidebarLeft = (props: SidebarLeftProps) => {
                 }}
               />
             )}
+            renderOption={(props, option) => (
+              <li {...props}>
+                <Box>
+                  <Typography variant='body1'>{option.razonSocial}</Typography>
+                  <Typography variant='caption' color='textSecondary'>
+                    RUT: {option.rut}
+                  </Typography>
+                </Box>
+              </li>
+            )}
           />
-          {filters.sectoresComerciales.length > 0 && (
+        </FormControl>
+
+        {/* Campo Obra con Autocomplete */}
+        <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
+          <Autocomplete
+            multiple
+            options={obras}
+            getOptionLabel={option => `${option.numeroObra} - ${option.comuna} - ${option.nombreObra.length > 30 ? option.nombreObra.substring(0, 30) + '...' : option.nombreObra}`}
+            value={filters.obras}
+            onChange={(_, newValue) => handleFilterChange('Obra', newValue)}
+            loading={loadingObras}
+            disabled={!filters.cliente}
+            filterOptions={(options, { inputValue }) => {
+              const searchTerm = inputValue.toLowerCase()
+              return options.filter(option =>
+                option.nombreObra.toLowerCase().includes(searchTerm) ||
+                option.numeroObra.toLowerCase().includes(searchTerm) ||
+                option.direccion.toLowerCase().includes(searchTerm)
+              )
+            }}
+            renderInput={params => (
+              <TextField
+                {...params}
+                variant='outlined'
+                placeholder='Obras'
+                InputProps={{
+                  ...params.InputProps,
+                  startAdornment: (
+                    <InputAdornment position='start'>
+                      <SearchIcon />
+                    </InputAdornment>
+                  )
+                }}
+              />
+            )}
+            renderOption={(props, option) => (
+              <li {...props}>
+                <Typography variant='body1'>
+                  {option.numeroObra} - {option.comuna} - {option.nombreObra.length > 30 ? option.nombreObra.substring(0, 30) + '...' : option.nombreObra}
+                </Typography>
+              </li>
+            )}
+          />
+          {filters.obras.length > 0 && (
             <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
-              {filters.sectoresComerciales.length} sector{filters.sectoresComerciales.length !== 1 ? 'es' : ''} seleccionado{filters.sectoresComerciales.length !== 1 ? 's' : ''}
+              {filters.obras.length} obra{filters.obras.length !== 1 ? 's' : ''} seleccionada{filters.obras.length !== 1 ? 's' : ''}
             </Typography>
           )}
         </FormControl>
@@ -603,7 +610,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
               <TextField
                 {...params}
                 variant='outlined'
-                placeholder={filters.regiones.length > 0 ? 'Selecciona una o más comunas' : 'Selecciona una región primero'}
+                placeholder='Comunas'
                 InputProps={{
                   ...params.InputProps,
                   startAdornment: (
@@ -618,6 +625,88 @@ const SidebarLeft = (props: SidebarLeftProps) => {
           {filters.comunas.length > 0 && (
             <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
               {filters.comunas.length} comuna{filters.comunas.length !== 1 ? 's' : ''} seleccionada{filters.comunas.length !== 1 ? 's' : ''}
+            </Typography>
+          )}
+        </FormControl>
+
+        {/* Campo Tipo de Evento con Autocomplete */}
+        <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
+          <Autocomplete
+            options={['Evento', 'Recurrente']}
+            value={filters.tiposEvento.length > 0 ? filters.tiposEvento[0] : null}
+            onChange={(_, newValue) => handleFilterChange('TipoEvento', newValue ? [newValue] : [])}
+            filterOptions={(options, { inputValue }) => {
+              const searchTerm = inputValue.toLowerCase()
+              return options.filter(option => option.toLowerCase().includes(searchTerm))
+            }}
+            renderInput={params => (
+              <TextField
+                {...params}
+                variant='outlined'
+                placeholder='Tipo de visita'
+                InputProps={{
+                  ...params.InputProps,
+                  startAdornment: (
+                    <InputAdornment position='start'>
+                      <SearchIcon />
+                    </InputAdornment>
+                  )
+                }}
+              />
+            )}
+          />
+
+        </FormControl>
+
+        {/* Campo Servicios de terreno con Autocomplete (productos del maestro tipo «Terreno») */}
+        <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
+          <Autocomplete
+            multiple
+            options={serviciosTerreno}
+            getOptionLabel={option => option.nombre}
+            isOptionEqualToValue={(option, value) => option.productoId === value.productoId}
+            value={filters.serviciosTerreno}
+            onChange={(_, newValue) => handleFilterChange('ServicioTerreno', newValue)}
+            loading={loadingServiciosTerreno}
+            filterOptions={(options, { inputValue }) => {
+              const searchTerm = inputValue.toLowerCase()
+              return options.filter(option =>
+                option.nombre?.toLowerCase().includes(searchTerm) ||
+                option.descripcion?.toLowerCase().includes(searchTerm) ||
+                option.sku?.toLowerCase().includes(searchTerm)
+              )
+            }}
+            renderInput={params => (
+              <TextField
+                {...params}
+                variant='outlined'
+                placeholder='Servicios de terreno'
+                InputProps={{
+                  ...params.InputProps,
+                  startAdornment: (
+                    <InputAdornment position='start'>
+                      <SearchIcon />
+                    </InputAdornment>
+                  )
+                }}
+              />
+            )}
+            renderOption={(props, option) => (
+              <li {...props} key={option.productoId}>
+                <Box>
+                  <Typography variant='body2'>{option.nombre}</Typography>
+                  {(option.area || option.familia) && (
+                    <Typography variant='caption' color='textSecondary'>
+                      {[option.area, 'Terreno', option.familia].filter(Boolean).join(' - ')}
+                    </Typography>
+                  )}
+                </Box>
+              </li>
+            )}
+          />
+          {filters.serviciosTerreno.length > 0 && (
+            <Typography variant='caption' color='textSecondary' sx={{ mt: 1, display: 'block' }}>
+              {filters.serviciosTerreno.length} servicio{filters.serviciosTerreno.length !== 1 ? 's' : ''} seleccionado{filters.serviciosTerreno.length !== 1 ? 's' : ''}
             </Typography>
           )}
         </FormControl>
