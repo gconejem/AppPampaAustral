@@ -67,6 +67,7 @@ interface FormData {
   sectorComercial: string
   region: string
   comuna: string
+  sector?: string
   observaciones?: string
   direccion: string
   referencia?: string
@@ -136,6 +137,7 @@ interface Obra {
   direccion?: string
   region?: string
   comuna?: string
+  sector?: string
   referencia?: string
   georreferencia?: string
   cliente?: Cliente
@@ -187,6 +189,7 @@ const initialData: FormData = {
   sectorComercial: '',
   region: '',
   comuna: '',
+  sector: '',
   direccion: '',
   referencia: '',
   georreferencia: '',
@@ -564,6 +567,7 @@ const EditEventSidebar = ({
             sectorComercial: eventData.sectorComercial || '',
             region: eventData.region || '',
             comuna: eventData.comuna || '',
+            sector: eventData.sector ?? eventData.obra?.sector ?? '',
             direccion: eventData.direccion || '',
             referencia: eventData.referencia || '',
             georreferencia: eventData.georreferencia || '',
@@ -732,7 +736,8 @@ const EditEventSidebar = ({
           georreferencia: obraSeleccionada.georreferencia || '',
           direccion: obraSeleccionada.direccion || prev.direccion,
           region: obraSeleccionada.region || prev.region,
-          comuna: obraSeleccionada.comuna || prev.comuna
+          comuna: obraSeleccionada.comuna || prev.comuna,
+          sector: obraSeleccionada.sector || prev.sector
         }))
 
         console.log('Datos de obra actualizados:', {
@@ -1565,12 +1570,14 @@ const EditEventSidebar = ({
                           direccion: obrasDelCliente[0].direccion || prev.direccion,
                           region: obrasDelCliente[0].region || prev.region,
                           comuna: obrasDelCliente[0].comuna || prev.comuna,
+                          sector: obrasDelCliente[0].sector || prev.sector,
                           referencia: obrasDelCliente[0].referencia || prev.referencia,
                           georreferencia: obrasDelCliente[0].georreferencia || prev.georreferencia
                         } : {
                           direccion: '',
                           region: '',
                           comuna: '',
+                          sector: '',
                           referencia: '',
                           georreferencia: ''
                         })
@@ -1591,6 +1598,7 @@ const EditEventSidebar = ({
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
@@ -1669,6 +1677,7 @@ const EditEventSidebar = ({
                         direccion: newValue.direccion || '',
                         region: newValue.region || '',
                         comuna: newValue.comuna || '',
+                        sector: newValue.sector || '',
                         referencia: newValue.referencia || '',
                         georreferencia: newValue.georreferencia || ''
                       }))
@@ -1704,6 +1713,7 @@ const EditEventSidebar = ({
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
@@ -1794,8 +1804,8 @@ const EditEventSidebar = ({
                 />
               </Grid>
 
-              {/* Sector Comercial, Región y Comuna en la misma fila */}
-              <Grid item xs={4}>
+              {/* Sector Comercial, Región, Comuna y Sector en la misma fila */}
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Sector Comercial'
@@ -1805,7 +1815,7 @@ const EditEventSidebar = ({
                 />
               </Grid>
 
-              <Grid item xs={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth required>
                   <InputLabel id='region-label'>Región</InputLabel>
                   <Select
@@ -1829,7 +1839,7 @@ const EditEventSidebar = ({
                 </FormControl>
               </Grid>
 
-              <Grid item xs={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth required>
                   <InputLabel id='comuna-label'>Comuna</InputLabel>
                   <Select
@@ -1848,8 +1858,17 @@ const EditEventSidebar = ({
                 </FormControl>
               </Grid>
 
-              {/* Dirección, Referencia y Georreferencia en la misma fila 4-4-4 */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
+                <TextField
+                  fullWidth
+                  label='Sector'
+                  value={formData.sector || ''}
+                  onChange={e => handleInputChange('sector', e.target.value)}
+                />
+              </Grid>
+
+              {/* Dirección (2 cols), Referencia y Georreferencia en la misma fila 6-3-3 */}
+              <Grid item xs={12} sm={6}>
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   <TextField
                     fullWidth
@@ -1861,7 +1880,7 @@ const EditEventSidebar = ({
                 </Box>
               </Grid>
 
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Referencia'
@@ -1874,7 +1893,7 @@ const EditEventSidebar = ({
                 />
               </Grid>
 
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Georreferencia'

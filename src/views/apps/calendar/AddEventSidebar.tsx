@@ -116,6 +116,7 @@ interface FormData {
   sectorComercial: string
   region: string
   comuna: string
+  sector?: string
   observaciones?: string
   direccion: string
   referencia?: string
@@ -135,6 +136,7 @@ interface Cliente {
 interface Obra {
   region: string
   comuna: string
+  sector?: string
   obraId: number
   nombreObra: string
   direccion: string
@@ -253,6 +255,7 @@ const initialData: FormData = {
   sectorComercial: '',
   region: '',
   comuna: '',
+  sector: '',
   observaciones: '',
   direccion: '',
   referencia: '',
@@ -588,6 +591,7 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
           ...prev,
           region: obraSeleccionada.region || '',
           comuna: obraSeleccionada.comuna || '',
+          sector: obraSeleccionada.sector || '',
           direccion: obraSeleccionada.direccion || '',
           referencia: obraSeleccionada.referencia || '',
           georreferencia: obraSeleccionada.georreferencia || ''
@@ -1765,6 +1769,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
@@ -1780,6 +1785,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
@@ -1847,6 +1853,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                         obraId: newValue.obraId,
                         solicitudId: undefined,
                         clienteId: clienteSeleccionadoManual ? prev.clienteId : clienteDeObra?.clienteId,
+                        sector: newValue.sector || '',
                         direccion: newValue.direccion || ''
                       }))
                     } else {
@@ -1859,6 +1866,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
@@ -1990,7 +1998,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
             </Grid>
             <Grid container spacing={2} mt={2}>
               {/* Sector Comercial */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth>
                   <InputLabel>Sector Comercial *</InputLabel>
                   <Select
@@ -2014,7 +2022,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               </Grid>
 
               {/* Región */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth>
                   <InputLabel>Región *</InputLabel>
                   <Select
@@ -2039,7 +2047,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               </Grid>
 
               {/* Comuna */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth>
                   <InputLabel>Comuna *</InputLabel>
                   <Select
@@ -2056,10 +2064,25 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                   </Select>
                 </FormControl>
               </Grid>
+
+              {/* Sector */}
+              <Grid item xs={12} sm={3}>
+                <TextField
+                  fullWidth
+                  label='Sector'
+                  value={formData.sector || ''}
+                  onChange={e =>
+                    setFormData(prev => ({
+                      ...prev,
+                      sector: e.target.value
+                    }))
+                  }
+                />
+              </Grid>
             </Grid>
             <Grid container spacing={2} mt={2}>
               {/* Dirección */}
-              <Grid item xs={12} sm={4} display='flex' alignItems='center'>
+              <Grid item xs={12} sm={6} display='flex' alignItems='center'>
                 <TextField
                   fullWidth
                   label='Dirección *'
@@ -2074,7 +2097,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               </Grid>
 
               {/* Referencia */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Referencia'
@@ -2091,7 +2114,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               </Grid>
 
               {/* Georreferencia */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Georreferencia'

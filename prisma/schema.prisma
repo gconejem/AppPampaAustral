@@ -480,6 +480,7 @@ model Agenda {
   createdAt                 DateTime          @default(now())
   updatedAt                 DateTime          @updatedAt
   comuna                    String?
+  sector                    String?
   direccion                 String?
   referencia                String?
   georreferencia            String?
