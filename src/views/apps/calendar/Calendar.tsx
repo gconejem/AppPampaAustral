@@ -58,7 +58,7 @@ type StatusType = 'CREADA' | 'ELIMINADA' | 'AGENDADA' | 'SUSPENDIDA' | 'SUSPENDI
 type StatusFiltersType = Record<StatusType, boolean> & { TODOS: boolean }
 
 // Tipos para los filtros visibles
-type VisibleStatusType = 'CREADA' | 'AGENDADA' | 'ELIMINADA' | 'COMPLETADA' | 'SUSPENDIDA'
+type VisibleStatusType = 'CREADA' | 'AGENDADA' | 'COMPLETADA' | 'SUSPENDIDA' | 'SUSPENDIDA_TERRENO' | 'ELIMINADA'
 type VisibleStatusFiltersType = Record<VisibleStatusType, boolean> & { TODOS: boolean }
 
 interface EventInfo {
@@ -156,9 +156,10 @@ console.log('🔍 Permisos agenda:', {
     TODOS: false,
     CREADA: true,
     AGENDADA: true,
-    ELIMINADA: false,
     COMPLETADA: false,
-    SUSPENDIDA: false
+    SUSPENDIDA: false,
+    SUSPENDIDA_TERRENO: false,
+    ELIMINADA: false
   })
 
   const [calendarKey, setCalendarKey] = useState<number>(0)
@@ -736,7 +737,7 @@ console.log('🔍 Permisos agenda:', {
       ELIMINADA: filters.ELIMINADA,
       AGENDADA: filters.AGENDADA,
       SUSPENDIDA: filters.SUSPENDIDA,
-      SUSPENDIDA_TERRENO: filters.SUSPENDIDA, // Mapear SUSPENDIDA a ambos tipos de suspensión
+      SUSPENDIDA_TERRENO: filters.SUSPENDIDA_TERRENO,
       COMPLETADA: filters.COMPLETADA,
       EN_REVISION: false, // Estados no visibles se mantienen en false
       ANULADA: false,
@@ -3502,9 +3503,10 @@ console.log('🔍 Permisos agenda:', {
                       newFilters.TODOS = false
                       newFilters.CREADA = true
                       newFilters.AGENDADA = true
-                      newFilters.ELIMINADA = false
                       newFilters.COMPLETADA = false
                       newFilters.SUSPENDIDA = false
+                      newFilters.SUSPENDIDA_TERRENO = false
+                      newFilters.ELIMINADA = false
                     } else {
                       // Si TODAS no está activo, activarlo y desactivar todos los demás
                       Object.keys(newFilters).forEach(key => {
@@ -3546,13 +3548,14 @@ console.log('🔍 Permisos agenda:', {
                 </Box>
 
                 {/* Pastillas de estado visibles */}
-                {(['CREADA', 'AGENDADA', 'ELIMINADA', 'COMPLETADA', 'SUSPENDIDA'] as VisibleStatusType[]).map((status) => {
-                  const statusLabels = {
+                {(['CREADA', 'AGENDADA', 'COMPLETADA', 'SUSPENDIDA', 'SUSPENDIDA_TERRENO', 'ELIMINADA'] as VisibleStatusType[]).map((status) => {
+                  const statusLabels: Record<VisibleStatusType, string> = {
                     CREADA: 'Creada',
                     AGENDADA: 'Agendada',
-                    ELIMINADA: 'Eliminada',
                     COMPLETADA: 'Completadas',
-                    SUSPENDIDA: 'Suspendidas'
+                    SUSPENDIDA: 'Suspendidas',
+                    SUSPENDIDA_TERRENO: 'Suspendida Terreno',
+                    ELIMINADA: 'Eliminada'
                   }
 
                   return (
