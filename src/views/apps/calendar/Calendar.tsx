@@ -2150,6 +2150,8 @@ console.log('🔍 Permisos agenda:', {
     allDaySlot: true,
     allDayText: 'Sin horario',
     scrollTime: '07:00:00',
+    slotDuration: '01:00:00',
+    slotLabelInterval: '01:00:00',
     slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
     buttonText: {
       today: 'Hoy',
@@ -2164,8 +2166,9 @@ console.log('🔍 Permisos agenda:', {
       end: 'listMonth,dayGridMonth,timeGridWeek,timeGridDay'
     },
     datesSet: dateInfo => {
-      // Actualizar la fecha actual del calendario cuando el usuario navega
-      setCurrentCalendarDate(dateInfo.start)
+      // Sincronizar vista y fecha actual del calendario cuando el usuario navega o cambia de vista
+      setCurrentView(dateInfo.view.type)
+      setCurrentCalendarDate(dateInfo.view.calendar.getDate() || dateInfo.view.currentStart)
       setVisibleDateRange({ start: dateInfo.start, end: dateInfo.end })
     },
     views: {
@@ -2583,7 +2586,7 @@ console.log('🔍 Permisos agenda:', {
       const target = info.jsEvent.target as HTMLElement | null
       if (target?.closest('.fc-event, .fc-daygrid-day-number, .fc-more-link, button')) return
       const start = new Date(info.date)
-      start.setSeconds(0, 0)
+      start.setMinutes(0, 0, 0)
       const end = new Date(start)
       if (info.allDay) {
         start.setHours(0, 0, 0, 0)
@@ -2591,7 +2594,7 @@ console.log('🔍 Permisos agenda:', {
       } else if (start.getHours() >= 23) {
         end.setHours(23, 59, 0, 0)
       } else {
-        end.setHours(start.getHours() + 1, start.getMinutes(), 0, 0)
+        end.setHours(start.getHours() + 1, 0, 0, 0)
       }
       setSlotMenuState({
         mouseX: info.jsEvent.clientX + 2,
@@ -2606,7 +2609,7 @@ console.log('🔍 Permisos agenda:', {
       setCurrentView(info.view.type)
 
       // Actualizar la fecha actual del calendario
-      setCurrentCalendarDate(info.view.currentStart)
+      setCurrentCalendarDate(info.view.calendar.getDate() || info.view.currentStart)
       setVisibleDateRange({ start: info.view.activeStart, end: info.view.activeEnd })
     },
     dayHeaderContent: (arg: DayHeaderContentArg) => {
@@ -3087,7 +3090,6 @@ console.log('🔍 Permisos agenda:', {
       // Usar un pequeño delay para asegurar que el evento se haya creado
       setTimeout(async () => {
         await fetchEvents()
-        setCalendarKey(prev => prev + 1)
       }, 100)
     }
     // Actualizar la referencia para el próximo ciclo
@@ -3598,6 +3600,9 @@ console.log('🔍 Permisos agenda:', {
             },
             '& .fc-daygrid-day-frame': {
               padding: '2px !important'
+            },
+            '& .fc-timeGridWeek-view .fc-timegrid-slot, & .fc-timeGridDay-view .fc-timegrid-slot': {
+              height: '6rem !important'
             },
             ...(!soloLectura
               ? {
