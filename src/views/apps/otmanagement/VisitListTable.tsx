@@ -677,22 +677,35 @@ const VisitListTable = ({
     }
   }
 
-  // Efecto para inicializar fechas con la fecha actual y cargar datos
+  const formatLocalDate = (date: Date): string => {
+    const year = date.getFullYear()
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const day = String(date.getDate()).padStart(2, '0')
+    return `${year}-${month}-${day}`
+  }
+
+  const getDefaultDateRange = (): { fechaInicio: string, fechaFin: string } => {
+    const today = new Date()
+    const start = new Date(today)
+    start.setDate(start.getDate() - 6)
+    return {
+      fechaInicio: formatLocalDate(start),
+      fechaFin: formatLocalDate(today)
+    }
+  }
+
+  // Efecto para inicializar fechas con los últimos 7 días y cargar datos
   useEffect(() => {
     console.log('Inicializando VisitListTable...')
-    const today = new Date()
-    const year = today.getFullYear()
-    const month = String(today.getMonth() + 1).padStart(2, '0')
-    const day = String(today.getDate()).padStart(2, '0')
-    const fechaActual = `${year}-${month}-${day}`
+    const { fechaInicio: defaultFechaInicio, fechaFin: defaultFechaFin } = getDefaultDateRange()
 
-    setFechaInicio(fechaActual)
-    setFechaFin(fechaActual)
+    setFechaInicio(defaultFechaInicio)
+    setFechaFin(defaultFechaFin)
 
-    // Cargar datos iniciales con fecha actual, sin filtro de estado y por recibir activado
+    // Cargar datos iniciales con los últimos 7 días, sin filtro de estado y por recibir activado
     fetchVisitasWithFilters({
-      fechaInicio: fechaActual,
-      fechaFin: fechaActual,
+      fechaInicio: defaultFechaInicio,
+      fechaFin: defaultFechaFin,
       estado: '', // Sin filtro de estado por defecto
       porRecibir: true
     })
@@ -2859,18 +2872,14 @@ const VisitListTable = ({
                   variant='contained'
                   fullWidth
                   onClick={() => {
-                    // Limpiar filtros y establecer fecha actual
-                    const today = new Date()
-                    const year = today.getFullYear()
-                    const month = String(today.getMonth() + 1).padStart(2, '0')
-                    const day = String(today.getDate()).padStart(2, '0')
-                    const fechaActual = `${year}-${month}-${day}`
+                    // Limpiar filtros y establecer los últimos 7 días
+                    const { fechaInicio: defaultFechaInicio, fechaFin: defaultFechaFin } = getDefaultDateRange()
 
                     // Activar la bandera para limpiar selección después de cargar datos
                     setShouldClearSelection(true)
 
-                    setFechaInicio(fechaActual)
-                    setFechaFin(fechaActual)
+                    setFechaInicio(defaultFechaInicio)
+                    setFechaFin(defaultFechaFin)
                     setSelectedLaboratorista('')
                     setSelectedEstado([])
                     setPorRecibir(true)
