@@ -231,6 +231,7 @@ const AppCalendar = () => {
         handleAddEventSidebarToggle={handleAddEventSidebarToggle}
         onDateSelect={handleDateSelect}
         onRangeSelect={handleRangeSelect}
+        selectedDateRange={selectedDateRange}
         filters={filters}
         onFilterChange={handleFilterChange}
         onClearAllFilters={handleClearAllFilters}

@@ -84,6 +84,7 @@ export type SidebarLeftProps = {
   handleAddEventSidebarToggle: () => void
   onDateSelect?: (date: Date) => void
   onRangeSelect?: (startDate: Date | null, endDate: Date | null) => void
+  selectedDateRange?: { start: Date | null; end: Date | null } | null
 
 
   filters: CalendarFilters

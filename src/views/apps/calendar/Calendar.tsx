@@ -2142,6 +2142,18 @@ console.log('🔍 Permisos agenda:', {
     return buf
   }
 
+  const handleTodayClick = () => {
+    const today = new Date()
+    if (props.onDateRangeChange) {
+      props.onDateRangeChange(today, today)
+    } else if (props.onDateChange) {
+      props.onDateChange(today)
+    }
+    if (calendarRef.current) {
+      calendarRef.current.getApi().today()
+    }
+  }
+
   const calendarOptions: CalendarOptions = {
     events: calendarEvents,
     plugins: [interactionPlugin, dayGridPlugin, timeGridPlugin, listPlugin],
@@ -2161,7 +2173,7 @@ console.log('🔍 Permisos agenda:', {
       list: 'Lista'
     },
     headerToolbar: {
-      start: 'prev,next today',
+      start: 'prev,next todayButton',
       center: 'title',
       end: 'listMonth,dayGridMonth,timeGridWeek,timeGridDay'
     },
@@ -4236,6 +4248,10 @@ console.log('🔍 Permisos agenda:', {
                 addEventButton: {
                   text: 'Agregar Evento',
                   click: handleAddEventSidebarToggleInternal
+                },
+                todayButton: {
+                  text: 'Hoy',
+                  click: handleTodayClick
                 }
               }}
             />

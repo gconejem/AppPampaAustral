@@ -240,6 +240,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
     handleAddEventSidebarToggle,
     onDateSelect,
     onRangeSelect,
+    selectedDateRange,
     filters,
     onFilterChange,
     onClearAllFilters
@@ -585,7 +586,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
 
       {/* Sección de Rango de Fechas */}
       <div className='flex flex-col px-4 xl:px-5 pb-4 is-full'>
-        <PickersRange onRangeChange={onRangeSelect} />
+        <PickersRange selectedRange={selectedDateRange} onRangeChange={onRangeSelect} />
       </div>
 
       <Divider className='is-full' />
