@@ -186,7 +186,7 @@ const Calendar = (props: CalenderProps) => {
   })
 
     // Hook de permisos
-  const { hasPermission } = usePermissions()
+  const { hasPermission, session } = usePermissions()
   
   // Verificar si el usuario solo tiene permisos de lectura
   const soloLectura =
@@ -1964,6 +1964,7 @@ console.log('🔍 Permisos agenda:', {
       const cliente = event.extendedProps?.cliente?.nombreCliente || 'Sin Cliente'
       const numeroObra = event.extendedProps?.obra?.numeroObra || ''
       const obra = event.extendedProps?.obra?.nombreObra || event.extendedProps?.direccion || 'Sin ubicación'
+      const sectorComercial = normalizeSectorComercial(event.extendedProps?.sectorComercial)
       const comuna = event.extendedProps?.comuna || 'Sin comuna'
       const estado = formatStatusForDisplay(event.extendedProps?.estado || 'AGENDADA')
 
@@ -1986,17 +1987,42 @@ console.log('🔍 Permisos agenda:', {
         return `${nombreServicio}${cantidad}${observaciones}`
       }).join('\n')
 
+      // Contacto principal
+      const contactos = Array.isArray(event.extendedProps?.contactos) ? event.extendedProps.contactos : []
+      const contactoPrincipal = contactos.find((c: any) => c.isPrincipal) || contactos[0]
+      const contactoNombre = contactoPrincipal?.nombre || ''
+      const contactoTelefono = contactoPrincipal?.telefono1 || contactoPrincipal?.telefono2 || ''
+      const contactoMail = contactoPrincipal?.email || ''
+
+      // Equipos asignados
+      const equipos = Array.isArray(event.extendedProps?.equipos) ? event.extendedProps.equipos : []
+      const equiposText = equipos
+        .map((item: any) => {
+          const nombreEquipo = item.equipo?.nombre || item.nombre || ''
+          const codigoEquipo = item.equipo?.codigo || item.codigo || ''
+          const cantidadEquipo = item.cantidad && item.cantidad > 1 ? ` (Cant: ${item.cantidad})` : ''
+          if (!nombreEquipo && !codigoEquipo) return ''
+          return codigoEquipo ? `${nombreEquipo} (${codigoEquipo})${cantidadEquipo}` : `${nombreEquipo}${cantidadEquipo}`
+        })
+        .filter(Boolean)
+        .join('\n')
+
       return {
         Fecha: fecha,
         'Hora Inicio': horaInicio,
         'Hora Fin': horaFin,
+        Laboratoristas: laboratoristasText || 'Sin asignar',
+        'Sector Comercial': sectorComercial,
+        Comuna: comuna,
         Cliente: cliente,
         'Número de Obra': numeroObra,
         Obra: obra,
-        Comuna: comuna,
         Estado: estado,
-        Laboratoristas: laboratoristasText || 'Sin asignar',
-        Servicios: serviciosText || 'Sin servicios'
+        Servicios: serviciosText || 'Sin servicios',
+        Nombre: contactoNombre,
+        'Teléfono': contactoTelefono,
+        Mail: contactoMail,
+        Equipos: equiposText
       }
     })
   }
@@ -2098,43 +2124,70 @@ console.log('🔍 Permisos agenda:', {
 
           // Crear el workbook y la hoja de trabajo
           const wb = XLSX.utils.book_new()
-          const ws = XLSX.utils.json_to_sheet(data)
+          const now = new Date()
+          const fechaDescarga = now.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' })
+          const horaDescarga = now.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false })
+          const usuarioDescarga = session?.user?.name || session?.user?.email || 'Usuario'
+          const headers = [
+            'Fecha',
+            'Hora Inicio',
+            'Hora Fin',
+            'Laboratoristas',
+            'Sector Comercial',
+            'Comuna',
+            'Cliente',
+            'Número de Obra',
+            'Obra',
+            'Estado',
+            'Servicios',
+            'Nombre',
+            'Teléfono',
+            'Mail',
+            'Equipos'
+          ]
+          const rows = data.map(row => headers.map(header => row[header as keyof typeof row] ?? ''))
+          const ws = XLSX.utils.aoa_to_sheet([
+            ['Descarga', `${fechaDescarga}, ${horaDescarga} - ${usuarioDescarga}`],
+            headers,
+            ...rows
+          ])
 
           // Ajustar el ancho de las columnas
           const colWidths = [
             { wch: 12 }, // Fecha
-            { wch: 10 }, // Hora Inicio
+            { wch: 11 }, // Hora Inicio
             { wch: 10 }, // Hora Fin
+            { wch: 30 }, // Laboratoristas
+            { wch: 22 }, // Sector Comercial
+            { wch: 16 }, // Comuna
             { wch: 25 }, // Cliente
             { wch: 15 }, // Número de Obra
             { wch: 30 }, // Obra
-            { wch: 15 }, // Comuna
-            { wch: 12 }, // Estado
-            { wch: 35 }, // Laboratoristas (más ancho para múltiples líneas)
-            { wch: 50 }  // Servicios (más ancho para nombre + cantidad + observaciones)
+            { wch: 14 }, // Estado
+            { wch: 50 }, // Servicios
+            { wch: 24 }, // Nombre
+            { wch: 16 }, // Teléfono
+            { wch: 28 }, // Mail
+            { wch: 35 }  // Equipos
           ]
           ws['!cols'] = colWidths
 
           // Ajustar la altura de las filas para mostrar correctamente los saltos de línea
           const range = XLSX.utils.decode_range(ws['!ref'] || 'A1')
-          for (let row = range.s.r + 1; row <= range.e.r; row++) {
-            const cellAddress = XLSX.utils.encode_cell({ r: row, c: 8 }) // Columna I (Laboratoristas)
-            if (ws[cellAddress] && ws[cellAddress].v && ws[cellAddress].v.includes('\n')) {
-              ws[cellAddress].s = ws[cellAddress].s || {}
-              ws[cellAddress].s.alignment = ws[cellAddress].s.alignment || {}
-              ws[cellAddress].s.alignment.wrapText = true
-            }
-
-            const cellAddressServicios = XLSX.utils.encode_cell({ r: row, c: 9 }) // Columna J (Servicios)
-            if (ws[cellAddressServicios] && ws[cellAddressServicios].v) {
-              ws[cellAddressServicios].s = ws[cellAddressServicios].s || {}
-              ws[cellAddressServicios].s.alignment = ws[cellAddressServicios].s.alignment || {}
-              ws[cellAddressServicios].s.alignment.wrapText = true
-              // Ajustar altura de fila si hay múltiples servicios
-              if (ws[cellAddressServicios].v.includes('\n')) {
-                ws['!rows'] = ws['!rows'] || []
-                ws['!rows'][row] = { hpt: 15 * (ws[cellAddressServicios].v.split('\n').length + 1) }
+          for (let row = 2; row <= range.e.r; row++) {
+            let maxLines = 1
+            ;[3, 10, 14].forEach(colIdx => {
+              const cellAddress = XLSX.utils.encode_cell({ r: row, c: colIdx })
+              if (ws[cellAddress] && ws[cellAddress].v && typeof ws[cellAddress].v === 'string' && ws[cellAddress].v.includes('\n')) {
+                ws[cellAddress].s = ws[cellAddress].s || {}
+                ws[cellAddress].s.alignment = ws[cellAddress].s.alignment || {}
+                ws[cellAddress].s.alignment.wrapText = true
+                maxLines = Math.max(maxLines, ws[cellAddress].v.split('\n').length)
               }
+            })
+            if (maxLines > 1) {
+              ws['!rows'] = ws['!rows'] || []
+              ws['!rows'][row] = { hpt: 15 * (maxLines + 1) }
             }
           }
 
