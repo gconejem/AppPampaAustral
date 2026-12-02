@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 
 import Box from '@mui/material/Box'
 import Drawer from '@mui/material/Drawer'
@@ -50,6 +50,7 @@ import { formatDateForBackend, formatDateForBackendPreserveTime } from '@/utils/
 import { resolveAgendaEstado, validateAgendaForAgendada } from '@/utils/agendaStatusUtils'
 import RecurringEventModal, { RecurringEventData } from './modals/RecurringEventModal'
 import { generateRecurringEventInstances, validateRecurringConfig } from '@/utils/recurringEventUtils'
+import { normalizarRut } from '@/utils/rut-utils'
 
 // Constantes
 const ROLES_CONTACTO = [
@@ -101,6 +102,8 @@ const addBusinessDays = (date: Date, businessDays: number): Date => {
 interface AddEventSidebarProps {
   addEventSidebarOpen: boolean
   handleAddEventSidebarToggle: () => void
+  initialStartDate?: Date | null
+  initialEndDate?: Date | null
 }
 
 interface FormData {
@@ -115,6 +118,7 @@ interface FormData {
   sectorComercial: string
   region: string
   comuna: string
+  sector?: string
   observaciones?: string
   direccion: string
   referencia?: string
@@ -134,10 +138,15 @@ interface Cliente {
 interface Obra {
   region: string
   comuna: string
+  sector?: string
   obraId: number
   nombreObra: string
   direccion: string
-  clienteId: number,
+  clienteId?: number
+  rut?: string
+  nombreCliente?: string
+  razonSocial?: string | null
+  cliente?: Cliente
   contactos: ContactoObraForm[],
   referencia: string,
   georreferencia?: string,
@@ -248,6 +257,7 @@ const initialData: FormData = {
   sectorComercial: '',
   region: '',
   comuna: '',
+  sector: '',
   observaciones: '',
   direccion: '',
   referencia: '',
@@ -258,7 +268,12 @@ const initialData: FormData = {
   estado: 'CREADA'
 }
 
-const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: AddEventSidebarProps) => {
+const AddEventSidebar = ({
+  addEventSidebarOpen,
+  handleAddEventSidebarToggle,
+  initialStartDate,
+  initialEndDate
+}: AddEventSidebarProps) => {
   const [formData, setFormData] = useState<FormData>(initialData)
   const [estado, setEstado] = useState('CREADA')
   const [editandoEstado, setEditandoEstado] = useState(false)
@@ -266,9 +281,23 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
   // Estados para los datos de las listas desplegables
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [obras, setObras] = useState<Obra[]>([])
+  const [clienteSeleccionadoManual, setClienteSeleccionadoManual] = useState(false)
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
   const [solicitudesFiltradas, setSolicitudesFiltradas] = useState<Solicitud[]>([])
   const [todasLasSolicitudes, setTodasLasSolicitudes] = useState<Solicitud[]>([]) // Para mantener todas las solicitudes
+
+  const findClienteByObra = useCallback((obra: Obra) => {
+    const rutObra = normalizarRut(obra.rut)
+    if (rutObra) {
+      const clientePorRut = clientes.find(c => normalizarRut(c.rut) === rutObra)
+      if (clientePorRut) return clientePorRut
+    }
+    const obraClienteId = obra.clienteId || obra.cliente?.clienteId
+    if (obraClienteId) {
+      return clientes.find(c => c.clienteId === obraClienteId)
+    }
+    return undefined
+  }, [clientes])
 
   // Estados para los servicios
   const [servicios, setServicios] = useState<Servicio[]>([])
@@ -342,6 +371,17 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
     return d;
   });
 
+  // Precargar fecha y hora cuando se abre desde un bloque horario del calendario
+  useEffect(() => {
+    if (!addEventSidebarOpen || !initialStartDate) return
+    const start = new Date(initialStartDate)
+    start.setSeconds(0, 0)
+    const end = initialEndDate ? new Date(initialEndDate) : new Date(start)
+    end.setSeconds(0, 0)
+    setFechaInicio(start)
+    setFechaFin(end)
+  }, [addEventSidebarOpen, initialStartDate, initialEndDate])
+
 
 
   // Actualizar formData cuando cambien las fechas
@@ -400,27 +440,32 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
       console.log('Iniciando fetchData...')
 
       try {
-        // Cargar clientes
-        console.log('Intentando cargar clientes...')
-        const clientesRes = await fetch('/api/clientes')
+        const [clientesRes, obrasRes, solicitudesRes] = await Promise.all([
+          fetch('/api/clientes'),
+          fetch('/api/obras'),
+          fetch('/api/requests')
+        ])
 
-        console.log('Status de la respuesta de clientes:', clientesRes.status)
-        const clientesData = await clientesRes.json()
+        const [clientesData, obrasData, solicitudesData] = await Promise.all([
+          clientesRes.json(),
+          obrasRes.json(),
+          solicitudesRes.json()
+        ])
 
-        console.log('Datos de clientes recibidos:', clientesData)
+        setClientes(Array.isArray(clientesData) ? clientesData : [])
 
-        setClientes(clientesData)
-        console.log('Clientes guardados en el estado:', clientesData)
-
-        // Cargar solicitudes
-        console.log('Intentando cargar solicitudes...')
-        const solicitudesRes = await fetch('/api/requests')
-
-        console.log('Status de la respuesta:', solicitudesRes.status)
-
-        const solicitudesData = await solicitudesRes.json()
-
-        console.log('Datos crudos de solicitudes:', solicitudesData)
+        if (Array.isArray(obrasData)) {
+          const obrasActivas = obrasData
+            .filter((obra: any) => obra.estadoObra === 'activa')
+            .sort((a: any, b: any) => {
+              const numeroA = parseInt(a.numeroObra) || 0
+              const numeroB = parseInt(b.numeroObra) || 0
+              return numeroB - numeroA // Orden descendente (más reciente primero)
+            })
+          setObras(obrasActivas)
+        } else {
+          setObras([])
+        }
 
         if (Array.isArray(solicitudesData)) {
           console.log('Número de solicitudes:', solicitudesData.length)
@@ -441,61 +486,21 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
     }
   }, [addEventSidebarOpen])
 
-  // Cargar obras cuando se selecciona un cliente
-  useEffect(() => {
-    const fetchObras = async () => {
-      if (!formData.clienteId) {
-        setObras([])
-        return
-      }
-
-      // Encontrar el RUT del cliente seleccionado
+  // Filtrar obras solo si el usuario seleccionó un cliente manualmente
+  const obrasFiltradas = useMemo(() => {
+    if (clienteSeleccionadoManual && formData.clienteId) {
       const clienteSeleccionado = clientes.find(c => c.clienteId === formData.clienteId)
-      if (!clienteSeleccionado) {
-        setObras([])
-        return
+      if (clienteSeleccionado?.rut) {
+        const rutCliente = normalizarRut(clienteSeleccionado.rut)
+        return obras.filter(obra => normalizarRut(obra.rut) === rutCliente)
       }
-
-      try {
-        console.log('Cargando obras para cliente RUT:', clienteSeleccionado.rut)
-        const obrasRes = await fetch(`/api/obras?rut=${clienteSeleccionado.rut}`)
-        const obrasData = await obrasRes.json()
-
-        console.log('Obras cargadas:', obrasData)
-
-        // Filtrar solo obras activas y ordenar por número de obra descendente
-        const obrasActivas = obrasData
-          .filter((obra: any) => obra.estadoObra === 'activa')
-          .sort((a: any, b: any) => {
-            const numeroA = parseInt(a.numeroObra) || 0
-            const numeroB = parseInt(b.numeroObra) || 0
-            return numeroB - numeroA // Orden descendente (más reciente primero)
-          })
-
-        setObras(obrasActivas)
-      } catch (error) {
-        console.error('Error al cargar obras:', error)
-        setObras([])
-      }
+      return obras.filter(obra =>
+        obra.clienteId === formData.clienteId ||
+        obra.cliente?.clienteId === formData.clienteId
+      )
     }
-
-    fetchObras()
-  }, [formData.clienteId, clientes])
-
-  useEffect(() => {
-    const fetchServicios = async () => {
-      try {
-        const response = await fetch('/api/agenda/servicios')
-        const data = await response.json()
-
-        setServicios(data)
-      } catch (error) {
-        console.error('Error cargando servicios:', error)
-      }
-    }
-
-    fetchServicios()
-  }, [])
+    return obras
+  }, [clienteSeleccionadoManual, formData.clienteId, clientes, obras])
 
   useEffect(() => {
     const fetchLaboratoristas = async () => {
@@ -589,15 +594,14 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
           ...prev,
           region: obraSeleccionada.region || '',
           comuna: obraSeleccionada.comuna || '',
+          sector: obraSeleccionada.sector || '',
           direccion: obraSeleccionada.direccion || '',
           referencia: obraSeleccionada.referencia || '',
           georreferencia: obraSeleccionada.georreferencia || ''
         }))
 
         // Actualizar el estado de región seleccionada para que se carguen las comunas
-        if (obraSeleccionada.region) {
-          setSelectedRegion(obraSeleccionada.region)
-        }
+        setSelectedRegion(obraSeleccionada.region || '')
 
         // Filtrar solicitudes por obra seleccionada
         const solicitudesDeObra = todasLasSolicitudes.filter(solicitud =>
@@ -958,12 +962,14 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
     }
 
     // Verificar si algún servicio tiene SKU 2002 Y está marcado para segunda visita para crear evento automático
-    const tieneSKU2002 = serviciosAgendados.some(servicio => servicio.codigo === '2002' && servicio.esSegundaVisita)
+    const tieneSKU2002 = serviciosAgendados.some(
+      servicio => String(servicio.codigo ?? '').trim() === '2002' && servicio.esSegundaVisita
+    )
 
     if (tieneSKU2002) {
       try {
         // Buscar el servicio con SKU 2003
-        const servicio2003 = servicios.find(s => s.sku === '2003')
+        const servicio2003 = servicios.find(s => String(s.sku ?? '').trim() === '2003')
 
         if (servicio2003) {
           // Calcular fecha 2 días hábiles en el futuro manteniendo las horas del evento original
@@ -1080,7 +1086,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
     if (!servicioSeleccionado || !cantidad) return
 
     // Determinar si es segunda visita: automáticamente true para SKU 2002, sino usar el checkbox
-    const esSegundaVisitaFinal = servicioSeleccionado.sku === '2002' ? true : esSegundaVisita
+    const esSegundaVisitaFinal = String(servicioSeleccionado.sku ?? '').trim() === '2002' ? true : esSegundaVisita
 
     const nuevoServicio: ServicioAgendado = {
       codigo: servicioSeleccionado.sku,
@@ -1436,6 +1442,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
     })
 
     // Resetear ubicación
+    setClienteSeleccionadoManual(false)
     setSelectedRegion('')
     setSelectedSectorComercial('')
     setSelectedReferencia('')
@@ -1753,9 +1760,11 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                   fullWidth
                   options={clientes}
                   getOptionLabel={option => `${option.razonSocial} (${option.rut})`}
+                  isOptionEqualToValue={(option, value) => option.clienteId === value.clienteId}
                   value={clientes.find(c => c.clienteId === formData.clienteId) || null}
                   onChange={(_, newValue) => {
                     if (newValue) {
+                      setClienteSeleccionadoManual(true)
                       // Si se selecciona un cliente, solo actualizar clienteId y limpiar obra
                       setFormData(prev => ({
                         ...prev,
@@ -1765,11 +1774,13 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
                       }))
                     } else {
+                      setClienteSeleccionadoManual(false)
                       // Si se limpia el cliente, limpiar todos los campos relacionados
                       setFormData(prev => ({
                         ...prev,
@@ -1779,6 +1790,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
@@ -1813,14 +1825,8 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               <Grid item xs={12} sm={4}>
                 <Autocomplete
                   fullWidth
-                  options={obras
-                    .filter(obra => obra.estadoObra === 'activa')
-                    .sort((a, b) => {
-                      const numeroA = parseInt(a.numeroObra) || 0
-                      const numeroB = parseInt(b.numeroObra) || 0
-                      return numeroB - numeroA // Orden descendente (más reciente primero)
-                    })
-                  }
+                  options={obrasFiltradas}
+                  isOptionEqualToValue={(option, value) => option.obraId === value.obraId}
                   getOptionLabel={option => {
                     const numeroObra = option.numeroObra || option.obraId || 'S/N'
                     const comuna = option.comuna || 'Sin comuna'
@@ -1834,30 +1840,38 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
 
                     const searchTerm = inputValue.toLowerCase()
                     return options.filter(option =>
-                      option.nombreObra.toLowerCase().includes(searchTerm) ||
+                      option.nombreObra?.toLowerCase().includes(searchTerm) ||
                       option.direccion?.toLowerCase().includes(searchTerm) ||
-                      option.numeroObra?.toLowerCase().includes(searchTerm)
+                      option.numeroObra?.toLowerCase().includes(searchTerm) ||
+                      option.comuna?.toLowerCase().includes(searchTerm) ||
+                      option.nombreCliente?.toLowerCase().includes(searchTerm) ||
+                      option.razonSocial?.toLowerCase().includes(searchTerm)
                     )
                   }}
-                  value={obras.find(o => o.obraId === formData.obraId) || null}
-                  disabled={!formData.clienteId}
+                  value={obrasFiltradas.find(o => o.obraId === formData.obraId) || obras.find(o => o.obraId === formData.obraId) || null}
                   onChange={(_, newValue) => {
                     if (newValue) {
-                      // Si se selecciona una obra, llenar los campos con su información
+                      const clienteDeObra = findClienteByObra(newValue)
+                      // Si se selecciona una obra, llenar los campos con su información y prellenar el cliente si no fue seleccionado manualmente
                       setFormData(prev => ({
                         ...prev,
                         obraId: newValue.obraId,
+                        solicitudId: undefined,
+                        clienteId: clienteSeleccionadoManual ? prev.clienteId : clienteDeObra?.clienteId,
+                        sector: newValue.sector || '',
                         direccion: newValue.direccion || ''
                       }))
                     } else {
-                      // Si se limpia la obra, limpiar todos los campos relacionados
+                      // Si se limpia la obra, limpiar todos los campos relacionados (y el cliente si fue prellenado)
                       setFormData(prev => ({
                         ...prev,
+                        clienteId: clienteSeleccionadoManual ? prev.clienteId : undefined,
                         obraId: undefined,
                         solicitudId: undefined,
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
@@ -1875,7 +1889,6 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                     <TextField
                       {...params}
                       label='Obra'
-                      helperText={!formData.clienteId ? 'Seleccione un cliente primero' : ''}
                       InputProps={{
                         ...params.InputProps,
                         startAdornment: (
@@ -1899,6 +1912,11 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                         <Typography variant='caption' color='textSecondary'>
                           {option.direccion}
                         </Typography>
+                        {!clienteSeleccionadoManual && (option.razonSocial || option.nombreCliente) && (
+                          <Typography variant='caption' color='textSecondary' display='block'>
+                            Cliente: {option.razonSocial || option.nombreCliente}
+                          </Typography>
+                        )}
                       </Box>
                     </li>
                   )}
@@ -1985,7 +2003,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
             </Grid>
             <Grid container spacing={2} mt={2}>
               {/* Sector Comercial */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth>
                   <InputLabel>Sector Comercial *</InputLabel>
                   <Select
@@ -2009,7 +2027,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               </Grid>
 
               {/* Región */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth>
                   <InputLabel>Región *</InputLabel>
                   <Select
@@ -2034,7 +2052,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               </Grid>
 
               {/* Comuna */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth>
                   <InputLabel>Comuna *</InputLabel>
                   <Select
@@ -2051,10 +2069,25 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                   </Select>
                 </FormControl>
               </Grid>
+
+              {/* Sector */}
+              <Grid item xs={12} sm={3}>
+                <TextField
+                  fullWidth
+                  label='Sector'
+                  value={formData.sector || ''}
+                  onChange={e =>
+                    setFormData(prev => ({
+                      ...prev,
+                      sector: e.target.value
+                    }))
+                  }
+                />
+              </Grid>
             </Grid>
             <Grid container spacing={2} mt={2}>
               {/* Dirección */}
-              <Grid item xs={12} sm={4} display='flex' alignItems='center'>
+              <Grid item xs={12} sm={6} display='flex' alignItems='center'>
                 <TextField
                   fullWidth
                   label='Dirección *'
@@ -2069,7 +2102,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               </Grid>
 
               {/* Referencia */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Referencia'
@@ -2086,7 +2119,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               </Grid>
 
               {/* Georreferencia */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Georreferencia'

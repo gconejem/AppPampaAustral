@@ -55,6 +55,7 @@ export async function POST(request: Request) {
         sectorComercial: data.sectorComercial || '',
         region: data.region || '',
         comuna: data.comuna || '',
+        sector: data.sector || '',
         direccion: data.direccion || '',
         referencia: data.referencia || '',
         georreferencia: data.georreferencia || '',
@@ -115,6 +116,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const fechaInicio = searchParams.get('fechaInicio')
     const fechaFin = searchParams.get('fechaFin')
+    const clienteIds = searchParams.get('clienteIds')
     const clienteId = searchParams.get('clienteId')
     const obraIds = searchParams.get('obraIds')
     const obraId = searchParams.get('obraId')
@@ -173,8 +175,18 @@ export async function GET(request: Request) {
       }
     }
 
-    // Filtro por cliente
-    if (clienteId) {
+    // Filtro por clientes (múltiples)
+    if (clienteIds) {
+      const clienteIdsArray = clienteIds
+        .split(',')
+        .map(id => parseInt(id))
+        .filter(id => !Number.isNaN(id))
+      if (clienteIdsArray.length > 0) {
+        whereFilter.clienteId = {
+          in: clienteIdsArray
+        }
+      }
+    } else if (clienteId) {
       whereFilter.clienteId = parseInt(clienteId)
     }
 

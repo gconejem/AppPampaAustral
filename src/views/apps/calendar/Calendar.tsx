@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 
 import { alpha } from '@mui/material/styles'
 import Box from '@mui/material/Box'
@@ -6,6 +7,7 @@ import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
+import Select from '@mui/material/Select'
 import Snackbar from '@mui/material/Snackbar'
 import Alert from '@mui/material/Alert'
 import Dialog from '@mui/material/Dialog'
@@ -20,7 +22,7 @@ import ListItemText from '@mui/material/ListItemText'
 import Typography from '@mui/material/Typography'
 
 import FullCalendar from '@fullcalendar/react'
-import type { EventInput, CalendarOptions } from '@fullcalendar/core'
+import type { EventInput, CalendarOptions, DayHeaderContentArg, EventContentArg, FormatterInput } from '@fullcalendar/core'
 import listPlugin from '@fullcalendar/list'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
@@ -38,12 +40,17 @@ import DuplicateEventSidebar from './duplicate/DuplicateEventSidebar'
 import AddEventSidebar from './AddEventSidebar'
 import AsignarLaboratoristaModal from './modals/AsignarLaboratoristaModal'
 import ReprogramarEventoModal from './modals/ReprogramarEventoModal'
+import AgendaSummaryCards from './AgendaSummaryCards'
+import type { AgendaKpiFilter, AgendaSummaryStats, AgendaLabResumen } from './AgendaSummaryCards'
+import AgendaListView from './AgendaListView'
+import type { AgendaListGroupBy } from './AgendaListView'
 import { formatDateForBackend, parseDateFromBackend } from '@/utils/dateUtils'
 import CambiarEstadoModal from './modals/CambiarEstadoModal'
 import type { CalendarProps } from '@/types/apps/calendarTypes'
 import { SIN_ASIGNAR_LABORATORISTA_ID } from '@/types/apps/calendarTypes'
 import { canEditAgendaVisita, getAgendaNoEditableMessage } from '@/utils/agendaStatusUtils'
 import { getInitials } from '@/utils/getInitials'
+import { SECTORES_COMERCIALES } from '@/constants/sectoresComerciales'
 
 // Imports para permisos - NUEVO
 import { usePermissions } from '@/hooks/usePermissions'
@@ -58,22 +65,74 @@ type StatusType = 'CREADA' | 'ELIMINADA' | 'AGENDADA' | 'SUSPENDIDA' | 'SUSPENDI
 type StatusFiltersType = Record<StatusType, boolean> & { TODOS: boolean }
 
 // Tipos para los filtros visibles
-type VisibleStatusType = 'CREADA' | 'AGENDADA' | 'ELIMINADA' | 'COMPLETADA' | 'SUSPENDIDA'
+type VisibleStatusType = 'CREADA' | 'AGENDADA' | 'COMPLETADA' | 'SUSPENDIDA' | 'SUSPENDIDA_TERRENO' | 'ELIMINADA'
 type VisibleStatusFiltersType = Record<VisibleStatusType, boolean> & { TODOS: boolean }
+type CalendarColorBy = 'laboratorista' | 'sectorComercial' | 'estado'
 
-interface EventInfo {
-  event: {
-    id: string | number
-    title: string
-    start: Date
-    end: Date
-    extendedProps: any
-  }
-  view: {
-    type: string
-  }
-  timeText: string
+const UNASSIGNED_LAB_COLOR = '#757575'
+const SECTOR_COLOR_MAP: Record<string, string> = {
+  'Chillán y Alrededores': '#1976d2',
+  'Concepción Metropolitano': '#00897b',
+  'Arauco y Alrededores': '#7e57c2',
+  'Los Ángeles y Alrededores': '#b7791f',
+  Norte: '#c2185b',
+  Centro: '#0288d1',
+  Sur: '#2e7d32',
+  Otro: '#607d8b'
 }
+const normalizeSectorComercial = (raw: unknown): string => {
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  const match = SECTORES_COMERCIALES.find(s => s.value === trimmed || s.label.toLowerCase() === trimmed.toLowerCase())
+  return match ? match.label : trimmed
+}
+const LAB_COLOR_PALETTE = [
+  '#1976d2',
+  '#00897b',
+  '#7e57c2',
+  '#b7791f',
+  '#c2185b',
+  '#0288d1',
+  '#2e7d32',
+  '#d84315',
+  '#5e35b1',
+  '#00838f',
+  '#ad1457',
+  '#558b2f'
+]
+const STATUS_FILTER_COLORS: Record<StatusType, string> = {
+  CREADA: '#9C27B0',
+  ELIMINADA: '#757575',
+  AGENDADA: '#4CAF50',
+  SUSPENDIDA: '#ED6C02',
+  SUSPENDIDA_TERRENO: '#F44336',
+  COMPLETADA: '#2196F3',
+  EN_REVISION: '#FF9800',
+  ANULADA: '#795548',
+  RECIBIDA_OK: '#8BC34A',
+  CODIFICADA: '#607D8B'
+}
+const STATUS_SHORT_CODES: Record<StatusType, string> = {
+  CREADA: 'C',
+  ELIMINADA: 'E',
+  AGENDADA: 'A',
+  SUSPENDIDA: 'S',
+  SUSPENDIDA_TERRENO: 'ST',
+  COMPLETADA: '✓',
+  EN_REVISION: 'R',
+  ANULADA: 'X',
+  RECIBIDA_OK: 'OK',
+  CODIFICADA: 'CD'
+}
+const VISIBLE_STATUS_LEGEND: Array<{ key: VisibleStatusType; label: string; color: string }> = [
+  { key: 'CREADA', label: 'Creada', color: STATUS_FILTER_COLORS.CREADA },
+  { key: 'AGENDADA', label: 'Agendada', color: STATUS_FILTER_COLORS.AGENDADA },
+  { key: 'COMPLETADA', label: 'Completada', color: STATUS_FILTER_COLORS.COMPLETADA },
+  { key: 'SUSPENDIDA', label: 'Suspendida', color: STATUS_FILTER_COLORS.SUSPENDIDA },
+  { key: 'SUSPENDIDA_TERRENO', label: 'Suspendida Terreno', color: STATUS_FILTER_COLORS.SUSPENDIDA_TERRENO },
+  { key: 'ELIMINADA', label: 'Eliminada', color: STATUS_FILTER_COLORS.ELIMINADA }
+]
 
 interface HeaderInfo {
   el: HTMLElement
@@ -89,10 +148,20 @@ interface SelectedEvent {
 
 const Calendar = (props: CalenderProps) => {
   const calendarRef = useRef<FullCalendar>(null)
+  const calendarContainerRef = useRef<HTMLDivElement | null>(null)
   const overflowTooltipRef = useRef<HTMLDivElement | null>(null)
   const listTooltipRef = useRef<HTMLDivElement | null>(null)
+  const [calendarSubheaderContainer, setCalendarSubheaderContainer] = useState<HTMLDivElement | null>(null)
   const [eventMenuAnchorEl, setEventMenuAnchorEl] = useState<null | HTMLElement>(null)
   const [bulkEditMenuAnchorEl, setBulkEditMenuAnchorEl] = useState<null | HTMLElement>(null)
+  const [slotMenuState, setSlotMenuState] = useState<{
+    mouseX: number
+    mouseY: number
+    start: Date
+    end: Date
+    allDay: boolean
+  } | null>(null)
+  const [prefilledAddSlot, setPrefilledAddSlot] = useState<{ start: Date; end: Date } | null>(null)
   const [events, setEvents] = useState<EventInput[]>([])
   const [selectedEvents, setSelectedEvents] = useState<SelectedEvent[]>([])
   const [selectAll, setSelectAll] = useState(false)
@@ -156,19 +225,36 @@ console.log('🔍 Permisos agenda:', {
     TODOS: false,
     CREADA: true,
     AGENDADA: true,
-    ELIMINADA: false,
     COMPLETADA: false,
-    SUSPENDIDA: false
+    SUSPENDIDA: false,
+    SUSPENDIDA_TERRENO: false,
+    ELIMINADA: false
   })
+  const [activeKpiFilter, setActiveKpiFilter] = useState<AgendaKpiFilter>(null)
 
   const [calendarKey, setCalendarKey] = useState<number>(0)
   const [currentView, setCurrentView] = useState<string>('listMonth')
+  const [listGroupBy, setListGroupBy] = useState<AgendaListGroupBy>('fechaHora')
+  const [colorBy, setColorBy] = useState<CalendarColorBy>('laboratorista')
+  const labColorMapRef = useRef<Map<string, string>>(new Map())
+  const shuffledLabPaletteRef = useRef<string[] | null>(null)
   const [calendarInitialDate, setCalendarInitialDate] = useState<Date>(() => {
     return props.selectedDate || (props.selectedDateRange?.start || new Date())
   })
   const [currentCalendarDate, setCurrentCalendarDate] = useState<Date>(() => {
     return props.selectedDate || (props.selectedDateRange?.start || new Date())
   })
+  const [visibleDateRange, setVisibleDateRange] = useState<{ start: Date; end: Date } | null>(null)
+  const prevViewTypeRef = useRef<string>('listMonth')
+  const skipNextGotoDateRef = useRef<boolean>(false)
+  const selectedDateRangeRef = useRef(props.selectedDateRange)
+  selectedDateRangeRef.current = props.selectedDateRange
+  const currentCalendarDateRef = useRef(currentCalendarDate)
+  currentCalendarDateRef.current = currentCalendarDate
+  const onDateRangeChangeRef = useRef(props.onDateRangeChange)
+  onDateRangeChangeRef.current = props.onDateRangeChange
+  const onDateChangeRef = useRef(props.onDateChange)
+  onDateChangeRef.current = props.onDateChange
 
   const { enqueueSnackbar } = useSnackbar()
 
@@ -334,19 +420,23 @@ console.log('🔍 Permisos agenda:', {
   const formatDateToString = (date: Date): string => {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
   }
+  const formatCalendarDayHeaderDate = (date: Date): string => {
+    const weekday = date.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')
+    const day = String(date.getDate()).padStart(2, '0')
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    return `${weekday}, ${day}-${month}`
+  }
+  const formatVisitasCount = (count: number): string => `${count} ${count === 1 ? 'visita' : 'visitas'}`
 
   // Helper function to format time for events
-  const formatEventTime = (date: Date): string => {
+  const formatEventTime = (date?: Date | null): string => {
     if (!date || isNaN(date.getTime())) return ''
     return date.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false })
   }
 
-  // Helper function to get laboratorista initials
-  const getLaboratoristaInitials = (asignados: any[]): string => {
-    if (!asignados || asignados.length === 0) return ''
-    const primerAsignado = asignados[0]
-    const nombre = primerAsignado.user?.name || primerAsignado.user?.nombre || primerAsignado.nombre || ''
-    return nombre ? getInitials(nombre) : ''
+  // Helper function to get laboratorista display name
+  const getLaboratoristaDisplayName = (asignado: any): string => {
+    return asignado?.user?.name || asignado?.user?.nombre || asignado?.nombre || asignado?.name || 'Laboratorista'
   }
 
   // Helper function to format status for display (replace underscores with spaces)
@@ -355,20 +445,108 @@ console.log('🔍 Permisos agenda:', {
     return status.replace(/_/g, ' ')
   }
 
+  const formatStatusBadgeLabel = (status?: string): string => {
+    const labels: Record<string, string> = {
+      CREADA: 'Creada',
+      AGENDADA: 'Agendada',
+      COMPLETADA: 'Completada',
+      SUSPENDIDA: 'Suspendida',
+      SUSPENDIDA_TERRENO: 'Suspendida Terreno',
+      ELIMINADA: 'Eliminada',
+      EN_REVISION: 'En Revisión',
+      ANULADA: 'Anulada',
+      RECIBIDA_OK: 'Recibida OK',
+      CODIFICADA: 'Codificada'
+    }
+    const key = status || 'AGENDADA'
+    return labels[key] || formatStatusForDisplay(key)
+  }
+
   // Solo CREADA y AGENDADA permiten asignar laboratorista (y reprogramar)
   const isEstadoPermiteAsignacion = (status?: string): boolean => {
     const normalized = status || 'AGENDADA'
     return normalized === 'CREADA' || normalized === 'AGENDADA'
   }
 
-  const getLabDotColor = (key: string): string => {
-    const palette = ['#7c4dff', '#1976d2', '#00897b', '#e65100', '#c2185b', '#5e35b1', '#0288d1', '#2e7d32']
-    let hash = 0
-    for (let i = 0; i < key.length; i++) {
-      hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0
-    }
-    return palette[Math.abs(hash) % palette.length]
+  const isEventoSinHorario = (event: EventInput): boolean => {
+    if (!event.start) return true
+    const start = event.start instanceof Date ? event.start : new Date(event.start as string)
+    if (isNaN(start.getTime())) return true
+    return start.getHours() === 0 && start.getMinutes() === 0
   }
+
+  const isVisitaAgendada = (event: EventInput): boolean => {
+    return (event.extendedProps?.estado || 'AGENDADA') === 'AGENDADA'
+  }
+
+  const isVisitaPorAsignar = (event: EventInput): boolean => {
+    const estado = event.extendedProps?.estado || 'AGENDADA'
+    const asignados = event.extendedProps?.asignados || []
+    return isEstadoPermiteAsignacion(estado) && asignados.length === 0
+  }
+
+  const isVisitaSinHorario = (event: EventInput): boolean => {
+    const estado = event.extendedProps?.estado || 'AGENDADA'
+    return isEstadoPermiteAsignacion(estado) && isEventoSinHorario(event)
+  }
+
+  const isVisitaSuspendida = (event: EventInput): boolean => {
+    const estado = event.extendedProps?.estado || 'AGENDADA'
+    return estado === 'SUSPENDIDA' || estado === 'SUSPENDIDA_TERRENO'
+  }
+
+  const getRandomLabColor = useCallback((key: string): string => {
+    if (!key) return UNASSIGNED_LAB_COLOR
+    const existing = labColorMapRef.current.get(key)
+    if (existing) return existing
+    if (!shuffledLabPaletteRef.current) {
+      const paletteCopy = [...LAB_COLOR_PALETTE]
+      for (let i = paletteCopy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[paletteCopy[i], paletteCopy[j]] = [paletteCopy[j], paletteCopy[i]]
+      }
+      shuffledLabPaletteRef.current = paletteCopy
+    }
+    const usedCount = labColorMapRef.current.size
+    const palette = shuffledLabPaletteRef.current
+    const assignedColor =
+      usedCount < palette.length
+        ? palette[usedCount]
+        : `hsl(${Math.floor(Math.random() * 360)}, 62%, 44%)`
+    labColorMapRef.current.set(key, assignedColor)
+    return assignedColor
+  }, [])
+
+  const getPrimaryLabInfo = useCallback(
+    (asignados: any[]) => {
+      if (!asignados || asignados.length === 0) {
+        return {
+          hasAsignados: false,
+          key: '',
+          name: 'Sin asignar',
+          initials: 'Sin asignar',
+          displayText: 'Sin asignar',
+          tooltip: 'Sin asignar',
+          color: UNASSIGNED_LAB_COLOR
+        }
+      }
+      const primerAsignado = asignados[0]
+      const name = getLaboratoristaDisplayName(primerAsignado)
+      const key = String(primerAsignado?.user?.id || primerAsignado?.userId || primerAsignado?.id || name)
+      const initials = getInitials(name) || name
+      const extra = asignados.length > 1 ? ` +${asignados.length - 1}` : ''
+      return {
+        hasAsignados: true,
+        key,
+        name: `${name}${extra}`,
+        initials: `${initials}${extra}`,
+        displayText: `${name}${extra}`,
+        tooltip: asignados.map(getLaboratoristaDisplayName).join(', '),
+        color: getRandomLabColor(key)
+      }
+    },
+    [getRandomLabColor]
+  )
 
   // Helper function to update date or date range after reprogramming
   const updateDateAfterReprogramming = (fechaInicio: Date, fechaFin: Date): Date => {
@@ -422,6 +600,10 @@ console.log('🔍 Permisos agenda:', {
           sectorComercial: eventToView.extendedProps?.sectorComercial,
           region: eventToView.extendedProps?.region,
           comuna: eventToView.extendedProps?.comuna,
+          sector: eventToView.extendedProps?.sector,
+          direccion: eventToView.extendedProps?.direccion,
+          referencia: eventToView.extendedProps?.referencia,
+          georreferencia: eventToView.extendedProps?.georreferencia,
           servicios: eventToView.extendedProps?.servicios || [],
           asignados: eventToView.extendedProps?.asignados || [],
           equipos: eventToView.extendedProps?.equipos || [],
@@ -492,21 +674,46 @@ console.log('🔍 Permisos agenda:', {
   }
 
   const handleAddEventSidebarToggleInternal = () => {
+    setPrefilledAddSlot(null)
     props.handleAddEventSidebarToggle()
   }
+  const handleSlotMenuClose = () => {
+    setSlotMenuState(null)
+  }
+  const handleCreateVisitaFromSlot = () => {
+    if (!slotMenuState) return
+    setPrefilledAddSlot({ start: slotMenuState.start, end: slotMenuState.end })
+    setSlotMenuState(null)
+    if (!props.addEventSidebarOpen) {
+      props.handleAddEventSidebarToggle()
+    }
+  }
+  const openAddEventForDay = (date: Date) => {
+    if (soloLectura) return
+    const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0)
+    const dayEnd = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0)
+    setSlotMenuState(null)
+    setPrefilledAddSlot({ start: dayStart, end: dayEnd })
+    if (!props.addEventSidebarOpen) {
+      props.handleAddEventSidebarToggle()
+    }
+  }
+  const openAddEventForDayRef = useRef(openAddEventForDay)
+  openAddEventForDayRef.current = openAddEventForDay
 
   const handleEventMenuClose = () => {
     setEventMenuAnchorEl(null)
   }
 
   // Función para abrir el menú de opciones desde las vistas de semana/día
-  const openEventMenu = useCallback((eventId: string) => {
+  const openEventMenu = useCallback((eventId: string, anchorEl?: HTMLElement | null) => {
     setSelectedEventId(eventId)
     const targetEvent = events.find(event => String(event.id) === String(eventId))
     setSelectedEventEstado(targetEvent?.extendedProps?.estado || 'AGENDADA')
 
     // Buscar el botón que fue clickeado
-    const menuButton = document.querySelector(`[data-event-id="${eventId}"] .event-menu-button`) as HTMLElement | null
+    const menuButton =
+      anchorEl || (document.querySelector(`[data-event-id="${eventId}"] .event-menu-button`) as HTMLElement | null)
     if (menuButton) {
       setEventMenuAnchorEl(menuButton)
     } else {
@@ -723,6 +930,7 @@ console.log('🔍 Permisos agenda:', {
   }
 
   const handleVisibleFilterStatus = (filters: VisibleStatusFiltersType) => {
+    setActiveKpiFilter(null)
     setVisibleStatusFilters(filters)
 
     // Mapear los filtros visibles a los filtros completos
@@ -732,7 +940,7 @@ console.log('🔍 Permisos agenda:', {
       ELIMINADA: filters.ELIMINADA,
       AGENDADA: filters.AGENDADA,
       SUSPENDIDA: filters.SUSPENDIDA,
-      SUSPENDIDA_TERRENO: filters.SUSPENDIDA, // Mapear SUSPENDIDA a ambos tipos de suspensión
+      SUSPENDIDA_TERRENO: filters.SUSPENDIDA_TERRENO,
       COMPLETADA: filters.COMPLETADA,
       EN_REVISION: false, // Estados no visibles se mantienen en false
       ANULADA: false,
@@ -756,8 +964,29 @@ console.log('🔍 Permisos agenda:', {
     }, 50)
   }
 
-  // Aplicar filtros de forma síncrona cuando cambien los eventos o los filtros
-  const filteredEvents = useMemo<EventInput[]>(() => {
+  const handleToggleKpiFilter = (filter: Exclude<AgendaKpiFilter, null>) => {
+    const preservedView = currentView
+    const targetDate = calendarRef.current
+      ? calendarRef.current.getApi().getDate()
+      : (props.selectedDate || props.selectedDateRange?.start || new Date())
+    setActiveKpiFilter(prev => (prev === filter ? null : filter))
+    setCalendarInitialDate(targetDate)
+    setCurrentCalendarDate(targetDate)
+    setTimeout(() => {
+      setCalendarKey(prev => prev + 1)
+      setTimeout(() => {
+        if (calendarRef.current && preservedView !== 'listMonth') {
+          const calendarApi = calendarRef.current.getApi()
+          if (calendarApi.view.type !== preservedView) {
+            calendarApi.changeView(preservedView)
+          }
+        }
+      }, 100)
+    }, 50)
+  }
+
+  // Aplicar filtros base (fecha y sidebar) antes de los filtros de estado/KPI
+  const baseFilteredEvents = useMemo<EventInput[]>(() => {
     let filtered = [...events]
 
     // Filtrar por fecha solo si tenemos un rango específico o si estamos en vista de día/lista
@@ -788,11 +1017,12 @@ console.log('🔍 Permisos agenda:', {
     // En vista semanal o mensual, no aplicamos filtro de fecha aquí porque 
     // el backend ya devuelve el rango correcto
 
-    // Filtrar por cliente
-    if (props.filters.cliente) {
+    // Filtrar por clientes
+    if (props.filters.clientes.length > 0) {
+      const clienteIds = props.filters.clientes.map(c => c.clienteId)
       filtered = filtered.filter(event => {
         const eventClienteId = event.extendedProps?.clienteId
-        return eventClienteId === props.filters.cliente?.clienteId
+        return eventClienteId && clienteIds.includes(eventClienteId)
       })
     }
 
@@ -865,31 +1095,242 @@ console.log('🔍 Permisos agenda:', {
       })
     }
 
-    // Aplicar filtros de estado
-    if (statusFilters.TODOS) {
-      // Si "TODOS" está seleccionado, mostrar todos los eventos incluyendo eliminados
-      // No aplicar ningún filtro de estado
-    } else {
-      // Aplicar filtros de estado
-      filtered = filtered.filter(event => {
-        const eventStatus = event.extendedProps?.estado || 'AGENDADA'
+    return filtered
+  }, [props.selectedDate, props.selectedDateRange, currentView, props.filters, events])
 
-        // Verificar si algún filtro de estado está activo (excluyendo TODOS)
-        const { TODOS, ...otherFilters } = statusFilters
-        const algunFiltroActivo = Object.values(otherFilters).some(value => value)
+  const summaryStats = useMemo<AgendaSummaryStats>(() => {
+    let visitasAgendadas = 0
+    let visitasPorAsignar = 0
+    let sinHorario = 0
+    let suspendidas = 0
+    const labMap = new Map<string, AgendaLabResumen>()
+    const diasConAgendadas = new Set<string>()
 
-        // Si no hay filtros activos, mostrar todos los eventos excepto eliminados
-        if (!algunFiltroActivo) {
-          return eventStatus !== 'ELIMINADA'
+    baseFilteredEvents.forEach(event => {
+      const estado = event.extendedProps?.estado || 'AGENDADA'
+      const asignados = event.extendedProps?.asignados || []
+      if (isVisitaAgendada(event)) {
+        visitasAgendadas++
+        if (event.start) {
+          const startDate = event.start instanceof Date ? event.start : new Date(event.start as string)
+          if (!isNaN(startDate.getTime())) {
+            diasConAgendadas.add(formatDateToString(startDate))
+          }
         }
+      }
+      if (isVisitaPorAsignar(event)) {
+        visitasPorAsignar++
+      }
+      if (isVisitaSinHorario(event)) {
+        sinHorario++
+      }
+      if (isVisitaSuspendida(event)) {
+        suspendidas++
+      }
+      if (estado !== 'ELIMINADA' && estado !== 'SUSPENDIDA' && estado !== 'SUSPENDIDA_TERRENO' && estado !== 'ANULADA') {
+        asignados.forEach((asignado: any) => {
+          const id = String(asignado.user?.id || asignado.userId || asignado.id || asignado)
+          const name = asignado.user?.name || asignado.user?.nombre || asignado.nombre || asignado.name || 'Laboratorista'
+          const existing = labMap.get(id)
+          if (existing) {
+            existing.count += 1
+          } else {
+            labMap.set(id, { id, name, count: 1 })
+          }
+        })
+      }
+    })
 
-        // Si hay filtros activos, aplicarlos (incluyendo ELIMINADA si está seleccionado)
-        return statusFilters[eventStatus as StatusType]
+    const laboratoristasDetalle = Array.from(labMap.values()).sort((a, b) => b.count - a.count)
+    const labAsignados = laboratoristasDetalle.length
+    let diasPeriodo = 1
+    if (props.selectedDateRange?.start && props.selectedDateRange?.end) {
+      const start = new Date(props.selectedDateRange.start)
+      const end = new Date(props.selectedDateRange.end)
+      start.setHours(0, 0, 0, 0)
+      end.setHours(0, 0, 0, 0)
+      const diffDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
+      diasPeriodo = Math.max(1, diffDays)
+    } else if (props.selectedDate && currentView === 'timeGridDay') {
+      diasPeriodo = 1
+    } else {
+      diasPeriodo = Math.max(1, diasConAgendadas.size)
+    }
+    const visitasPorLabPorDia = labAsignados > 0 ? visitasAgendadas / labAsignados / diasPeriodo : 0
+
+    return {
+      visitasAgendadas,
+      visitasPorAsignar,
+      sinHorario,
+      suspendidas,
+      labAsignados,
+      visitasPorLabPorDia,
+      laboratoristasDetalle
+    }
+  }, [baseFilteredEvents, props.selectedDateRange, props.selectedDate, currentView])
+
+  // Aplicar filtros de KPI o de estado sobre baseFilteredEvents
+  const filteredEvents = useMemo<EventInput[]>(() => {
+    if (activeKpiFilter !== null) {
+      return baseFilteredEvents.filter(event => {
+        switch (activeKpiFilter) {
+          case 'AGENDADAS':
+            return isVisitaAgendada(event)
+          case 'POR_ASIGNAR':
+            return isVisitaPorAsignar(event)
+          case 'SIN_HORARIO':
+            return isVisitaSinHorario(event)
+          case 'SUSPENDIDAS':
+            return isVisitaSuspendida(event)
+          default:
+            return true
+        }
       })
     }
 
-    return filtered
-  }, [props.selectedDate, props.selectedDateRange, currentView, props.filters, events, statusFilters])
+    if (statusFilters.TODOS) {
+      return baseFilteredEvents
+    }
+
+    const { TODOS, ...otherFilters } = statusFilters
+    const algunFiltroActivo = Object.values(otherFilters).some(value => value)
+
+    return baseFilteredEvents.filter(event => {
+      const eventStatus = event.extendedProps?.estado || 'AGENDADA'
+      if (!algunFiltroActivo) {
+        return eventStatus !== 'ELIMINADA'
+      }
+      return statusFilters[eventStatus as StatusType]
+    })
+  }, [baseFilteredEvents, statusFilters, activeKpiFilter])
+
+  const calendarEvents = useMemo<EventInput[]>(() => {
+    if (currentView === 'listMonth') return []
+    return filteredEvents.map(event => {
+      const sinHorario = isEventoSinHorario(event)
+      if (!sinHorario) {
+        return {
+          ...event,
+          allDay: false,
+          extendedProps: {
+            ...event.extendedProps,
+            sinHorario: false,
+            colorBy
+          }
+        }
+      }
+      const startDate = event.start instanceof Date ? event.start : new Date(event.start as string)
+      const dateStr = !isNaN(startDate.getTime()) ? formatDateToString(startDate) : (event.start as string)
+      return {
+        ...event,
+        start: dateStr,
+        end: undefined,
+        allDay: true,
+        extendedProps: {
+          ...event.extendedProps,
+          sinHorario: true,
+          originalStart: event.start,
+          originalEnd: event.end,
+          colorBy
+        }
+      }
+    })
+  }, [currentView, filteredEvents, colorBy])
+
+  const visibleCalendarEvents = useMemo<EventInput[]>(() => {
+    if (!visibleDateRange) return filteredEvents
+    const startKey = formatDateToString(visibleDateRange.start)
+    const endKey = formatDateToString(visibleDateRange.end)
+    return filteredEvents.filter(event => {
+      if (!event.start) return false
+      const startDate = event.start instanceof Date ? event.start : new Date(event.start as string)
+      if (isNaN(startDate.getTime())) return false
+      const dateKey = formatDateToString(startDate)
+      return dateKey >= startKey && dateKey < endKey
+    })
+  }, [filteredEvents, visibleDateRange])
+
+  const calendarLabLegend = useMemo(() => {
+    const sourceEvents = visibleCalendarEvents.length > 0 ? visibleCalendarEvents : filteredEvents
+    const labsMap = new Map<string, { key: string; name: string; color: string }>()
+    let hasUnassigned = false
+    sourceEvents.forEach(event => {
+      const asignados: any[] = event.extendedProps?.asignados || []
+      if (asignados.length === 0) {
+        hasUnassigned = true
+        return
+      }
+      const primerAsignado = asignados[0]
+      const name = getLaboratoristaDisplayName(primerAsignado)
+      const key = String(primerAsignado?.user?.id || primerAsignado?.userId || primerAsignado?.id || name)
+      if (!labsMap.has(key)) {
+        labsMap.set(key, { key, name, color: getRandomLabColor(key) })
+      }
+    })
+    return {
+      labs: Array.from(labsMap.values()).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+      hasUnassigned
+    }
+  }, [visibleCalendarEvents, filteredEvents, getRandomLabColor])
+
+  const getSectorColor = useCallback(
+    (sectorLabel: string): string => {
+      if (!sectorLabel) return UNASSIGNED_LAB_COLOR
+      return SECTOR_COLOR_MAP[sectorLabel] || getRandomLabColor(`sector:${sectorLabel}`)
+    },
+    [getRandomLabColor]
+  )
+
+  const calendarSectorLegend = useMemo(() => {
+    const sourceEvents = visibleCalendarEvents.length > 0 ? visibleCalendarEvents : filteredEvents
+    const sectorOrder = new Map<string, number>(SECTORES_COMERCIALES.map((s, idx) => [s.label, idx]))
+    const sectorsMap = new Map<string, { label: string; color: string }>()
+    let hasSinSector = false
+    sourceEvents.forEach(event => {
+      const label = normalizeSectorComercial(event.extendedProps?.sectorComercial)
+      if (!label) {
+        hasSinSector = true
+        return
+      }
+      if (!sectorsMap.has(label)) {
+        sectorsMap.set(label, { label, color: getSectorColor(label) })
+      }
+    })
+    const sectors = Array.from(sectorsMap.values()).sort((a, b) => {
+      const idxA = sectorOrder.get(a.label)
+      const idxB = sectorOrder.get(b.label)
+      if (idxA !== undefined && idxB !== undefined) return idxA - idxB
+      if (idxA !== undefined) return -1
+      if (idxB !== undefined) return 1
+      return a.label.localeCompare(b.label, 'es')
+    })
+    return { sectors, hasSinSector }
+  }, [visibleCalendarEvents, filteredEvents, getSectorColor])
+
+  const visitCountsByDate = useMemo<Map<string, number>>(() => {
+    const counts = new Map<string, number>()
+    filteredEvents.forEach(event => {
+      if (!event.start) return
+      const startDate = event.start instanceof Date ? event.start : new Date(event.start as string)
+      if (isNaN(startDate.getTime())) return
+      const dateKey = formatDateToString(startDate)
+      counts.set(dateKey, (counts.get(dateKey) || 0) + 1)
+    })
+    return counts
+  }, [filteredEvents])
+
+  const visibleViewVisitsCount = useMemo<number>(() => {
+    if (!visibleDateRange) return filteredEvents.length
+    const startKey = formatDateToString(visibleDateRange.start)
+    const endKey = formatDateToString(visibleDateRange.end)
+    let total = 0
+    visitCountsByDate.forEach((count, dateKey) => {
+      if (dateKey >= startKey && dateKey < endKey) {
+        total += count
+      }
+    })
+    return total
+  }, [filteredEvents.length, visitCountsByDate, visibleDateRange])
 
   // Limpiar eventos seleccionados cuando cambian las fechas, filtros o eventos
   useEffect(() => {
@@ -897,7 +1338,7 @@ console.log('🔍 Permisos agenda:', {
       setSelectedEvents([])
       setSelectAll(false)
     }
-  }, [props.selectedDate, props.selectedDateRange, props.filters, events, statusFilters])
+  }, [props.selectedDate, props.selectedDateRange, props.filters, events, statusFilters, activeKpiFilter])
 
   // Eliminar el encabezado de columnas de la vista Lista cuando no hay eventos visibles
   useEffect(() => {
@@ -923,17 +1364,21 @@ console.log('🔍 Permisos agenda:', {
   //   }, 100)
   // }, [statusFilters]) // Solo cuando cambien los filtros de estado
 
-  // Navegar el calendario cuando cambie la fecha seleccionada
+  // Navegar el calendario cuando cambie la fecha seleccionada o el inicio del rango
   useEffect(() => {
-    if (props.selectedDate && calendarRef.current) {
+    if (skipNextGotoDateRef.current) {
+      skipNextGotoDateRef.current = false
+      return
+    }
+    const targetDate = props.selectedDate || props.selectedDateRange?.start
+    if (targetDate && calendarRef.current) {
       const calendarApi = calendarRef.current.getApi()
-      calendarApi.gotoDate(props.selectedDate)
-
+      calendarApi.gotoDate(targetDate)
       // Limpiar eventos seleccionados cuando cambia la fecha
       setSelectedEvents([])
       setSelectAll(false)
     }
-  }, [props.selectedDate])
+  }, [props.selectedDate, props.selectedDateRange?.start])
 
   // Actualizar la fecha inicial del calendario cuando cambien las fechas seleccionadas
   useEffect(() => {
@@ -942,107 +1387,61 @@ console.log('🔍 Permisos agenda:', {
     setCurrentCalendarDate(targetDate)
   }, [props.selectedDate, props.selectedDateRange?.start])
 
+  const selectedEventIds = useMemo(() => new Set(selectedEvents.map(e => String(e.id))), [selectedEvents])
+
+  const buildSelectedEvent = useCallback(
+    (event: EventInput): SelectedEvent => ({
+      id: String(event.id),
+      title: String(event.title || ''),
+      start: event.start as string,
+      end: event.end as string,
+      laboratoristas: event.extendedProps?.asignados || []
+    }),
+    []
+  )
+
   const handleSelectAll = () => {
-    setSelectAll(prev => {
-      const newSelectAll = !prev
-
-      if (newSelectAll) {
-        // Solo seleccionar los eventos que están siendo mostrados actualmente en el DOM
-        const visibleEventRows = document.querySelectorAll('.fc-list-event')
-        const visibleEvents: SelectedEvent[] = []
-
-        visibleEventRows.forEach(row => {
-          const eventId = row.querySelector('.fc-list-event-title')?.getAttribute('data-event-id')
-          if (eventId) {
-            const event = filteredEvents.find(e => String(e.id) === eventId)
-            if (event) {
-              visibleEvents.push({
-                id: eventId,
-                title: event.title as string,
-                start: event.start as string,
-                end: event.end as string,
-                laboratoristas: event.extendedProps?.asignados || []
-              })
-            }
-          }
-        })
-
-        setSelectedEvents(visibleEvents)
-      } else {
-        setSelectedEvents([])
-      }
-
-      // Actualizar inmediatamente todos los botones de checkbox visibles
-      setTimeout(() => {
-        const checkboxButtons = document.querySelectorAll('.event-checkbox-button')
-        checkboxButtons.forEach((button: Element) => {
-          if (button instanceof HTMLElement) {
-            if (newSelectAll) {
-              button.style.backgroundColor = '#1976d2'
-              button.innerHTML = `
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                  <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="white"/>
-                </svg>
-              `
-            } else {
-              button.style.backgroundColor = 'transparent'
-              button.innerHTML = ''
-            }
-          }
-        })
-      }, 0)
-
-      return newSelectAll
-    })
+    const allSelected =
+      filteredEvents.length > 0 && filteredEvents.every(event => selectedEventIds.has(String(event.id)))
+    if (allSelected) {
+      setSelectedEvents([])
+    } else {
+      setSelectedEvents(filteredEvents.map(buildSelectedEvent))
+    }
   }
 
-  const handleSelectEvent = useCallback((eventId: string) => {
-    setSelectedEvents(prevSelection => {
-      const event = events.find(e => String(e.id) === String(eventId))
-
-      if (!event) return prevSelection
-
-      const isSelected = prevSelection.some(e => e.id === eventId)
-
-      if (isSelected) {
-        const newSelection = prevSelection.filter(e => e.id !== eventId)
-
-        // Si no quedan eventos seleccionados, desactivar "Seleccionar Todo"
-        if (newSelection.length === 0) {
-          setSelectAll(false)
+  const handleSelectEvent = useCallback(
+    (eventId: string) => {
+      const normalizedId = String(eventId)
+      setSelectedEvents(prevSelection => {
+        const isSelected = prevSelection.some(e => String(e.id) === normalizedId)
+        if (isSelected) {
+          return prevSelection.filter(e => String(e.id) !== normalizedId)
         }
+        const event = events.find(e => String(e.id) === normalizedId)
+        if (!event) return prevSelection
+        return [...prevSelection, buildSelectedEvent(event)]
+      })
+    },
+    [events, buildSelectedEvent]
+  )
 
-        return newSelection
-      } else {
-        const newEvent = {
-          id: String(eventId),
-          title: event.title as string,
-          start: event.start as string,
-          end: event.end as string,
-          laboratoristas: event.extendedProps?.asignados || []
+  const handleToggleGroupSelection = useCallback(
+    (eventIds: string[], selectAllInGroup: boolean) => {
+      const idSet = new Set(eventIds.map(String))
+      setSelectedEvents(prevSelection => {
+        if (!selectAllInGroup) {
+          return prevSelection.filter(e => !idSet.has(String(e.id)))
         }
-
-        const newSelection = [...prevSelection, newEvent]
-
-        // Verificar si todos los eventos visibles están seleccionados para activar "Seleccionar Todo"
-        setTimeout(() => {
-          const visibleEventRows = document.querySelectorAll('.fc-list-event')
-          const visibleEventIds = Array.from(visibleEventRows).map(row =>
-            row.querySelector('.fc-list-event-title')?.getAttribute('data-event-id')
-          ).filter(Boolean)
-
-          const allVisibleSelected = visibleEventIds.length > 0 &&
-            visibleEventIds.every(eventId => newSelection.some(event => event.id === eventId))
-
-          if (allVisibleSelected && !selectAll) {
-            setSelectAll(true)
-          }
-        }, 0)
-
-        return newSelection
-      }
-    })
-  }, [events, selectAll])
+        const existingIds = new Set(prevSelection.map(e => String(e.id)))
+        const toAdd = filteredEvents
+          .filter(e => idSet.has(String(e.id)) && !existingIds.has(String(e.id)))
+          .map(buildSelectedEvent)
+        return [...prevSelection, ...toAdd]
+      })
+    },
+    [filteredEvents, buildSelectedEvent]
+  )
 
   // Hacer la función accesible globalmente para FullCalendar
   // Hacer las funciones accesibles para los checkboxes y botones del calendario
@@ -1061,50 +1460,45 @@ console.log('🔍 Permisos agenda:', {
     }
   }, [handleSelectEvent, openEventMenu])
 
-  // Actualizar los botones de checkbox cuando cambia selectedEvents
+  // Sincronizar el estado de "Seleccionar todo" según los eventos visibles seleccionados
   useEffect(() => {
-    const checkboxButtons = document.querySelectorAll('.event-checkbox-button')
+    const allSelected =
+      filteredEvents.length > 0 && filteredEvents.every(event => selectedEventIds.has(String(event.id)))
+    setSelectAll(allSelected)
+  }, [filteredEvents, selectedEventIds])
 
-    checkboxButtons.forEach((button: Element) => {
-      if (button instanceof HTMLElement) {
-        const row = button.closest('.fc-list-event')
-
-        if (row instanceof HTMLElement) {
-          const eventId = row.querySelector('.fc-list-event-title')?.getAttribute('data-event-id')
-
-          if (eventId) {
-            const isSelected = selectedEvents.some(event => event.id === eventId)
-            if (isSelected) {
-              button.style.backgroundColor = '#1976d2'
-              button.innerHTML = `
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                  <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="white"/>
-                </svg>
-              `
-            } else {
-              button.style.backgroundColor = 'transparent'
-              button.innerHTML = ''
-            }
-          }
-        }
-      }
-    })
-
-    // También actualizar el checkbox de "Seleccionar Todo"
-    const selectAllCheckbox = document.querySelector('.fc-list-day-checkbox input[type="checkbox"]')
-    if (selectAllCheckbox instanceof HTMLInputElement) {
-      // Verificar si todos los eventos visibles en el DOM están seleccionados
-      const visibleEventRows = document.querySelectorAll('.fc-list-event')
-      const visibleEventIds = Array.from(visibleEventRows).map(row =>
-        row.querySelector('.fc-list-event-title')?.getAttribute('data-event-id')
-      ).filter(Boolean)
-
-      const allVisibleSelected = visibleEventIds.length > 0 &&
-        visibleEventIds.every(eventId => selectedEvents.some(event => event.id === eventId))
-
-      selectAllCheckbox.checked = allVisibleSelected
+  // Recalcular dimensiones de FullCalendar al salir de Vista Lista
+  useEffect(() => {
+    if (currentView !== 'listMonth') {
+      requestAnimationFrame(() => {
+        calendarRef.current?.getApi().updateSize()
+      })
     }
-  }, [selectedEvents, selectAll, filteredEvents])
+  }, [currentView])
+
+  useEffect(() => {
+    const root = calendarContainerRef.current
+    if (!root) {
+      setCalendarSubheaderContainer(null)
+      return
+    }
+    const fcEl = root.querySelector('.fc')
+    if (!fcEl) {
+      setCalendarSubheaderContainer(null)
+      return
+    }
+    fcEl.querySelectorAll(':scope > .fc-agenda-subheader-slot').forEach(el => el.remove())
+    const slot = document.createElement('div')
+    slot.className = 'fc-agenda-subheader-slot'
+    fcEl.appendChild(slot)
+    setCalendarSubheaderContainer(slot)
+    return () => {
+      if (slot.parentNode) {
+        slot.parentNode.removeChild(slot)
+      }
+      setCalendarSubheaderContainer(null)
+    }
+  }, [calendarKey])
 
   const handleEditSelected = (event: React.MouseEvent<HTMLElement>) => {
     if (selectedEvents.length === 0) return
@@ -1774,11 +2168,118 @@ console.log('🔍 Permisos agenda:', {
     return buf
   }
 
+  const formatDateRangeTitle = (start: Date, end: Date): string => {
+    const first = new Date(start)
+    const second = new Date(end)
+    if (isNaN(first.getTime()) || isNaN(second.getTime())) return ''
+    const [startDate, endDate] = first <= second ? [first, second] : [second, first]
+    const sameYear = startDate.getFullYear() === endDate.getFullYear()
+    const sameMonth = sameYear && startDate.getMonth() === endDate.getMonth()
+    const sameDay = sameMonth && startDate.getDate() === endDate.getDate()
+    const longMonth = (d: Date) => d.toLocaleDateString('es-ES', { month: 'long' })
+    const shortMonth = (d: Date) => d.toLocaleDateString('es-ES', { month: 'short' }).replace('.', '')
+    if (sameDay) {
+      return `${startDate.getDate()} de ${longMonth(startDate)} de ${startDate.getFullYear()}`
+    }
+    if (sameMonth) {
+      return `${startDate.getDate()} – ${endDate.getDate()} de ${longMonth(startDate)} de ${startDate.getFullYear()}`
+    }
+    if (sameYear) {
+      return `${startDate.getDate()} ${shortMonth(startDate)} – ${endDate.getDate()} ${shortMonth(endDate)} de ${startDate.getFullYear()}`
+    }
+    return `${startDate.getDate()} ${shortMonth(startDate)} ${startDate.getFullYear()} – ${endDate.getDate()} ${shortMonth(endDate)} ${endDate.getFullYear()}`
+  }
+
+  const selectedRangeTitle = useMemo(() => {
+    if (!props.selectedDateRange?.start || !props.selectedDateRange?.end) return null
+    return formatDateRangeTitle(props.selectedDateRange.start, props.selectedDateRange.end)
+  }, [props.selectedDateRange])
+
+  const listMonthTitleFormat = useMemo<FormatterInput | undefined>(() => {
+    if (!selectedRangeTitle) return undefined
+    return () => selectedRangeTitle
+  }, [selectedRangeTitle])
+
+  const syncRangeFromView = (view: { currentStart: Date; currentEnd: Date }) => {
+    const start = new Date(view.currentStart.getFullYear(), view.currentStart.getMonth(), view.currentStart.getDate())
+    const end = new Date(view.currentEnd.getFullYear(), view.currentEnd.getMonth(), view.currentEnd.getDate() - 1)
+    skipNextGotoDateRef.current = true
+    if (onDateRangeChangeRef.current) {
+      onDateRangeChangeRef.current(start, end)
+    } else if (onDateChangeRef.current) {
+      onDateChangeRef.current(start)
+    }
+  }
+
+  const shiftDateRangeForList = (direction: -1 | 1) => {
+    const currentRange = selectedDateRangeRef.current
+    const baseStart = currentRange?.start ? new Date(currentRange.start) : new Date(currentCalendarDateRef.current)
+    const baseEnd = currentRange?.end ? new Date(currentRange.end) : new Date(baseStart)
+    const startNorm = new Date(baseStart.getFullYear(), baseStart.getMonth(), baseStart.getDate())
+    const endNorm = new Date(baseEnd.getFullYear(), baseEnd.getMonth(), baseEnd.getDate())
+    const isFullMonth =
+      startNorm.getDate() === 1 &&
+      endNorm.getFullYear() === startNorm.getFullYear() &&
+      endNorm.getMonth() === startNorm.getMonth() &&
+      endNorm.getDate() === new Date(startNorm.getFullYear(), startNorm.getMonth() + 1, 0).getDate()
+    let newStart: Date
+    let newEnd: Date
+    if (isFullMonth) {
+      newStart = new Date(startNorm.getFullYear(), startNorm.getMonth() + direction, 1)
+      newEnd = new Date(newStart.getFullYear(), newStart.getMonth() + 1, 0)
+    } else {
+      const spanDays = Math.max(1, Math.round((endNorm.getTime() - startNorm.getTime()) / (1000 * 60 * 60 * 24)) + 1)
+      newStart = new Date(startNorm.getFullYear(), startNorm.getMonth(), startNorm.getDate() + direction * spanDays)
+      newEnd = new Date(endNorm.getFullYear(), endNorm.getMonth(), endNorm.getDate() + direction * spanDays)
+    }
+    if (onDateRangeChangeRef.current) {
+      onDateRangeChangeRef.current(newStart, newEnd)
+    } else if (onDateChangeRef.current) {
+      onDateChangeRef.current(newStart)
+    }
+    if (calendarRef.current) {
+      calendarRef.current.getApi().gotoDate(newStart)
+    }
+  }
+
+  const handleNavigatePeriod = (direction: -1 | 1) => {
+    if (!calendarRef.current) return
+    const calendarApi = calendarRef.current.getApi()
+    if (calendarApi.view.type === 'listMonth') {
+      shiftDateRangeForList(direction)
+      return
+    }
+    if (direction < 0) {
+      calendarApi.prev()
+    } else {
+      calendarApi.next()
+    }
+    syncRangeFromView(calendarApi.view)
+  }
+
+  const handleTodayClick = () => {
+    const today = new Date()
+    if (onDateRangeChangeRef.current) {
+      onDateRangeChangeRef.current(today, today)
+    } else if (onDateChangeRef.current) {
+      onDateChangeRef.current(today)
+    }
+    if (calendarRef.current) {
+      calendarRef.current.getApi().today()
+    }
+  }
+
   const calendarOptions: CalendarOptions = {
-    events: filteredEvents,
+    events: calendarEvents,
     plugins: [interactionPlugin, dayGridPlugin, timeGridPlugin, listPlugin],
     initialView: currentView,
     locale: esLocale,
+    allDaySlot: true,
+    allDayText: 'Sin horario',
+    scrollTime: '07:00:00',
+    slotDuration: '01:00:00',
+    slotLabelInterval: '01:00:00',
+    slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
     buttonText: {
       today: 'Hoy',
       month: 'Mes',
@@ -1787,25 +2288,34 @@ console.log('🔍 Permisos agenda:', {
       list: 'Lista'
     },
     headerToolbar: {
-      start: 'prev,next today',
+      start: 'prev,next todayButton',
       center: 'title',
       end: 'listMonth,dayGridMonth,timeGridWeek,timeGridDay'
     },
-    datesSet: (dateInfo) => {
-      // Actualizar la fecha actual del calendario cuando el usuario navega
-      setCurrentCalendarDate(dateInfo.start)
+    datesSet: dateInfo => {
+      // Sincronizar vista y fecha actual del calendario cuando el usuario navega o cambia de vista
+      const previousView = prevViewTypeRef.current
+      const nextView = dateInfo.view.type
+      prevViewTypeRef.current = nextView
+      setCurrentView(nextView)
+      setCurrentCalendarDate(dateInfo.view.calendar.getDate() || dateInfo.view.currentStart)
+      setVisibleDateRange({ start: dateInfo.start, end: dateInfo.end })
+      if (previousView !== nextView && nextView !== 'listMonth') {
+        syncRangeFromView(dateInfo.view)
+      }
     },
     views: {
       dayGridMonth: {
-        dayMaxEvents: 2
+        dayMaxEvents: 3
       },
       timeGrid: {
-        dayMaxEvents: true
+        dayMaxEvents: false
       },
       dayGrid: {
         dayMaxEvents: true
       },
       listMonth: {
+        titleFormat: listMonthTitleFormat,
         listDayFormat: { weekday: 'long', day: 'numeric', month: 'long' },
         listDaySideFormat: { year: 'numeric' },
         displayEventTime: false,
@@ -1938,7 +2448,7 @@ console.log('🔍 Permisos agenda:', {
 
               const labDot = document.createElement('span')
               labDot.className = 'fc-agenda-lab-dot'
-              labDot.style.backgroundColor = getLabDotColor(labColorKey)
+              labDot.style.backgroundColor = getRandomLabColor(labColorKey)
 
               const laboratoristaText = document.createElement('span')
               laboratoristaText.className = 'fc-agenda-lab-name'
@@ -2204,372 +2714,205 @@ console.log('🔍 Permisos agenda:', {
       }
     },
     dateClick(info) {
-      console.log('Fecha clickeada:', info.date)
+      if (info.view.type === 'dayGridMonth') {
+        const target = info.jsEvent.target as HTMLElement | null
+        if (target?.closest('.fc-event, .fc-daygrid-day-number, .fc-more-link, .fc-day-add-btn, button')) return
+        const clickedDay = new Date(info.date.getFullYear(), info.date.getMonth(), info.date.getDate())
+        info.view.calendar.changeView('timeGridDay', clickedDay)
+        return
+      }
+      if (soloLectura) return
+      const allowedViews = ['timeGridWeek', 'timeGridDay']
+      if (!allowedViews.includes(info.view.type)) return
+      const target = info.jsEvent.target as HTMLElement | null
+      if (target?.closest('.fc-event, .fc-daygrid-day-number, .fc-more-link, button')) return
+      const start = new Date(info.date)
+      start.setMinutes(0, 0, 0)
+      const end = new Date(start)
+      if (info.allDay) {
+        start.setHours(0, 0, 0, 0)
+        end.setHours(0, 0, 0, 0)
+      } else if (start.getHours() >= 23) {
+        end.setHours(23, 59, 0, 0)
+      } else {
+        end.setHours(start.getHours() + 1, 0, 0, 0)
+      }
+      setSlotMenuState({
+        mouseX: info.jsEvent.clientX + 2,
+        mouseY: info.jsEvent.clientY - 6,
+        start,
+        end,
+        allDay: info.allDay
+      })
+    },
+    dayCellDidMount(info) {
+      if (info.view.type !== 'dayGridMonth') return
+      const topEl = info.el.querySelector('.fc-daygrid-day-top')
+      if (!topEl || topEl.querySelector('.fc-day-add-btn')) return
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'fc-day-add-btn'
+      btn.setAttribute('aria-label', 'Crear visita')
+      btn.title = 'Crear visita'
+      btn.innerHTML = '<i class="ri-add-line" aria-hidden="true"></i>'
+      btn.addEventListener('pointerdown', e => {
+        e.stopPropagation()
+      })
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        openAddEventForDayRef.current(info.date)
+      })
+      topEl.appendChild(btn)
     },
     viewDidMount(info) {
       // Actualizar la vista actual cuando cambia
       setCurrentView(info.view.type)
 
       // Actualizar la fecha actual del calendario
-      setCurrentCalendarDate(info.view.currentStart)
+      setCurrentCalendarDate(info.view.calendar.getDate() || info.view.currentStart)
+      setVisibleDateRange({ start: info.view.activeStart, end: info.view.activeEnd })
     },
-    eventContent: (info: EventInfo) => {
+    dayHeaderContent: (arg: DayHeaderContentArg) => {
+      if (arg.view.type === 'timeGridWeek' || arg.view.type === 'timeGridDay') {
+        const dateKey = formatDateToString(arg.date)
+        const count = visitCountsByDate.get(dateKey) || 0
+        return (
+          <span className='fc-agenda-day-header' data-testid={`agenda-day-header-${dateKey}`}>
+            <span className='fc-agenda-day-header-date'>{formatCalendarDayHeaderDate(arg.date)}</span>
+            <span className='fc-agenda-day-header-count' data-testid={`agenda-day-count-${dateKey}`}>
+              {formatVisitasCount(count)}
+            </span>
+          </span>
+        )
+      }
+      return arg.text
+    },
+    eventContent: (info: EventContentArg) => {
       // Si estamos en la vista de lista, no aplicamos ningún estilo especial
       if (info.view.type === 'listMonth') {
         return { html: '' }
       }
 
-      const backgroundColor = statusColors[info.event.extendedProps.estado as StatusType] || statusColors.AGENDADA
-
-      // Para la vista mensual (incluyendo el popover de "más eventos")
-      if (info.view.type === 'dayGridMonth') {
-        // Formatear la hora de manera más limpia
-        const timeText = info.timeText ? info.timeText.replace(/\s/g, '') : ''
-        const numeroObra = info.event.extendedProps?.obra?.numeroObra || ''
-        const cliente = info.event.extendedProps?.cliente?.nombreCliente || ''
-        const comuna = info.event.extendedProps?.comuna || ''
-
-        // Crear partes del texto con validación
-        const parts = []
-        if (timeText) parts.push(timeText)
-        if (numeroObra) parts.push(numeroObra)
-        if (cliente) parts.push(cliente)
-        if (comuna) parts.push(comuna)
-
-        const displayText = parts.join(' - ')
-
-        return {
-          html: `
-            <div style="
-              background-color: ${alpha(backgroundColor, 0.15)};
-              border-radius: 10px;
-              padding: 2px 8px;
-              margin: 0;
-              width: 100%;
-              overflow: hidden;
-              white-space: nowrap;
-              text-overflow: ellipsis;
-            ">
-              <div style="
-                color: ${backgroundColor};
-                font-weight: bold;
-                font-size: 0.7rem;
-                line-height: 1.2;
-                overflow: hidden;
-                text-overflow: ellipsis;
-              ">
-                ${displayText}
-              </div>
-            </div>
-          `
-        }
-      }
-
-      // Para vista semanal - ocupar todo el espacio disponible con menú de opciones
-      if (info.view.type === 'timeGridWeek') {
-        // Obtener datos del evento
-        const horaInicio = formatEventTime(info.event.start)
-        const horaFin = formatEventTime(info.event.end)
-        const estado = info.event.extendedProps?.estado || 'AGENDADA'
-        const numeroObra = info.event.extendedProps?.obra?.numeroObra || ''
-        const cliente = info.event.extendedProps?.cliente?.nombreCliente || ''
-        const comuna = info.event.extendedProps?.comuna || ''
-        const laboratorista = getLaboratoristaInitials(info.event.extendedProps?.asignados || [])
-        const eventId = info.event.id
-
-        // Formatear líneas de información
-        const linea1 = `${horaInicio} - ${horaFin} ${formatStatusForDisplay(estado)}`
-        const linea2 = numeroObra && cliente ? `${numeroObra} - ${cliente}` : (numeroObra || cliente || '')
-        const linea3 = comuna
-        const linea4 = laboratorista
-
-        return {
-          html: `
-            <div
-              data-event-id="${info.event.id}"
-              style="
-                background-color: ${backgroundColor};
-                color: white;
-                height: 100%;
-                width: 100%;
-                display: flex;
-                position: relative;
-                border-radius: 0;
-                margin: 0;
-                pointer-events: auto;
-              "
-            >
-              <div style="
-                flex: 1;
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                text-align: left;
-                padding: 4px;
-                box-sizing: border-box;
-                overflow: hidden;
-                gap: 1px;
-              ">
-                <div style="
-                  font-weight: bold;
-                  font-size: 0.55rem;
-                  line-height: 1.0;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                  width: 100%;
-                  text-align: left;
-                ">
-                  ${linea1}
-                </div>
-                ${linea2 ? `<div style="
-                  font-weight: 500;
-                  font-size: 0.5rem;
-                  line-height: 1.0;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                  width: 100%;
-                  text-align: left;
-                ">
-                  ${linea2}
-                </div>` : ''}
-                ${linea3 ? `<div style="
-                  font-weight: 400;
-                  font-size: 0.5rem;
-                  line-height: 1.0;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                  width: 100%;
-                  text-align: left;
-                ">
-                  ${linea3}
-                </div>` : ''}
-                ${linea4 ? `<div style="
-                  font-weight: bold;
-                  font-size: 0.55rem;
-                  line-height: 1.0;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                  width: 100%;
-                  background-color: rgba(255, 255, 255, 0.2);
-                  border-radius: 8px;
-                  padding: 1px 4px;
-                  margin-top: 1px;
-                  text-align: left;
-                ">
-                  ${linea4}
-                </div>` : ''}
-              </div>
-
-              <!-- Menú de opciones -->
-              <div style="
-                position: absolute;
-                top: 2px;
-                right: 2px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 20px;
-                height: 20px;
-              ">
-                <button
-                  class="event-menu-button"
-                  onclick="event.stopPropagation(); event.preventDefault(); window.openEventMenu && window.openEventMenu('${eventId}'); return false;"
-                  style="
-                    background: rgba(255, 255, 255, 0.2);
-                    border: none;
-                    border-radius: 50%;
-                    cursor: pointer;
-                    padding: 0;
-                    color: white;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    width: 16px;
-                    height: 16px;
-                    font-size: 10px;
-                    transition: background-color 0.2s;
-                    pointer-events: auto;
-                  "
-                  onmouseover="this.style.backgroundColor='rgba(255, 255, 255, 0.3)'"
-                  onmouseout="this.style.backgroundColor='rgba(255, 255, 255, 0.2)'"
-                  title="Opciones"
-                >
-                  <svg viewBox="0 0 24 24" style="width: 12px; height: 12px;">
-                    <path fill="currentColor" d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/>
-                  </svg>
-                </button>
-              </div>
-            </div>
-          `
-        }
-      }
-
-      // Para vista de día - ocupar todo el espacio disponible con menú de opciones
-      if (info.view.type === 'timeGridDay') {
-        // Obtener datos del evento
-        const horaInicio = formatEventTime(info.event.start)
-        const horaFin = formatEventTime(info.event.end)
-        const estado = info.event.extendedProps?.estado || 'AGENDADA'
-        const numeroObra = info.event.extendedProps?.obra?.numeroObra || ''
-        const cliente = info.event.extendedProps?.cliente?.nombreCliente || ''
-        const comuna = info.event.extendedProps?.comuna || ''
-        const laboratorista = getLaboratoristaInitials(info.event.extendedProps?.asignados || [])
-        const eventId = info.event.id
-
-        // Formatear líneas de información
-        const linea1 = `${horaInicio} - ${horaFin} ${formatStatusForDisplay(estado)}`
-        const linea2 = numeroObra && cliente ? `${numeroObra} - ${cliente}` : (numeroObra || cliente || '')
-        const linea3 = comuna
-        const linea4 = laboratorista
-
-        return {
-          html: `
-            <div
-              data-event-id="${info.event.id}"
-              style="
-                background-color: ${backgroundColor};
-                color: white;
-                height: 100%;
-                width: 100%;
-                display: flex;
-                position: relative;
-                border-radius: 0;
-                margin: 0;
-                pointer-events: auto;
-              "
-            >
-              <div style="
-                flex: 1;
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                text-align: left;
-                padding: 4px 8px;
-                box-sizing: border-box;
-                overflow: hidden;
-                gap: 1px;
-              ">
-                <div style="
-                  font-weight: bold;
-                  font-size: 0.75rem;
-                  line-height: 1.1;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                  width: 100%;
-                  text-align: left;
-                ">
-                  ${linea1}
-                </div>
-                ${linea2 ? `<div style="
-                  font-weight: 500;
-                  font-size: 0.7rem;
-                  line-height: 1.1;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                  width: 100%;
-                  text-align: left;
-                ">
-                  ${linea2}
-                </div>` : ''}
-                ${linea3 ? `<div style="
-                  font-weight: 400;
-                  font-size: 0.65rem;
-                  line-height: 1.1;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                  width: 100%;
-                  text-align: left;
-                ">
-                  ${linea3}
-                </div>` : ''}
-                ${linea4 ? `<div style="
-                  font-weight: bold;
-                  font-size: 0.7rem;
-                  line-height: 1.1;
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                  width: 100%;
-                  background-color: rgba(255, 255, 255, 0.2);
-                  border-radius: 8px;
-                  padding: 1px 4px;
-                  margin-top: 1px;
-                  text-align: left;
-                ">
-                  ${linea4}
-                </div>` : ''}
-              </div>
-
-              <!-- Menú de opciones -->
-              <div style="
-                position: absolute;
-                top: 4px;
-                right: 4px;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                width: 24px;
-                height: 24px;
-              ">
-                <button
-                  class="event-menu-button"
-                  onclick="event.stopPropagation(); event.preventDefault(); window.openEventMenu && window.openEventMenu('${eventId}'); return false;"
-                  style="
-                    background: rgba(255, 255, 255, 0.2);
-                    border: none;
-                    border-radius: 50%;
-                    cursor: pointer;
-                    padding: 0;
-                    color: white;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    width: 20px;
-                    height: 20px;
-                    font-size: 12px;
-                    transition: background-color 0.2s;
-                    pointer-events: auto;
-                  "
-                  onmouseover="this.style.backgroundColor='rgba(255, 255, 255, 0.3)'"
-                  onmouseout="this.style.backgroundColor='rgba(255, 255, 255, 0.2)'"
-                  title="Opciones"
-                >
-                  <svg viewBox="0 0 24 24" style="width: 14px; height: 14px;">
-                    <path fill="currentColor" d="M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z"/>
-                  </svg>
-                </button>
-              </div>
-            </div>
-          `
-        }
-      }
-
-      // Para otras vistas - mismo estilo que vista mensual
-      const timeText = info.timeText ? info.timeText.replace(/\s/g, '') : ''
+      const eventId = String(info.event.id)
+      const estado = (info.event.extendedProps?.estado || 'AGENDADA') as StatusType
+      const statusColor = STATUS_FILTER_COLORS[estado] || STATUS_FILTER_COLORS.AGENDADA
+      const labInfo = getPrimaryLabInfo(info.event.extendedProps?.asignados || [])
+      const sectorLabel = normalizeSectorComercial(info.event.extendedProps?.sectorComercial)
+      const sectorColor = getSectorColor(sectorLabel)
+      const cardColor =
+        colorBy === 'laboratorista' ? labInfo.color : colorBy === 'sectorComercial' ? sectorColor : statusColor
+      const isSinHorarioEvent = Boolean(info.event.allDay || info.event.extendedProps?.sinHorario)
       const numeroObra = info.event.extendedProps?.obra?.numeroObra || ''
       const cliente = info.event.extendedProps?.cliente?.nombreCliente || ''
+      const titulo = numeroObra && cliente ? `${numeroObra} - ${cliente}` : numeroObra || cliente || 'Sin Cliente'
       const comuna = info.event.extendedProps?.comuna || ''
+      const horaInicio = info.event.start ? formatEventTime(info.event.start) : ''
+      const horaFin = info.event.end ? formatEventTime(info.event.end) : ''
+      const isMonthView = info.view.type === 'dayGridMonth'
+      const isTimeGridView = info.view.type === 'timeGridWeek' || info.view.type === 'timeGridDay'
 
-      // Crear partes del texto con validación
+      if (isMonthView || isTimeGridView) {
+        const isSinHorarioTimeGrid = isTimeGridView && isSinHorarioEvent
+        const showFullLabName = info.view.type === 'timeGridDay' && isSinHorarioEvent
+        const labFooterText = showFullLabName ? labInfo.name : labInfo.initials
+        const statusShortCode = STATUS_SHORT_CODES[estado] || formatStatusBadgeLabel(estado).charAt(0)
+        const cardClassName = [
+          'fc-agenda-card',
+          isSinHorarioTimeGrid ? 'fc-sin-horario-card fc-agenda-card--sin-horario' : '',
+          isMonthView ? 'fc-agenda-card--month' : '',
+          isTimeGridView && !isSinHorarioEvent ? 'fc-agenda-card--timed' : ''
+        ]
+          .filter(Boolean)
+          .join(' ')
+
+        return (
+          <div
+            className={cardClassName}
+            data-event-id={eventId}
+            data-testid={isSinHorarioTimeGrid ? `agenda-sin-horario-card-${eventId}` : `agenda-event-card-${eventId}`}
+            style={{
+              backgroundColor: alpha(cardColor, 0.11),
+              borderColor: alpha(cardColor, 0.34),
+              borderLeftColor: cardColor
+            }}
+          >
+            <div className='fc-agenda-card-body'>
+              <div className='fc-sin-horario-header fc-agenda-card-header'>
+                <span className='fc-sin-horario-label fc-agenda-card-time'>
+                  {isSinHorarioEvent ? (
+                    'Sin horario'
+                  ) : (
+                    <>
+                      <span>{horaInicio}</span>
+                      {horaFin && <span className='fc-agenda-card-time-end'>{` – ${horaFin}`}</span>}
+                    </>
+                  )}
+                </span>
+                <button
+                  type='button'
+                  className='event-menu-button fc-sin-horario-menu-btn fc-agenda-card-menu-btn'
+                  title='Opciones'
+                  aria-label='Opciones'
+                  onClick={e => {
+                    e.stopPropagation()
+                    e.preventDefault()
+                    openEventMenu(eventId, e.currentTarget)
+                  }}
+                >
+                  <svg viewBox='0 0 24 24' style={{ width: '13px', height: '13px' }}>
+                    <path
+                      fill='currentColor'
+                      d='M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z'
+                    />
+                  </svg>
+                </button>
+              </div>
+              <div className='fc-sin-horario-title fc-agenda-card-title' title={titulo}>
+                {titulo}
+              </div>
+              {comuna && (
+                <div className='fc-sin-horario-comuna fc-agenda-card-comuna' title={comuna}>
+                  {comuna}
+                </div>
+              )}
+            </div>
+            <div className='fc-sin-horario-footer fc-agenda-card-footer'>
+              <div className='fc-sin-horario-lab fc-agenda-card-lab' title={labInfo.tooltip}>
+                <span className='fc-sin-horario-lab-dot' style={{ backgroundColor: labInfo.color }} />
+                <span className={`fc-sin-horario-lab-name${labInfo.hasAsignados ? '' : ' fc-sin-horario-lab-empty'}`}>
+                  {labFooterText}
+                </span>
+              </div>
+              <span
+                className='fc-sin-horario-status fc-agenda-card-status'
+                style={{ backgroundColor: alpha(statusColor, 0.14), color: statusColor }}
+              >
+                <span
+                  className='fc-sin-horario-status-dot fc-agenda-card-status-dot'
+                  style={{ backgroundColor: statusColor }}
+                />
+                <span className='fc-agenda-card-status-full'>{formatStatusBadgeLabel(estado)}</span>
+                <span className='fc-agenda-card-status-short'>{statusShortCode}</span>
+              </span>
+            </div>
+          </div>
+        )
+      }
+
+      // Para otras vistas
+      const timeText = isSinHorarioEvent ? 'Sin horario' : info.timeText ? info.timeText.replace(/\s/g, '') : ''
       const parts = []
       if (timeText) parts.push(timeText)
       if (numeroObra) parts.push(numeroObra)
       if (cliente) parts.push(cliente)
       if (comuna) parts.push(comuna)
-
       const displayText = parts.join(' - ')
 
       return {
         html: `
           <div style="
-            background-color: ${alpha(backgroundColor, 0.15)};
+            background-color: ${alpha(cardColor, 0.15)};
             border-radius: 10px;
             padding: 2px 8px;
             margin: 0;
@@ -2579,7 +2922,7 @@ console.log('🔍 Permisos agenda:', {
             text-overflow: ellipsis;
           ">
             <div style="
-              color: ${backgroundColor};
+              color: ${cardColor};
               font-weight: bold;
               font-size: 0.7rem;
               line-height: 1.2;
@@ -2707,8 +3050,9 @@ console.log('🔍 Permisos agenda:', {
       }
 
       // Agregar parámetros de filtro
-      if (props.filters.cliente) {
-        params.append('clienteId', props.filters.cliente.clienteId.toString())
+      if (props.filters.clientes.length > 0) {
+        const clienteIds = props.filters.clientes.map(c => c.clienteId)
+        params.append('clienteIds', clienteIds.join(','))
       }
 
       if (props.filters.obras.length > 0) {
@@ -2777,7 +3121,10 @@ console.log('🔍 Permisos agenda:', {
             solicitud: event.solicitud,
             solicitudId: event.solicitud?.id || event.solicitudId,
             direccion: event.direccion,
+            referencia: event.referencia,
+            georreferencia: event.georreferencia,
             comuna: event.comuna,
+            sector: event.sector,
             region: event.region,
             sectorComercial: event.sectorComercial,
             observaciones: event.observaciones,
@@ -2900,10 +3247,10 @@ console.log('🔍 Permisos agenda:', {
   useEffect(() => {
     // Solo ejecutar si el sidebar se está cerrando (era true y ahora es false)
     if (prevAddEventSidebarOpen.current && !props.addEventSidebarOpen) {
+      setPrefilledAddSlot(null)
       // Usar un pequeño delay para asegurar que el evento se haya creado
       setTimeout(async () => {
         await fetchEvents()
-        setCalendarKey(prev => prev + 1)
       }, 100)
     }
     // Actualizar la referencia para el próximo ciclo
@@ -2914,7 +3261,7 @@ console.log('🔍 Permisos agenda:', {
     <>
       <Card sx={{ width: '100%', maxWidth: '100%', overflow: 'hidden' }}>
         <CardContent sx={{ p: { xs: 2, sm: 3, lg: 4 }, '&:last-child': { pb: { xs: 2, sm: 3, lg: 4 } } }}>
-          <Box sx={{
+          <Box ref={calendarContainerRef} sx={theme => ({
             height: '100%',
             width: '100%',
             maxWidth: '100%',
@@ -2922,12 +3269,74 @@ console.log('🔍 Permisos agenda:', {
             overflow: 'visible',
             '& .fc': {
               width: '100%',
-              maxWidth: '100%'
-            },
-            '& .fc-view-harness': {
-              width: '100%',
               maxWidth: '100%',
-              margin: '0 !important'
+              display: 'flex',
+              flexDirection: 'column'
+            },
+            '& .fc > .fc-header-toolbar': {
+              order: 0
+            },
+            '& .fc > .fc-agenda-subheader-slot': {
+              order: 1
+            },
+            '& .fc > .fc-view-harness': {
+              order: 2
+            },
+            ...(currentView === 'listMonth'
+              ? {
+                  '& .fc-view-harness': {
+                    display: 'none !important'
+                  },
+                  '& .fc-header-toolbar': {
+                    marginBottom: '12px !important'
+                  }
+                }
+              : {
+                  '& .fc-view-harness': {
+                    width: '100%',
+                    maxWidth: '100%',
+                    margin: '0 !important'
+                  },
+                  '& .fc-header-toolbar': {
+                    marginBottom: '12px !important'
+                  }
+                }),
+            '& .fc-timeGridWeek-view .fc-col-header-cell, & .fc-timeGridDay-view .fc-col-header-cell': {
+              verticalAlign: 'middle'
+            },
+            '& .fc-timeGridWeek-view .fc-col-header-cell.fc-day-today, & .fc-timeGridDay-view .fc-col-header-cell.fc-day-today': {
+              backgroundColor: `${alpha(theme.palette.primary.main, 0.06)} !important`
+            },
+            '& .fc-timeGridWeek-view .fc-col-header-cell-cushion, & .fc-timeGridDay-view .fc-col-header-cell-cushion': {
+              display: 'inline-flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '8px 4px !important',
+              width: '100%'
+            },
+            '& .fc-agenda-day-header': {
+              display: 'inline-flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+              lineHeight: 1.25
+            },
+            '& .fc-agenda-day-header-date': {
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              color: 'var(--mui-palette-text-primary)',
+              whiteSpace: 'nowrap'
+            },
+            '& .fc-day-today .fc-agenda-day-header-date': {
+              color: 'var(--mui-palette-primary-main)'
+            },
+            '& .fc-agenda-day-header-count': {
+              fontSize: '0.72rem',
+              fontWeight: 400,
+              color: 'var(--mui-palette-text-secondary)',
+              whiteSpace: 'nowrap'
             },
             // Quitar fondo azul por defecto de los eventos en vistas de día y semana
             '& .fc-timegrid-event, & .fc-v-event': {
@@ -3325,11 +3734,11 @@ console.log('🔍 Permisos agenda:', {
               }
             },
             // Eliminar hover gris en eventos de todas las vistas y agregar cursor pointer
-            '& .fc-daygrid-event:hover, & .fc-timegrid-event:hover': {
+            '& .fc-daygrid-event:hover, & .fc-timegrid-event:hover, & .fc-h-event:hover': {
               backgroundColor: 'transparent !important',
               cursor: 'pointer !important'
             },
-            '& .fc-daygrid-event, & .fc-timegrid-event': {
+            '& .fc-daygrid-event, & .fc-timegrid-event, & .fc-h-event': {
               backgroundColor: 'transparent !important',
               border: 'none !important',
               marginBottom: '1px !important',
@@ -3342,7 +3751,7 @@ console.log('🔍 Permisos agenda:', {
             // Reducir espaciado vertical entre eventos y acercar a bordes
             '& .fc-daygrid-day-events': {
               margin: '0 !important',
-              padding: '1px !important'
+              padding: '2px !important'
             },
             '& .fc-daygrid-event-harness': {
               marginBottom: '0px !important',
@@ -3351,57 +3760,430 @@ console.log('🔍 Permisos agenda:', {
               marginRight: '0px !important'
             },
             '& .fc-daygrid-day-frame': {
-              padding: '1px !important'
+              padding: '2px !important'
             },
+            '& .fc-timeGridWeek-view .fc-timegrid-slot, & .fc-timeGridDay-view .fc-timegrid-slot': {
+              height: '6rem !important'
+            },
+            '& .fc-dayGridMonth-view .fc-daygrid-day-frame': {
+              cursor: 'pointer',
+              transition: 'background-color 0.15s ease',
+              '&:hover': {
+                backgroundColor: alpha(theme.palette.primary.main, 0.04)
+              }
+            },
+            '& .fc-dayGridMonth-view .fc-daygrid-day-top': {
+              display: 'flex',
+              flexDirection: 'row !important',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              width: '100%'
+            },
+            '& .fc-dayGridMonth-view .fc-day-add-btn': {
+              display: soloLectura ? 'none' : 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '22px',
+              height: '22px',
+              padding: 0,
+              border: 'none',
+              borderRadius: '4px',
+              backgroundColor: 'transparent',
+              color: theme.palette.primary.main,
+              cursor: 'pointer',
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: 'opacity 0.15s ease, background-color 0.15s ease',
+              '& i': {
+                fontSize: '0.95rem',
+                lineHeight: 1
+              },
+              '&:hover': {
+                backgroundColor: alpha(theme.palette.primary.main, 0.12)
+              }
+            },
+            '& .fc-dayGridMonth-view .fc-daygrid-day:hover .fc-day-add-btn, & .fc-dayGridMonth-view .fc-day-add-btn:focus-visible': {
+              opacity: 1,
+              pointerEvents: 'auto'
+            },
+            ...(!soloLectura
+              ? {
+                  '& .fc-timeGridWeek-view .fc-timegrid-slot-lane, & .fc-timeGridDay-view .fc-timegrid-slot-lane': {
+                    cursor: 'pointer',
+                    transition: 'background-color 0.12s ease',
+                    '&:hover': {
+                      backgroundColor: alpha(theme.palette.primary.main, 0.06)
+                    }
+                  },
+                  '& .fc-timeGridWeek-view .fc-daygrid-day-frame, & .fc-timeGridDay-view .fc-daygrid-day-frame': {
+                    cursor: 'pointer',
+                    transition: 'background-color 0.12s ease',
+                    '&:hover': {
+                      backgroundColor: alpha(theme.palette.primary.main, 0.05)
+                    }
+                  }
+                }
+              : {}),
             '& .fc-daygrid-day-top': {
-              marginBottom: '1px !important'
+              marginBottom: '2px !important'
+            },
+            '& .fc .fc-dayGridMonth-view .fc-daygrid-event, & .fc .fc-dayGridMonth-view .fc-daygrid-event-harness .fc-event, & .fc .fc-dayGridMonth-view .fc-daygrid-event-harness:not(:last-of-type) .fc-event, & .fc .fc-popover .fc-daygrid-event, & .fc .fc-popover .fc-daygrid-event-harness .fc-event, & .fc .fc-popover .fc-daygrid-event-harness:not(:last-of-type) .fc-event': {
+              margin: '0 0 3px 0 !important',
+              padding: '0 !important',
+              borderRadius: '6px !important',
+              border: 'none !important',
+              backgroundColor: 'transparent !important',
+              display: 'block',
+              width: '100%'
+            },
+            '& .fc .fc-dayGridMonth-view .fc-daygrid-event .fc-event-main, & .fc .fc-popover .fc-daygrid-event .fc-event-main': {
+              padding: '0 !important',
+              width: '100%'
+            },
+            '& .fc-popover-body': {
+              maxHeight: '340px',
+              overflowY: 'auto'
             },
             // Estilos para vistas de semana y día (timegrid)
             '& .fc-timegrid-event-harness': {
-              marginBottom: '1px !important',
-              marginTop: '0px !important',
-              marginLeft: '1px !important',
-              marginRight: '1px !important'
+              margin: '0 !important',
+              padding: '1px 2px !important'
             },
             '& .fc-timegrid-col-events': {
-              padding: '1px !important'
+              padding: '0 1px !important'
             },
             '& .fc-timegrid-event': {
-              marginBottom: '1px !important'
-            },
-            // Estilos específicos para vista semanal - eventos ocupan todo el espacio
-            '& .fc-timeGridWeek-view .fc-timegrid-event': {
               margin: '0 !important',
               border: 'none !important',
-              borderRadius: '0 !important'
+              borderRadius: '6px !important',
+              overflow: 'hidden'
             },
-            '& .fc-timeGridWeek-view .fc-timegrid-event-harness': {
+            '& .fc-timeGridWeek-view .fc-timegrid-event, & .fc-timeGridDay-view .fc-timegrid-event': {
               margin: '0 !important',
-              padding: '0 !important'
+              border: 'none !important',
+              borderRadius: '6px !important'
             },
-            '& .fc-timeGridWeek-view .fc-timegrid-event .fc-event-main': {
+            '& .fc-timeGridWeek-view .fc-timegrid-event .fc-event-main, & .fc-timeGridDay-view .fc-timegrid-event .fc-event-main': {
               padding: '0 !important',
               margin: '0 !important',
               border: 'none !important',
-              borderRadius: '0 !important',
+              borderRadius: '6px !important',
               height: '100% !important',
               width: '100% !important'
+            },
+            // Sección superior "Sin horario" (allDay) en vistas de semana y día
+            '& .fc-timegrid .fc-timegrid-axis.fc-scrollgrid-shrink .fc-timegrid-axis-frame': {
+              padding: '8px 4px',
+              alignItems: 'center',
+              justifyContent: 'center'
+            },
+            '& .fc-timegrid .fc-timegrid-axis.fc-scrollgrid-shrink .fc-timegrid-axis-cushion': {
+              textTransform: 'none !important',
+              textAlign: 'center',
+              whiteSpace: 'normal !important',
+              fontSize: '0.72rem',
+              fontWeight: 500,
+              lineHeight: 1.25,
+              color: 'var(--mui-palette-text-secondary) !important'
+            },
+            '& .fc-timegrid .fc-daygrid-body table': {
+              tableLayout: 'fixed !important'
+            },
+            '& .fc-timegrid .fc-daygrid-day': {
+              padding: '0 !important',
+              verticalAlign: 'top'
+            },
+            '& .fc-timegrid .fc-daygrid-day-frame': {
+              padding: '4px !important',
+              minHeight: '42px',
+              overflow: 'hidden'
+            },
+            '& .fc-timegrid .fc-daygrid-day-top, & .fc-timegrid .fc-daygrid-day-bottom': {
+              display: 'none !important',
+              margin: '0 !important'
+            },
+            '& .fc-timegrid .fc-daygrid-day-events': {
+              margin: '0 !important',
+              padding: '0 !important',
+              minHeight: '34px !important',
+              maxHeight: '168px',
+              overflowY: 'auto',
+              overflowX: 'hidden',
+              boxSizing: 'border-box',
+              scrollbarWidth: 'thin',
+              '&::-webkit-scrollbar': {
+                width: '5px',
+                height: '5px'
+              },
+              '&::-webkit-scrollbar-thumb': {
+                backgroundColor: 'rgba(0, 0, 0, 0.22)',
+                borderRadius: '4px'
+              },
+              '&::before, &::after': {
+                display: 'none !important',
+                content: 'none'
+              }
+            },
+            '& .fc-timeGridWeek-view .fc-daygrid-day-events': {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4px',
+              paddingRight: '2px !important'
+            },
+            '& .fc-timeGridWeek-view .fc-daygrid-event-harness': {
+              width: '100%',
+              flexShrink: 0
+            },
+            '& .fc-timeGridDay-view .fc-daygrid-day-events': {
+              display: 'flex',
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'stretch',
+              gap: '6px',
+              maxHeight: '184px'
+            },
+            '& .fc-timeGridDay-view .fc-daygrid-event-harness': {
+              flex: '0 1 225px',
+              minWidth: 'min(185px, 100%)',
+              maxWidth: '260px'
+            },
+            '& .fc-timegrid .fc-daygrid-event-harness': {
+              margin: '0 !important',
+              minWidth: 0,
+              maxWidth: '100%'
+            },
+            '& .fc .fc-timegrid .fc-daygrid-event, & .fc .fc-timegrid .fc-daygrid-event-harness .fc-event, & .fc .fc-timegrid .fc-daygrid-event-harness:not(:last-of-type) .fc-event, & .fc .fc-timegrid .fc-h-event': {
+              margin: '0 !important',
+              marginBottom: '0 !important',
+              padding: '0 !important',
+              border: 'none !important',
+              backgroundColor: 'transparent !important',
+              borderRadius: '6px !important',
+              width: '100%',
+              height: '100%',
+              display: 'block'
+            },
+            '& .fc-timegrid .fc-daygrid-event .fc-event-main': {
+              padding: '0 !important',
+              width: '100%',
+              height: '100%'
+            },
+            '& .fc-agenda-card': {
+              borderWidth: '1px',
+              borderStyle: 'solid',
+              borderLeftWidth: '3px',
+              borderRadius: '6px',
+              padding: '4px 6px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: '2px',
+              width: '100%',
+              minWidth: 0,
+              boxSizing: 'border-box',
+              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)',
+              color: 'var(--mui-palette-text-primary)',
+              overflow: 'hidden',
+              transition: 'box-shadow 0.15s ease',
+              '&:hover': {
+                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.1)'
+              }
+            },
+            '& .fc-agenda-card-body': {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1px',
+              minWidth: 0,
+              minHeight: 0,
+              overflow: 'hidden'
+            },
+            '& .fc-agenda-card--month': {
+              padding: '4px 6px',
+              gap: '2px'
+            },
+            '& .fc-agenda-card--timed': {
+              height: '100%',
+              containerType: 'inline-size',
+              containerName: 'agenda-card'
+            },
+            '& .fc-timeGridDay-view .fc-agenda-card--timed': {
+              padding: '5px 8px'
+            },
+            '& .fc-timeGridWeek-view .fc-agenda-card--timed': {
+              padding: '3px 5px'
+            },
+            '& .fc-sin-horario-card': {
+              height: '100%'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-card': {
+              padding: '6px 9px',
+              gap: '3px'
+            },
+            '& .fc-agenda-card-status-short': {
+              display: 'none'
+            },
+            '@container agenda-card (max-width: 88px)': {
+              '& .fc-agenda-card-time-end, & .fc-agenda-card-status-dot, & .fc-agenda-card-status-full': {
+                display: 'none'
+              },
+              '& .fc-agenda-card-status-short': {
+                display: 'inline'
+              },
+              '& .fc-agenda-card-status': {
+                padding: '1px 4px'
+              }
+            },
+            '& .fc-sin-horario-header': {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '4px',
+              minWidth: 0
+            },
+            '& .fc-sin-horario-label': {
+              fontSize: '0.66rem',
+              fontWeight: 700,
+              lineHeight: 1.2,
+              color: 'var(--mui-palette-text-primary)',
+              whiteSpace: 'nowrap'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-label': {
+              fontSize: '0.73rem'
+            },
+            '& .fc-sin-horario-menu-btn': {
+              width: '18px',
+              height: '18px',
+              borderRadius: '50%',
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--mui-palette-text-secondary)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              padding: 0,
+              flexShrink: 0,
+              pointerEvents: 'auto !important',
+              transition: 'background-color 0.15s ease, color 0.15s ease',
+              '&:hover': {
+                backgroundColor: 'var(--mui-palette-action-hover)',
+                color: 'var(--mui-palette-text-primary)'
+              }
+            },
+            '& .fc-sin-horario-title': {
+              fontSize: '0.68rem',
+              fontWeight: 600,
+              lineHeight: 1.2,
+              color: 'var(--mui-palette-text-primary)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-title': {
+              fontSize: '0.75rem',
+              lineHeight: 1.25
+            },
+            '& .fc-sin-horario-comuna': {
+              fontSize: '0.64rem',
+              fontWeight: 400,
+              lineHeight: 1.2,
+              color: 'var(--mui-palette-text-secondary)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-comuna': {
+              fontSize: '0.71rem'
+            },
+            '& .fc-sin-horario-footer': {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '4px',
+              marginTop: '2px',
+              minWidth: 0
+            },
+            '& .fc-sin-horario-lab': {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              minWidth: 0,
+              overflow: 'hidden',
+              flex: '1 1 auto'
+            },
+            '& .fc-sin-horario-lab-dot': {
+              width: '6px',
+              height: '6px',
+              borderRadius: '50%',
+              flexShrink: 0
+            },
+            '& .fc-sin-horario-lab-name': {
+              fontSize: '0.62rem',
+              fontWeight: 500,
+              lineHeight: 1.2,
+              color: 'var(--mui-palette-text-primary)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            },
+            '& .fc-sin-horario-lab-empty': {
+              color: 'var(--mui-palette-text-secondary)'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-lab-name': {
+              fontSize: '0.69rem'
+            },
+            '& .fc-sin-horario-status': {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '3px',
+              padding: '1px 5px',
+              borderRadius: '10px',
+              fontSize: '0.6rem',
+              fontWeight: 600,
+              lineHeight: 1.2,
+              flexShrink: 0,
+              whiteSpace: 'nowrap'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-status': {
+              fontSize: '0.67rem',
+              padding: '1px 6px',
+              lineHeight: 1.25
+            },
+            '& .fc-sin-horario-status-dot': {
+              width: '5px',
+              height: '5px',
+              borderRadius: '50%',
+              flexShrink: 0
+            },
+            '@media (max-width: 600px)': {
+              '& .fc-timeGridDay-view .fc-daygrid-event-harness': {
+                flex: '1 1 100%',
+                minWidth: 0,
+                maxWidth: '100%'
+              }
             }
-          }}>
-            {/* Contenedor principal de los filtros */}
-            <Box sx={{ borderBottom: theme => `1px solid ${theme.palette.divider}` }}>
-              {/* Fila de selección y edición */}
+          })}>
+            {/* Cabecera principal: título, tarjetas KPI y controles */}
+            <Box sx={{ borderBottom: theme => `1px solid ${theme.palette.divider}`, pb: 2, mb: 1.5 }}>
+              {/* Fila superior: título + botones de acción */}
               <Box
                 sx={{
                   display: 'flex',
                   justifyContent: 'space-between',
-                  alignItems: 'center',
+                  alignItems: { xs: 'flex-start', sm: 'center' },
                   flexWrap: 'wrap',
                   gap: 1.5,
-                  p: { xs: 1.5, sm: 2 },
-                  borderBottom: theme => `1px solid ${theme.palette.divider}`
+                  mb: 2
                 }}
               >
+                <Box>
+                  <Typography variant='h5' sx={{ fontWeight: 700, lineHeight: 1.25 }}>
+                    Agenda
+                  </Typography>
+                  <Typography variant='body2' color='text.secondary'>
+                    Planificación y programación de visitas en terreno
+                  </Typography>
+                </Box>
                 <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
                   {!props.lgAbove && props.handleLeftSidebarToggle && (
                     <Button
@@ -3425,6 +4207,42 @@ console.log('🔍 Permisos agenda:', {
                       Añadir Cita
                     </Button>
                   )}
+                  {currentView === 'listMonth' && (
+                    <Button
+                      disabled={soloLectura}
+                      variant='outlined'
+                      size='small'
+                      color='primary'
+                      startIcon={<i className='ri-file-list-3-line'></i>}
+                      endIcon={<i className='ri-arrow-down-s-line'></i>}
+                      onClick={handleReportsMenuOpen}
+                    >
+                      Reportes
+                    </Button>
+                  )}
+                </Box>
+              </Box>
+              {/* Fila de tarjetas KPI */}
+              <Box sx={{ mb: 2.5 }}>
+                <AgendaSummaryCards
+                  stats={summaryStats}
+                  activeFilter={activeKpiFilter}
+                  onToggleFilter={handleToggleKpiFilter}
+                />
+              </Box>
+              {/* Fila inferior: selección masiva a la izquierda y pastillas de estado a la derecha */}
+              <Box
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 1,
+                  pt: 2,
+                  borderTop: theme => `1px solid ${theme.palette.divider}`
+                }}
+              >
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                   <Button
                     disabled={soloLectura}
                     variant='text'
@@ -3432,8 +4250,9 @@ console.log('🔍 Permisos agenda:', {
                     color='primary'
                     onClick={handleSelectAll}
                     startIcon={<i className={`ri-${selectAll ? 'checkbox-fill' : 'checkbox-blank-line'}`}></i>}
+                    sx={{ px: 0.5, fontWeight: 500, fontSize: '0.8rem', whiteSpace: 'nowrap' }}
                   >
-                    Seleccionar Todo
+                    Seleccionar todo
                   </Button>
                   {selectedEvents.length > 0 && (
                     <Typography variant='body2' color='text.secondary'>
@@ -3441,24 +4260,6 @@ console.log('🔍 Permisos agenda:', {
                       {selectedEvents.length !== 1 ? 's' : ''}
                     </Typography>
                   )}
-                </Box>
-
-                <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {/* Botón de Reportes - solo visible en vista de lista */}
-                  {currentView === 'listMonth' && (
-                    <Button
-                      disabled={soloLectura}
-                      variant='outlined'
-                      size='small'
-                      color='primary'
-                      startIcon={<i className='ri-file-chart-line'></i>}
-                      endIcon={<i className='ri-arrow-down-s-line'></i>}
-                      onClick={handleReportsMenuOpen}
-                    >
-                      Reportes
-                    </Button>
-                  )}
-
                   {selectedEvents.length > 1 && (
                     <Button
                       disabled={soloLectura}
@@ -3472,126 +4273,154 @@ console.log('🔍 Permisos agenda:', {
                     </Button>
                   )}
                 </Box>
-              </Box>
-
-              {/* Fila de los filtros de estado */}
-              <Box
-                sx={{
-                  display: 'flex',
-                  gap: 1,
-                  p: { xs: 1.5, sm: 2 },
-                  flexWrap: 'wrap',
-                  justifyContent: 'center'
-                }}
-              >
-                {/* Pastilla TODAS */}
                 <Box
-                  onClick={() => {
-                    const newFilters = { ...visibleStatusFilters }
-                    if (visibleStatusFilters.TODOS) {
-                      // Si TODAS está activo, desactivarlo y activar los filtros por defecto
-                      newFilters.TODOS = false
-                      newFilters.CREADA = true
-                      newFilters.AGENDADA = true
-                      newFilters.ELIMINADA = false
-                      newFilters.COMPLETADA = false
-                      newFilters.SUSPENDIDA = false
-                    } else {
-                      // Si TODAS no está activo, activarlo y desactivar todos los demás
-                      Object.keys(newFilters).forEach(key => {
-                        newFilters[key as keyof VisibleStatusFiltersType] = key === 'TODOS'
-                      })
-                    }
-                    handleVisibleFilterStatus(newFilters)
-                  }}
                   sx={{
                     display: 'flex',
-                    alignItems: 'center',
-                    gap: 1,
-                    px: { xs: 2, sm: 2.5 },
-                    py: { xs: 0.5, sm: 0.75 },
-                    fontSize: { xs: '0.78rem', sm: '0.85rem' },
-                    borderRadius: 2,
-                    cursor: 'pointer',
-                    backgroundColor: visibleStatusFilters.TODOS ? 'rgba(25, 118, 210, 0.08)' : 'transparent',
-                    border: '1px solid #757575',
-                    color: visibleStatusFilters.TODOS ? '#1976d2' : '#757575',
-                    transition: 'all 0.2s',
-                    fontWeight: visibleStatusFilters.TODOS ? 'bold' : 'normal',
-                    '&:hover': {
-                      backgroundColor: 'rgba(25, 118, 210, 0.12)',
-                      color: '#1976d2'
-                    }
+                    gap: 0.75,
+                    flexWrap: 'wrap',
+                    justifyContent: { xs: 'flex-start', lg: 'flex-end' }
                   }}
                 >
+                  {/* Pastilla TODAS */}
                   <Box
-                    component='span'
-                    sx={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: '50%',
-                      backgroundColor: visibleStatusFilters.TODOS ? '#1976d2' : '#757575'
-                    }}
-                  />
-                  Todas
-                </Box>
-
-                {/* Pastillas de estado visibles */}
-                {(['CREADA', 'AGENDADA', 'ELIMINADA', 'COMPLETADA', 'SUSPENDIDA'] as VisibleStatusType[]).map((status) => {
-                  const statusLabels = {
-                    CREADA: 'Creada',
-                    AGENDADA: 'Agendada',
-                    ELIMINADA: 'Eliminada',
-                    COMPLETADA: 'Completadas',
-                    SUSPENDIDA: 'Suspendidas'
-                  }
-
-                  return (
-                    <Box
-                      key={status}
-                      onClick={() => {
-                        if (visibleStatusFilters.TODOS) {
-                          // Si TODAS está activo, no permitir cambios individuales
-                          return
-                        }
-                        handleVisibleFilterStatus({
-                          ...visibleStatusFilters,
-                          [status]: !visibleStatusFilters[status]
+                    onClick={() => {
+                      const newFilters = { ...visibleStatusFilters }
+                      if (visibleStatusFilters.TODOS && activeKpiFilter === null) {
+                        newFilters.TODOS = false
+                        newFilters.CREADA = true
+                        newFilters.AGENDADA = true
+                        newFilters.COMPLETADA = false
+                        newFilters.SUSPENDIDA = false
+                        newFilters.SUSPENDIDA_TERRENO = false
+                        newFilters.ELIMINADA = false
+                      } else {
+                        Object.keys(newFilters).forEach(key => {
+                          newFilters[key as keyof VisibleStatusFiltersType] = key === 'TODOS'
                         })
-                      }}
-                      sx={{
+                      }
+                      handleVisibleFilterStatus(newFilters)
+                    }}
+                    sx={theme => {
+                      const isActive = activeKpiFilter === null && visibleStatusFilters.TODOS
+                      return {
                         display: 'flex',
                         alignItems: 'center',
-                        gap: 1,
-                        px: { xs: 2, sm: 2.5 },
-                        py: { xs: 0.5, sm: 0.75 },
-                        fontSize: { xs: '0.78rem', sm: '0.85rem' },
-                        borderRadius: 2,
-                        cursor: visibleStatusFilters.TODOS ? 'not-allowed' : 'pointer',
-                        backgroundColor: visibleStatusFilters[status] ? 'rgba(25, 118, 210, 0.08)' : 'transparent',
-                        border: '1px solid #757575',
-                        color: visibleStatusFilters[status] ? '#1976d2' : '#757575',
-                        opacity: visibleStatusFilters.TODOS ? 0.5 : 1,
+                        gap: 0.65,
+                        px: { xs: 1.5, lg: 1.25, xl: 1.5 },
+                        py: 0.4,
+                        fontSize: { xs: '0.78rem', lg: '0.74rem', xl: '0.78rem' },
+                        whiteSpace: 'nowrap',
+                        borderRadius: '999px',
+                        cursor: 'pointer',
+                        backgroundColor: isActive ? alpha(theme.palette.primary.main, 0.08) : 'transparent',
+                        border: '1px solid',
+                        borderColor: isActive ? theme.palette.primary.main : theme.palette.divider,
+                        color: isActive ? theme.palette.primary.main : theme.palette.text.secondary,
                         transition: 'all 0.2s',
-                        '&:hover': visibleStatusFilters.TODOS ? {} : {
-                          backgroundColor: 'rgba(25, 118, 210, 0.12)',
-                          color: '#1976d2'
+                        fontWeight: isActive ? 600 : 500,
+                        '&:hover': {
+                          backgroundColor: alpha(theme.palette.primary.main, 0.08),
+                          borderColor: theme.palette.primary.main,
+                          color: theme.palette.primary.main
                         }
+                      }
+                    }}
+                  >
+                    <Box
+                      component='span'
+                      sx={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        backgroundColor: activeKpiFilter === null && visibleStatusFilters.TODOS ? '#1976d2' : '#757575'
                       }}
-                    >
+                    />
+                    Todas
+                  </Box>
+                  {/* Pastillas de estado visibles */}
+                  {(['CREADA', 'AGENDADA', 'COMPLETADA', 'SUSPENDIDA', 'SUSPENDIDA_TERRENO', 'ELIMINADA'] as VisibleStatusType[]).map(status => {
+                    const statusLabels: Record<VisibleStatusType, string> = {
+                      CREADA: 'Creada',
+                      AGENDADA: 'Agendada',
+                      COMPLETADA: 'Completada',
+                      SUSPENDIDA: 'Suspendida',
+                      SUSPENDIDA_TERRENO: 'Suspendida Terreno',
+                      ELIMINADA: 'Eliminada'
+                    }
+                    const pillDotColors: Record<VisibleStatusType, string> = {
+                      CREADA: STATUS_FILTER_COLORS.CREADA,
+                      AGENDADA: STATUS_FILTER_COLORS.AGENDADA,
+                      COMPLETADA: STATUS_FILTER_COLORS.COMPLETADA,
+                      SUSPENDIDA: STATUS_FILTER_COLORS.SUSPENDIDA,
+                      SUSPENDIDA_TERRENO: STATUS_FILTER_COLORS.SUSPENDIDA_TERRENO,
+                      ELIMINADA: STATUS_FILTER_COLORS.ELIMINADA
+                    }
+                    const isAllActive = activeKpiFilter === null && visibleStatusFilters.TODOS
+                    const isActive = activeKpiFilter === null && visibleStatusFilters[status]
+                    return (
                       <Box
-                        component='span'
-                        sx={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: '50%',
-                          backgroundColor: visibleStatusFilters[status] ? '#1976d2' : statusColors[status as StatusType]
+                        key={status}
+                        onClick={() => {
+                          if (isAllActive) {
+                            return
+                          }
+                          if (activeKpiFilter !== null) {
+                            handleVisibleFilterStatus({
+                              TODOS: false,
+                              CREADA: status === 'CREADA',
+                              AGENDADA: status === 'AGENDADA',
+                              COMPLETADA: status === 'COMPLETADA',
+                              SUSPENDIDA: status === 'SUSPENDIDA',
+                              SUSPENDIDA_TERRENO: status === 'SUSPENDIDA_TERRENO',
+                              ELIMINADA: status === 'ELIMINADA'
+                            })
+                            return
+                          }
+                          handleVisibleFilterStatus({
+                            ...visibleStatusFilters,
+                            [status]: !visibleStatusFilters[status]
+                          })
                         }}
-                      />
-                      {statusLabels[status]}
-                    </Box>
-                  )
-                })}
+                        sx={theme => ({
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 0.65,
+                          px: { xs: 1.5, lg: 1.25, xl: 1.5 },
+                          py: 0.4,
+                          fontSize: { xs: '0.78rem', lg: '0.74rem', xl: '0.78rem' },
+                          whiteSpace: 'nowrap',
+                          borderRadius: '999px',
+                          cursor: isAllActive ? 'not-allowed' : 'pointer',
+                          backgroundColor: isActive ? alpha(theme.palette.primary.main, 0.08) : 'transparent',
+                          border: '1px solid',
+                          borderColor: isActive ? theme.palette.primary.main : theme.palette.divider,
+                          color: isActive ? theme.palette.primary.main : theme.palette.text.secondary,
+                          opacity: isAllActive ? 0.5 : 1,
+                          fontWeight: isActive ? 600 : 500,
+                          transition: 'all 0.2s',
+                          '&:hover': isAllActive
+                            ? {}
+                            : {
+                                backgroundColor: alpha(theme.palette.primary.main, 0.08),
+                                borderColor: theme.palette.primary.main,
+                                color: theme.palette.primary.main
+                              }
+                        })}
+                      >
+                        <Box
+                          component='span'
+                          sx={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            backgroundColor: pillDotColors[status]
+                          }}
+                        />
+                        {statusLabels[status]}
+                      </Box>
+                    )
+                  })}
+                </Box>
               </Box>
             </Box>
             <FullCalendar
@@ -3599,12 +4428,213 @@ console.log('🔍 Permisos agenda:', {
               ref={calendarRef}
               {...calendarOptions}
               customButtons={{
+                prev: {
+                  hint: 'Anterior',
+                  click: () => handleNavigatePeriod(-1)
+                },
+                next: {
+                  hint: 'Siguiente',
+                  click: () => handleNavigatePeriod(1)
+                },
                 addEventButton: {
                   text: 'Agregar Evento',
                   click: handleAddEventSidebarToggleInternal
+                },
+                todayButton: {
+                  text: 'Hoy',
+                  click: handleTodayClick
                 }
               }}
             />
+            {currentView !== 'listMonth' &&
+              calendarSubheaderContainer &&
+              createPortal(
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 1.5,
+                    mb: 1.5
+                  }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Typography variant='body2' color='text.secondary' sx={{ fontWeight: 500, whiteSpace: 'nowrap' }}>
+                      Colorear por
+                    </Typography>
+                    <Select
+                      size='small'
+                      value={colorBy}
+                      data-testid='agenda-color-by'
+                      inputProps={{ 'aria-label': 'Colorear visitas por' }}
+                      onChange={e => setColorBy(e.target.value as CalendarColorBy)}
+                      sx={{
+                        minWidth: 175,
+                        fontSize: '0.8125rem',
+                        '& .MuiSelect-select': {
+                          py: 0.55,
+                          px: 1.5
+                        }
+                      }}
+                    >
+                      <MenuItem value='laboratorista'>Laboratorista</MenuItem>
+                      <MenuItem value='sectorComercial'>Sector Comercial</MenuItem>
+                      <MenuItem value='estado'>Estado</MenuItem>
+                    </Select>
+                  </Box>
+                  <Typography
+                    variant='body2'
+                    color='text.secondary'
+                    data-testid='agenda-calendar-total-count'
+                    sx={{ fontWeight: 500, whiteSpace: 'nowrap' }}
+                  >
+                    {formatVisitasCount(visibleViewVisitsCount)}
+                  </Typography>
+                </Box>,
+                calendarSubheaderContainer
+              )}
+            {currentView !== 'listMonth' && (
+              <Box
+                data-testid='agenda-color-legend'
+                sx={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 2,
+                  pt: 1.5,
+                  mt: 1.5,
+                  borderTop: theme => `1px solid ${theme.palette.divider}`
+                }}
+              >
+                {colorBy === 'laboratorista' ? (
+                  <>
+                    {calendarLabLegend.labs.map(lab => (
+                      <Box key={lab.key} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                        <Box
+                          component='span'
+                          sx={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            backgroundColor: lab.color,
+                            flexShrink: 0
+                          }}
+                        />
+                        <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.75rem' }}>
+                          {lab.name}
+                        </Typography>
+                      </Box>
+                    ))}
+                    {(calendarLabLegend.hasUnassigned || calendarLabLegend.labs.length === 0) && (
+                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                        <Box
+                          component='span'
+                          sx={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            backgroundColor: UNASSIGNED_LAB_COLOR,
+                            flexShrink: 0
+                          }}
+                        />
+                        <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.75rem' }}>
+                          Sin asignar
+                        </Typography>
+                      </Box>
+                    )}
+                    <Typography variant='caption' color='text.disabled' sx={{ fontSize: '0.75rem' }}>
+                      · Estado en etiqueta
+                    </Typography>
+                  </>
+                ) : colorBy === 'sectorComercial' ? (
+                  <>
+                    {calendarSectorLegend.sectors.map(sector => (
+                      <Box key={sector.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                        <Box
+                          component='span'
+                          sx={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            backgroundColor: sector.color,
+                            flexShrink: 0
+                          }}
+                        />
+                        <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.75rem' }}>
+                          {sector.label}
+                        </Typography>
+                      </Box>
+                    ))}
+                    {(calendarSectorLegend.hasSinSector || calendarSectorLegend.sectors.length === 0) && (
+                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                        <Box
+                          component='span'
+                          sx={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            backgroundColor: UNASSIGNED_LAB_COLOR,
+                            flexShrink: 0
+                          }}
+                        />
+                        <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.75rem' }}>
+                          Sin sector comercial
+                        </Typography>
+                      </Box>
+                    )}
+                    <Typography variant='caption' color='text.disabled' sx={{ fontSize: '0.75rem' }}>
+                      · Estado en etiqueta
+                    </Typography>
+                  </>
+                ) : (
+                  <>
+                    {VISIBLE_STATUS_LEGEND.map(item => (
+                      <Box key={item.key} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                        <Box
+                          component='span'
+                          sx={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            backgroundColor: item.color,
+                            flexShrink: 0
+                          }}
+                        />
+                        <Typography variant='caption' color='text.secondary' sx={{ fontSize: '0.75rem' }}>
+                          {item.label}
+                        </Typography>
+                      </Box>
+                    ))}
+                    <Typography variant='caption' color='text.disabled' sx={{ fontSize: '0.75rem' }}>
+                      · Color por estado
+                    </Typography>
+                  </>
+                )}
+              </Box>
+            )}
+            {currentView === 'listMonth' && (
+              <AgendaListView
+                events={filteredEvents}
+                groupBy={listGroupBy}
+                onGroupByChange={setListGroupBy}
+                selectedEventIds={selectedEventIds}
+                soloLectura={soloLectura}
+                statusColors={statusColors}
+                onToggleEventSelection={handleSelectEvent}
+                onToggleGroupSelection={handleToggleGroupSelection}
+                onViewEvent={handleViewEvent}
+                onAssignLaboratorista={eventId => {
+                  setSelectedEventId(eventId)
+                  setAsignarLaboratoristaOpen(true)
+                }}
+                onOpenEventMenu={(eventId, estado, anchorEl) => {
+                  setSelectedEventId(eventId)
+                  setSelectedEventEstado(estado)
+                  setEventMenuAnchorEl(anchorEl)
+                }}
+              />
+            )}
           </Box>
         </CardContent>
       </Card>
@@ -3623,6 +4653,8 @@ console.log('🔍 Permisos agenda:', {
       <AddEventSidebar
         addEventSidebarOpen={props.addEventSidebarOpen}
         handleAddEventSidebarToggle={handleAddEventSidebarToggleInternal}
+        initialStartDate={prefilledAddSlot?.start || null}
+        initialEndDate={prefilledAddSlot?.end || null}
       />
       <AsignarLaboratoristaModal
         open={asignarLaboratoristaOpen}
@@ -3860,6 +4892,34 @@ console.log('🔍 Permisos agenda:', {
           <ListItemText>
             Agenda Diaria Laboratorista
           </ListItemText>
+        </MenuItem>
+      </Menu>
+      <Menu
+        open={Boolean(slotMenuState)}
+        onClose={handleSlotMenuClose}
+        anchorReference='anchorPosition'
+        anchorPosition={slotMenuState ? { top: slotMenuState.mouseY, left: slotMenuState.mouseX } : undefined}
+      >
+        {slotMenuState && (
+          <Box sx={{ px: 2, py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
+            <Typography variant='caption' color='text.secondary' sx={{ display: 'block', fontWeight: 600 }}>
+              {slotMenuState.start.toLocaleDateString('es-CL', {
+                weekday: 'short',
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric'
+              })}
+              {slotMenuState.allDay
+                ? ' · Sin horario'
+                : ` · ${formatEventTime(slotMenuState.start)} - ${formatEventTime(slotMenuState.end)}`}
+            </Typography>
+          </Box>
+        )}
+        <MenuItem onClick={handleCreateVisitaFromSlot} data-testid='slot-menu-create-visita'>
+          <ListItemIcon>
+            <i className='ri-add-circle-line' style={{ fontSize: '1.25rem' }}></i>
+          </ListItemIcon>
+          <ListItemText>Crear visita</ListItemText>
         </MenuItem>
       </Menu>
 

@@ -16,7 +16,6 @@ import type { CalendarColors, CalendarType, ServicioTerreno } from '@/types/apps
 // Component Imports
 import Calendar from './Calendar'
 import SidebarLeft from './SidebarLeft'
-import AddEventSidebar from './AddEventSidebar'
 import { REGIONES_CHILE } from '@/data/clientData'
 
 // CalendarColors Object
@@ -55,7 +54,7 @@ interface Laboratorista {
 }
 
 interface CalendarFilters {
-  cliente: Cliente | null
+  clientes: Cliente[]
   obras: Obra[]
   laboratoristas: Laboratorista[]
   sectoresComerciales: string[]
@@ -81,7 +80,7 @@ const AppCalendar = () => {
 
   // Estados para los filtros
   const [filters, setFilters] = useState<CalendarFilters>({
-    cliente: null,
+    clientes: [],
     obras: [],
     laboratoristas: [],
     sectoresComerciales: [],
@@ -97,7 +96,7 @@ const AppCalendar = () => {
   const lgAbove = useMediaQuery((theme: Theme) => theme.breakpoints.up('lg'))
 
   const activeFiltersCount =
-    (filters.cliente ? 1 : 0) +
+    filters.clientes.length +
     filters.obras.length +
     filters.laboratoristas.length +
     filters.sectoresComerciales.length +
@@ -127,22 +126,30 @@ const AppCalendar = () => {
   const handleFilterChange = (filterType: string, value: any) => {
     setFilters(prev => {
       switch (filterType) {
-        case 'Cliente':
+        case 'Cliente': {
+          const clientesSeleccionados: Cliente[] = value || []
+          const normalizarRut = (rut?: string | null) => (rut || '').replace(/[.\-\s]/g, '').toUpperCase()
+          const rutsValidos = new Set(clientesSeleccionados.map(c => normalizarRut(c.rut)))
+
           return {
             ...prev,
-            cliente: value,
-            obras: [] // Limpiar obras cuando cambia el cliente
+            clientes: clientesSeleccionados,
+            obras:
+              clientesSeleccionados.length > 0
+                ? prev.obras.filter(obra => rutsValidos.has(normalizarRut(obra.rut)))
+                : []
           }
+        }
         case 'Obra':
           return {
             ...prev,
             obras: value
           }
         case 'ObraConCliente':
-          // Selección de obra sin cliente previo: se prellena el cliente sin limpiar las obras
+          // Selección de obra: se sincronizan los clientes correspondientes sin limpiar las obras
           return {
             ...prev,
-            cliente: value.cliente,
+            clientes: value.clientes,
             obras: value.obras
           }
         case 'Laboratorista':
@@ -200,7 +207,7 @@ const AppCalendar = () => {
 
   const handleClearAllFilters = () => {
     setFilters({
-      cliente: null,
+      clientes: [],
       obras: [],
       laboratoristas: [],
       sectoresComerciales: [],
@@ -224,6 +231,7 @@ const AppCalendar = () => {
         handleAddEventSidebarToggle={handleAddEventSidebarToggle}
         onDateSelect={handleDateSelect}
         onRangeSelect={handleRangeSelect}
+        selectedDateRange={selectedDateRange}
         filters={filters}
         onFilterChange={handleFilterChange}
         onClearAllFilters={handleClearAllFilters}
@@ -242,10 +250,6 @@ const AppCalendar = () => {
           onDateRangeChange={handleRangeSelect}
         />
       </div>
-      <AddEventSidebar
-        addEventSidebarOpen={addEventSidebarOpen}
-        handleAddEventSidebarToggle={handleAddEventSidebarToggle}
-      />
     </>
   )
 }

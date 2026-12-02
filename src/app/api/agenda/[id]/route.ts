@@ -82,8 +82,10 @@ export async function PUT(request: Request, { params }: { params: { id: string }
         sectorComercial: data.sectorComercial || '',
         region: data.region || '',
         comuna: data.comuna || '',
+        sector: data.sector || '',
         direccion: data.direccion || '',
         referencia: data.referencia || '',
+        georreferencia: data.georreferencia || '',
         observaciones: data.observaciones,
         estado: estadoFinal,
 

@@ -47,6 +47,7 @@ import { toast } from 'react-hot-toast'
 import { useRegionesYComunas } from '@/hooks/useRegionesYComunas'
 import { formatDateForBackend, formatBackendDateForInput, parseDateFromBackend } from '@/utils/dateUtils'
 import { canEditAgendaVisita, getAgendaNoEditableMessage, resolveAgendaEstado } from '@/utils/agendaStatusUtils'
+import { normalizarRut } from '@/utils/rut-utils'
 
 // Types
 interface EditEventSidebarProps {
@@ -66,6 +67,7 @@ interface FormData {
   sectorComercial: string
   region: string
   comuna: string
+  sector?: string
   observaciones?: string
   direccion: string
   referencia?: string
@@ -128,11 +130,14 @@ interface Cliente {
 interface Obra {
   obraId: number
   nombreObra: string
-  clienteId: number
+  clienteId?: number
   rut?: string
+  nombreCliente?: string
+  razonSocial?: string | null
   direccion?: string
   region?: string
   comuna?: string
+  sector?: string
   referencia?: string
   georreferencia?: string
   cliente?: Cliente
@@ -184,6 +189,7 @@ const initialData: FormData = {
   sectorComercial: '',
   region: '',
   comuna: '',
+  sector: '',
   direccion: '',
   referencia: '',
   georreferencia: '',
@@ -209,8 +215,22 @@ const EditEventSidebar = ({
   // Estados para los datos de las listas desplegables
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [obras, setObras] = useState<Obra[]>([])
+  const [clienteSeleccionadoManual, setClienteSeleccionadoManual] = useState(false)
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
   const [todasLasSolicitudes, setTodasLasSolicitudes] = useState<Solicitud[]>([])
+
+  const findClienteByObra = useCallback((obra: Obra) => {
+    const rutObra = normalizarRut(obra.rut)
+    if (rutObra) {
+      const clientePorRut = clientes.find(c => normalizarRut(c.rut) === rutObra)
+      if (clientePorRut) return clientePorRut
+    }
+    const obraClienteId = obra.clienteId || obra.cliente?.clienteId
+    if (obraClienteId) {
+      return clientes.find(c => c.clienteId === obraClienteId)
+    }
+    return undefined
+  }, [clientes])
 
   // Estados para los servicios
   const [serviciosAgendados, setServiciosAgendados] = useState<ServicioAgendado[]>([])
@@ -474,6 +494,7 @@ const EditEventSidebar = ({
     // Resetear flag de carga cuando se cierre el sidebar
     if (!editEventSidebarOpen) {
       setIsLoadingEventData(false)
+      setClienteSeleccionadoManual(false)
     }
   }, [editEventSidebarOpen, selectedEvent])
 
@@ -485,6 +506,7 @@ const EditEventSidebar = ({
 
         // Limpiar datos anteriores inmediatamente cuando cambia el evento seleccionado
         setFormData(initialData)
+        setClienteSeleccionadoManual(false)
         setEstado('CREADA')
         setFechaInicio(null)
         setFechaFin(null)
@@ -545,6 +567,7 @@ const EditEventSidebar = ({
             sectorComercial: eventData.sectorComercial || '',
             region: eventData.region || '',
             comuna: eventData.comuna || '',
+            sector: eventData.sector ?? eventData.obra?.sector ?? '',
             direccion: eventData.direccion || '',
             referencia: eventData.referencia || '',
             georreferencia: eventData.georreferencia || '',
@@ -553,6 +576,7 @@ const EditEventSidebar = ({
             laboratoristas: [],
             equipos: []
           })
+          setClienteSeleccionadoManual(Boolean(eventData.clienteId))
 
           // Establecer fechas para DatePicker
           if (eventData.fechaInicio) {
@@ -712,7 +736,8 @@ const EditEventSidebar = ({
           georreferencia: obraSeleccionada.georreferencia || '',
           direccion: obraSeleccionada.direccion || prev.direccion,
           region: obraSeleccionada.region || prev.region,
-          comuna: obraSeleccionada.comuna || prev.comuna
+          comuna: obraSeleccionada.comuna || prev.comuna,
+          sector: obraSeleccionada.sector || prev.sector
         }))
 
         console.log('Datos de obra actualizados:', {
@@ -754,18 +779,19 @@ const EditEventSidebar = ({
     fetchEquipos()
   }, [])
 
-  // Filtrar obras cuando cambia el cliente seleccionado usando useMemo
+  // Filtrar obras cuando cambia el cliente seleccionado manualmente usando useMemo
   const obrasFiltradas = useMemo(() => {
     let filtered = []
 
-    if (formData.clienteId) {
+    if (clienteSeleccionadoManual && formData.clienteId) {
       // Intentar diferentes formas de filtrar según la estructura de datos
       // Filtrar obras por RUT del cliente
       const cliente = clientes.find(c => c.clienteId === formData.clienteId)
+      const rutCliente = normalizarRut(cliente?.rut)
 
-      if (cliente && cliente.rut) {
+      if (rutCliente) {
         // Filtrar por RUT que es la relación entre cliente y obra
-        filtered = obras.filter(obra => obra.rut === cliente.rut)
+        filtered = obras.filter(obra => normalizarRut(obra.rut) === rutCliente)
       } else {
         // Fallback: intentar otros métodos de filtrado
         filtered = obras.filter(obra =>
@@ -785,7 +811,7 @@ const EditEventSidebar = ({
         const numeroB = parseInt(b.numeroObra || '0') || 0
         return numeroB - numeroA // Orden descendente (más reciente primero)
       })
-  }, [formData.clienteId, obras, clientes])
+  }, [clienteSeleccionadoManual, formData.clienteId, obras, clientes])
 
 
 
@@ -903,12 +929,14 @@ const EditEventSidebar = ({
       }
 
       // Verificar si algún servicio tiene SKU 2002 Y está marcado para segunda visita para crear evento automático
-      const tieneSKU2002 = serviciosAgendados.some(servicio => servicio.codigo === '2002' && servicio.esSegundaVisita)
+      const tieneSKU2002 = serviciosAgendados.some(
+        servicio => String(servicio.codigo ?? '').trim() === '2002' && servicio.esSegundaVisita
+      )
 
       if (tieneSKU2002) {
         try {
           // Buscar el servicio con SKU 2003
-          const servicio2003 = servicios.find(s => s.sku === '2003')
+          const servicio2003 = servicios.find(s => String(s.sku ?? '').trim() === '2003')
 
           if (servicio2003) {
             // Función para calcular días hábiles en el futuro
@@ -1157,12 +1185,13 @@ const EditEventSidebar = ({
   const handleAgregarServicio = () => {
     if (!servicioSeleccionado || !cantidad) return
 
+    const esSegundaVisitaFinal = String(servicioSeleccionado.sku ?? '').trim() === '2002' ? true : esSegundaVisita
     const nuevoServicio: ServicioAgendado = {
       codigo: servicioSeleccionado.sku,
       servicio: servicioSeleccionado.norma ? `${servicioSeleccionado.nombre} - ${servicioSeleccionado.norma}` : servicioSeleccionado.nombre,
       cantidad: parseInt(cantidad),
       observacion: observacion || undefined,
-      esSegundaVisita
+      esSegundaVisita: esSegundaVisitaFinal
     }
 
     setServiciosAgendados(prev => [...prev, nuevoServicio])
@@ -1452,13 +1481,16 @@ const EditEventSidebar = ({
                 <Autocomplete
                   options={clientes}
                   getOptionLabel={option => option.razonSocial}
+                  isOptionEqualToValue={(option, value) => option.clienteId === value.clienteId}
                   value={clientes.find(c => c.clienteId === formData.clienteId) || null}
                   onChange={(_, newValue) => {
                     if (newValue) {
+                      setClienteSeleccionadoManual(true)
                       // Filtrar obras del cliente seleccionado
                       let obrasDelCliente = []
-                      if (newValue.rut) {
-                        obrasDelCliente = obras.filter(obra => obra.rut === newValue.rut)
+                      const rutCliente = normalizarRut(newValue.rut)
+                      if (rutCliente) {
+                        obrasDelCliente = obras.filter(obra => normalizarRut(obra.rut) === rutCliente)
                       } else {
                         obrasDelCliente = obras.filter(obra =>
                           obra.clienteId === newValue.clienteId ||
@@ -1541,17 +1573,20 @@ const EditEventSidebar = ({
                           direccion: obrasDelCliente[0].direccion || prev.direccion,
                           region: obrasDelCliente[0].region || prev.region,
                           comuna: obrasDelCliente[0].comuna || prev.comuna,
+                          sector: obrasDelCliente[0].sector || prev.sector,
                           referencia: obrasDelCliente[0].referencia || prev.referencia,
                           georreferencia: obrasDelCliente[0].georreferencia || prev.georreferencia
                         } : {
                           direccion: '',
                           region: '',
                           comuna: '',
+                          sector: '',
                           referencia: '',
                           georreferencia: ''
                         })
                       }))
                     } else {
+                      setClienteSeleccionadoManual(false)
                       // Si se limpia el cliente, limpiar todos los campos relacionados
                       setSelectedRegion('')
                       setContactos([])
@@ -1566,6 +1601,7 @@ const EditEventSidebar = ({
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
@@ -1580,6 +1616,7 @@ const EditEventSidebar = ({
               <Grid item xs={4}>
                 <Autocomplete
                   options={obrasFiltradas}
+                  isOptionEqualToValue={(option, value) => option.obraId === value.obraId}
                   getOptionLabel={option => {
                     const numeroObra = option.numeroObra || option.obraId || 'S/N'
                     const comuna = option.comuna || 'Sin comuna'
@@ -1587,6 +1624,19 @@ const EditEventSidebar = ({
                       ? `${option.nombreObra.substring(0, 50)}...`
                       : option.nombreObra || 'Sin nombre'
                     return `${numeroObra} - ${comuna} - ${nombreTruncado}`
+                  }}
+                  filterOptions={(options, { inputValue }) => {
+                    if (!inputValue) return options
+
+                    const searchTerm = inputValue.toLowerCase()
+                    return options.filter(option =>
+                      option.nombreObra?.toLowerCase().includes(searchTerm) ||
+                      option.direccion?.toLowerCase().includes(searchTerm) ||
+                      option.numeroObra?.toLowerCase().includes(searchTerm) ||
+                      option.comuna?.toLowerCase().includes(searchTerm) ||
+                      option.nombreCliente?.toLowerCase().includes(searchTerm) ||
+                      option.razonSocial?.toLowerCase().includes(searchTerm)
+                    )
                   }}
                   value={(() => {
                     const obraEncontrada = obrasFiltradas.find(o => o.obraId === formData.obraId) ||
@@ -1602,6 +1652,7 @@ const EditEventSidebar = ({
                   })()}
                   onChange={(_, newValue) => {
                     if (newValue) {
+                      const clienteDeObra = findClienteByObra(newValue)
                       // Buscar solicitud relacionada a esta obra
                       const solicitudRelacionada = todasLasSolicitudes.find(solicitud =>
                         solicitud.obra && solicitud.obra.obraId === newValue.obraId
@@ -1618,20 +1669,20 @@ const EditEventSidebar = ({
                       })
 
                       // Actualizar región seleccionada para cargar comunas
-                      if (newValue.region) {
-                        setSelectedRegion(newValue.region)
-                      }
+                      setSelectedRegion(newValue.region || '')
 
                       setFormData(prev => ({
                         ...prev,
+                        clienteId: clienteSeleccionadoManual ? prev.clienteId : clienteDeObra?.clienteId,
                         obraId: newValue.obraId,
                         solicitudId: solicitudRelacionada?.id || undefined,
                         // Llenar datos de ubicación desde la obra
-                        direccion: newValue.direccion || prev.direccion,
-                        region: newValue.region || prev.region,
-                        comuna: newValue.comuna || prev.comuna,
-                        referencia: newValue.referencia || prev.referencia,
-                        georreferencia: newValue.georreferencia || prev.georreferencia
+                        direccion: newValue.direccion || '',
+                        region: newValue.region || '',
+                        comuna: newValue.comuna || '',
+                        sector: newValue.sector || '',
+                        referencia: newValue.referencia || '',
+                        georreferencia: newValue.georreferencia || ''
                       }))
 
                       // Actualizar estados de referencia y georreferencia
@@ -1651,7 +1702,7 @@ const EditEventSidebar = ({
                       setContactos(nuevosContactos)
                       console.log('Contactos de obra cargados (cambio de obra):', nuevosContactos)
                     } else {
-                      // Si se limpia la obra, limpiar todos los campos relacionados
+                      // Si se limpia la obra, limpiar todos los campos relacionados (y el cliente si fue prellenado)
                       setSelectedRegion('')
                       setContactos([])
                       setSelectedReferencia('')
@@ -1659,11 +1710,13 @@ const EditEventSidebar = ({
 
                       setFormData(prev => ({
                         ...prev,
+                        clienteId: clienteSeleccionadoManual ? prev.clienteId : undefined,
                         obraId: undefined,
                         solicitudId: undefined,
                         sectorComercial: '',
                         region: '',
                         comuna: '',
+                        sector: '',
                         direccion: '',
                         referencia: '',
                         georreferencia: ''
@@ -1671,7 +1724,29 @@ const EditEventSidebar = ({
                     }
                   }}
                   renderInput={params => <TextField {...params} label='Obra' />}
-                  disabled={!formData.clienteId}
+                  renderOption={(props, option) => (
+                    <li {...props} key={option.obraId}>
+                      <Box>
+                        <Typography variant='body1'>
+                          {option.numeroObra || option.obraId || 'S/N'} - {option.comuna || 'Sin comuna'} - {
+                            option.nombreObra && option.nombreObra.length > 50
+                              ? `${option.nombreObra.substring(0, 50)}...`
+                              : option.nombreObra || 'Sin nombre'
+                          }
+                        </Typography>
+                        {option.direccion && (
+                          <Typography variant='caption' color='textSecondary'>
+                            {option.direccion}
+                          </Typography>
+                        )}
+                        {!clienteSeleccionadoManual && (option.razonSocial || option.nombreCliente) && (
+                          <Typography variant='caption' color='textSecondary' display='block'>
+                            Cliente: {option.razonSocial || option.nombreCliente}
+                          </Typography>
+                        )}
+                      </Box>
+                    </li>
+                  )}
                 />
               </Grid>
 
@@ -1711,7 +1786,7 @@ const EditEventSidebar = ({
                       label='Solicitud'
                     />
                   )}
-                  disabled={!formData.clienteId}
+                  disabled={!formData.clienteId && !formData.obraId}
                   renderOption={(props, option) => (
                     <li {...props}>
                       <Box>
@@ -1732,8 +1807,8 @@ const EditEventSidebar = ({
                 />
               </Grid>
 
-              {/* Sector Comercial, Región y Comuna en la misma fila */}
-              <Grid item xs={4}>
+              {/* Sector Comercial, Región, Comuna y Sector en la misma fila */}
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Sector Comercial'
@@ -1743,7 +1818,7 @@ const EditEventSidebar = ({
                 />
               </Grid>
 
-              <Grid item xs={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth required>
                   <InputLabel id='region-label'>Región</InputLabel>
                   <Select
@@ -1767,7 +1842,7 @@ const EditEventSidebar = ({
                 </FormControl>
               </Grid>
 
-              <Grid item xs={4}>
+              <Grid item xs={12} sm={3}>
                 <FormControl fullWidth required>
                   <InputLabel id='comuna-label'>Comuna</InputLabel>
                   <Select
@@ -1786,8 +1861,17 @@ const EditEventSidebar = ({
                 </FormControl>
               </Grid>
 
-              {/* Dirección, Referencia y Georreferencia en la misma fila 4-4-4 */}
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
+                <TextField
+                  fullWidth
+                  label='Sector'
+                  value={formData.sector || ''}
+                  onChange={e => handleInputChange('sector', e.target.value)}
+                />
+              </Grid>
+
+              {/* Dirección (2 cols), Referencia y Georreferencia en la misma fila 6-3-3 */}
+              <Grid item xs={12} sm={6}>
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   <TextField
                     fullWidth
@@ -1799,7 +1883,7 @@ const EditEventSidebar = ({
                 </Box>
               </Grid>
 
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Referencia'
@@ -1812,7 +1896,7 @@ const EditEventSidebar = ({
                 />
               </Grid>
 
-              <Grid item xs={12} sm={4}>
+              <Grid item xs={12} sm={3}>
                 <TextField
                   fullWidth
                   label='Georreferencia'

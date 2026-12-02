@@ -240,14 +240,15 @@ const SidebarLeft = (props: SidebarLeftProps) => {
     handleAddEventSidebarToggle,
     onDateSelect,
     onRangeSelect,
+    selectedDateRange,
     filters,
     onFilterChange,
     onClearAllFilters
   } = props
 
-    // Hook de permisos
+  // Hook de permisos
   const { hasPermission } = usePermissions()
-  
+
   // Verificar si el usuario solo tiene permisos de lectura
   const soloLectura =
     hasPermission(permisos.empresa.ver) &&
@@ -264,6 +265,10 @@ const SidebarLeft = (props: SidebarLeftProps) => {
   const [loadingLaboratoristas, setLoadingLaboratoristas] = useState(true)
   const [serviciosTerreno, setServiciosTerreno] = useState<ServicioTerreno[]>([])
   const [loadingServiciosTerreno, setLoadingServiciosTerreno] = useState(true)
+  // Distingue si el usuario filtró manualmente por cliente/región (para restringir obras/comunas)
+  // vs si se prellenaron automáticamente al elegir obras/comunas
+  const [clienteFiltroManual, setClienteFiltroManual] = useState(false)
+  const [regionFiltroManual, setRegionFiltroManual] = useState(false)
 
   // Cargar servicios de terreno (productos del maestro con tipo «Terreno»)
   useEffect(() => {
@@ -340,13 +345,13 @@ const SidebarLeft = (props: SidebarLeftProps) => {
     fetchObras()
   }, [])
 
-  // Obras disponibles: si hay cliente seleccionado, solo las de ese cliente
+  // Obras disponibles: si el usuario indicó cliente(s) manualmente, mostrar solo sus obras
   const obrasDisponibles = useMemo(() => {
-    if (!filters.cliente) return obras
-    const rutCliente = normalizarRut(filters.cliente.rut)
+    if (!clienteFiltroManual || filters.clientes.length === 0) return obras
+    const rutsClientes = new Set(filters.clientes.map(c => normalizarRut(c.rut)))
 
-    return obras.filter(obra => normalizarRut(obra.rut) === rutCliente)
-  }, [obras, filters.cliente])
+    return obras.filter(obra => rutsClientes.has(normalizarRut(obra.rut)))
+  }, [obras, filters.clientes, clienteFiltroManual])
 
   // Opciones de laboratorista, con "Sin Asignar" al inicio
   const opcionesLaboratoristas = useMemo(() => [SIN_ASIGNAR_LABORATORISTA, ...laboratoristas], [laboratoristas])
@@ -371,12 +376,12 @@ const SidebarLeft = (props: SidebarLeftProps) => {
     fetchLaboratoristas()
   }, [])
 
-  // Comunas disponibles: si hay regiones seleccionadas, solo las de esas regiones; si no, todas
+  // Comunas disponibles: si el usuario indicó región(es) manualmente, mostrar solo sus comunas; si no, todas
   const comunasDisponibles = useMemo(() => {
-    if (filters.regiones.length === 0) return TODAS_LAS_COMUNAS
+    if (!regionFiltroManual || filters.regiones.length === 0) return TODAS_LAS_COMUNAS
 
     return filters.regiones.flatMap(region => REGIONES_MAP[region]?.comunas || [])
-  }, [filters.regiones])
+  }, [filters.regiones, regionFiltroManual])
 
   const handleFilterChange = (filterType: string, value: any) => {
     switch (filterType) {
@@ -386,31 +391,48 @@ const SidebarLeft = (props: SidebarLeftProps) => {
           dispatch(filterCalendarLabel(value[0]))
         }
         break
-      case 'Cliente':
-        onFilterChange('Cliente', value)
-        if (value) {
-          dispatch(filterCalendarLabel(value.razonSocial))
+      case 'Cliente': {
+        const clientesSeleccionados: Cliente[] = value || []
+
+        if (clientesSeleccionados.length === 0) {
+          setClienteFiltroManual(false)
+        } else if (clientesSeleccionados.length > filters.clientes.length) {
+          setClienteFiltroManual(true)
+        }
+
+        onFilterChange('Cliente', clientesSeleccionados)
+        if (clientesSeleccionados.length > 0) {
+          dispatch(filterCalendarLabel(clientesSeleccionados[0].razonSocial))
         }
         break
+      }
       case 'Obra': {
         const obrasSeleccionadas: Obra[] = value || []
 
-        // Si no hay cliente seleccionado, prellenarlo a partir de la obra elegida
-        if (!filters.cliente && obrasSeleccionadas.length > 0) {
-          const rutObra = normalizarRut(obrasSeleccionadas[0].rut)
+        // Derivar los clientes únicos correspondientes a las obras seleccionadas
+        const clientesDeObras: Cliente[] = []
+        const seenClienteIds = new Set<number>()
+
+        obrasSeleccionadas.forEach(obra => {
+          const rutObra = normalizarRut(obra.rut)
           const clienteObra = clientes.find(c => normalizarRut(c.rut) === rutObra)
 
-          if (clienteObra) {
-            // Mantener solo obras del mismo cliente
-            const obrasDelCliente = obrasSeleccionadas.filter(o => normalizarRut(o.rut) === rutObra)
-
-            onFilterChange('ObraConCliente', { cliente: clienteObra, obras: obrasDelCliente })
-            dispatch(filterCalendarLabel(obrasDelCliente[0].nombreObra))
-            break
+          if (clienteObra && !seenClienteIds.has(clienteObra.clienteId)) {
+            seenClienteIds.add(clienteObra.clienteId)
+            clientesDeObras.push(clienteObra)
           }
-        }
+        })
 
-        onFilterChange('Obra', obrasSeleccionadas)
+        // Si el cliente se eligió manualmente, conservar los clientes ya seleccionados y agregar nuevos si aplica;
+        // si fue prellenado desde obras, sincronizar directamente con los clientes de las obras activas
+        const clientesActualizados = clienteFiltroManual
+          ? [
+            ...filters.clientes,
+            ...clientesDeObras.filter(c => !filters.clientes.some(fc => fc.clienteId === c.clienteId))
+          ]
+          : clientesDeObras
+
+        onFilterChange('ObraConCliente', { clientes: clientesActualizados, obras: obrasSeleccionadas })
         if (obrasSeleccionadas.length > 0) {
           dispatch(filterCalendarLabel(obrasSeleccionadas[0].nombreObra))
         }
@@ -428,22 +450,38 @@ const SidebarLeft = (props: SidebarLeftProps) => {
           dispatch(filterCalendarLabel(value[0]))
         }
         break
-      case 'Region':
-        onFilterChange('Region', value)
+      case 'Region': {
+        const regionesSeleccionadas: string[] = value || []
+
+        if (regionesSeleccionadas.length === 0) {
+          setRegionFiltroManual(false)
+        } else if (regionesSeleccionadas.length > filters.regiones.length) {
+          setRegionFiltroManual(true)
+        }
+
+        onFilterChange('Region', regionesSeleccionadas)
         break
+      }
       case 'Comuna': {
         const comunasSeleccionadas: string[] = value || []
 
-        // Prellenar las regiones correspondientes a las comunas elegidas
-        const regiones = [...filters.regiones]
+        // Derivar las regiones únicas correspondientes a las comunas elegidas
+        const regionesDeComunas: string[] = []
 
         comunasSeleccionadas.forEach(comuna => {
           const region = COMUNA_A_REGION[comuna]
 
-          if (region && !regiones.includes(region)) regiones.push(region)
+          if (region && !regionesDeComunas.includes(region)) regionesDeComunas.push(region)
         })
 
-        onFilterChange('ComunaConRegion', { regiones, comunas: comunasSeleccionadas })
+        const regionesActualizadas = regionFiltroManual
+          ? [
+            ...filters.regiones,
+            ...regionesDeComunas.filter(r => !filters.regiones.includes(r))
+          ]
+          : regionesDeComunas
+
+        onFilterChange('ComunaConRegion', { regiones: regionesActualizadas, comunas: comunasSeleccionadas })
         if (comunasSeleccionadas.length > 0) {
           dispatch(filterCalendarLabel(comunasSeleccionadas[0]))
         }
@@ -463,12 +501,14 @@ const SidebarLeft = (props: SidebarLeftProps) => {
   }
 
   const handleClearAllFilters = () => {
+    setClienteFiltroManual(false)
+    setRegionFiltroManual(false)
     onClearAllFilters()
     dispatch(filterCalendarLabel(''))
   }
 
   const totalActiveFilters =
-    (filters.cliente ? 1 : 0) +
+    filters.clientes.length +
     filters.obras.length +
     filters.laboratoristas.length +
     filters.sectoresComerciales.length +
@@ -546,7 +586,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
 
       {/* Sección de Rango de Fechas */}
       <div className='flex flex-col px-4 xl:px-5 pb-4 is-full'>
-        <PickersRange onRangeChange={onRangeSelect} />
+        <PickersRange selectedRange={selectedDateRange} onRangeChange={onRangeSelect} />
       </div>
 
       <Divider className='is-full' />
@@ -676,10 +716,11 @@ const SidebarLeft = (props: SidebarLeftProps) => {
         {/* Campo Cliente con Autocomplete */}
         <FormControl fullWidth variant='outlined' sx={{ mb: 2 }}>
           <Autocomplete
+            multiple
             options={clientes}
             getOptionLabel={option => `${option.razonSocial} (${option.rut})`}
             isOptionEqualToValue={(option, value) => option.clienteId === value.clienteId}
-            value={filters.cliente}
+            value={filters.clientes}
             onChange={(_, newValue) => handleFilterChange('Cliente', newValue)}
             loading={loadingClientes}
             filterOptions={(options, { inputValue }) => {
@@ -690,6 +731,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
                 (option.nombreCliente || '').toLowerCase().includes(searchTerm)
               )
             }}
+            renderTags={() => null}
             renderInput={params => (
               <TextField
                 {...params}
@@ -717,11 +759,16 @@ const SidebarLeft = (props: SidebarLeftProps) => {
             )}
           />
           <SelectedFilterChips
-            items={filters.cliente ? [filters.cliente] : []}
+            items={filters.clientes}
             getKey={cliente => cliente.clienteId}
             getLabel={cliente => cliente.razonSocial}
             getTooltip={cliente => `${cliente.razonSocial} (${cliente.rut})`}
-            onRemove={() => handleFilterChange('Cliente', null)}
+            onRemove={cliente =>
+              handleFilterChange(
+                'Cliente',
+                filters.clientes.filter(c => c.clienteId !== cliente.clienteId)
+              )
+            }
           />
         </FormControl>
 
@@ -765,7 +812,7 @@ const SidebarLeft = (props: SidebarLeftProps) => {
                   <Typography variant='body1'>
                     {option.numeroObra} - {option.comuna} - {option.nombreObra.length > 30 ? option.nombreObra.substring(0, 30) + '...' : option.nombreObra}
                   </Typography>
-                  {!filters.cliente && (option.razonSocial || option.nombreCliente) && (
+                  {(!clienteFiltroManual || filters.clientes.length !== 1) && (option.razonSocial || option.nombreCliente) && (
                     <Typography variant='caption' color='textSecondary'>
                       {option.razonSocial || option.nombreCliente}
                     </Typography>

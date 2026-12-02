@@ -50,7 +50,7 @@ export interface ServicioTerreno {
 }
 
 export interface CalendarFilters {
-  cliente: Cliente | null
+  clientes: Cliente[]
   obras: Obra[]
   laboratoristas: Laboratorista[]
   sectoresComerciales: string[]
@@ -84,6 +84,7 @@ export type SidebarLeftProps = {
   handleAddEventSidebarToggle: () => void
   onDateSelect?: (date: Date) => void
   onRangeSelect?: (startDate: Date | null, endDate: Date | null) => void
+  selectedDateRange?: { start: Date | null; end: Date | null } | null
 
 
   filters: CalendarFilters

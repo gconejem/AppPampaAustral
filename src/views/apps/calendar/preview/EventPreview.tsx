@@ -249,8 +249,8 @@ const EventPreview = ({ open, onClose, event }: EventPreviewProps) => {
               </Box>
             </Grid>
 
-            {/* Tercera fila: Sector Comercial - Región - Comuna */}
-            <Grid item xs={4}>
+            {/* Tercera fila: Sector Comercial - Región - Comuna - Sector */}
+            <Grid item xs={3}>
               <Box>
                 <Typography variant='subtitle2' color='text.secondary' gutterBottom>
                   Sector Comercial
@@ -259,7 +259,7 @@ const EventPreview = ({ open, onClose, event }: EventPreviewProps) => {
               </Box>
             </Grid>
 
-            <Grid item xs={4}>
+            <Grid item xs={3}>
               <Box>
                 <Typography variant='subtitle2' color='text.secondary' gutterBottom>
                   Región
@@ -268,7 +268,7 @@ const EventPreview = ({ open, onClose, event }: EventPreviewProps) => {
               </Box>
             </Grid>
 
-            <Grid item xs={4}>
+            <Grid item xs={3}>
               <Box>
                 <Typography variant='subtitle2' color='text.secondary' gutterBottom>
                   Comuna
@@ -277,30 +277,53 @@ const EventPreview = ({ open, onClose, event }: EventPreviewProps) => {
               </Box>
             </Grid>
 
+            <Grid item xs={3}>
+              <Box>
+                <Typography variant='subtitle2' color='text.secondary' gutterBottom>
+                  Sector
+                </Typography>
+                <Typography variant='body1'>
+                  {displayData.sector ||
+                    displayData.extendedProps?.sector ||
+                    displayData.obra?.sector ||
+                    displayData.extendedProps?.obra?.sector ||
+                    'No especificado'}
+                </Typography>
+              </Box>
+            </Grid>
+
             {/* Cuarta fila: Dirección - Referencia - Georreferencia */}
-            <Grid item xs={4}>
+            <Grid item xs={6}>
               <Box>
                 <Typography variant='subtitle2' color='text.secondary' gutterBottom>
                   Dirección
                 </Typography>
                 <Typography variant='body1'>
-                  {displayData.obra?.direccion || displayData.extendedProps?.obra?.direccion || 'No especificada'}
+                  {displayData.direccion ||
+                    displayData.extendedProps?.direccion ||
+                    displayData.obra?.direccion ||
+                    displayData.extendedProps?.obra?.direccion ||
+                    'No especificada'}
                 </Typography>
               </Box>
             </Grid>
 
-            <Grid item xs={4}>
+            <Grid item xs={3}>
               <Box>
                 <Typography variant='subtitle2' color='text.secondary' gutterBottom>
                   Referencia
                 </Typography>
                 <Typography variant='body1'>
-                  {displayData.obra?.referencia || displayData.extendedProps?.obra?.referencia || 'No especificada'}
+                  {displayData.referencia ||
+                    displayData.extendedProps?.referencia ||
+                    displayData.obra?.referencia ||
+                    displayData.extendedProps?.obra?.referencia ||
+                    'No especificada'}
                 </Typography>
               </Box>
             </Grid>
 
-            <Grid item xs={4}>
+            <Grid item xs={3}>
               <Box>
                 <Typography variant='subtitle2' color='text.secondary' gutterBottom>
                   Georreferencia

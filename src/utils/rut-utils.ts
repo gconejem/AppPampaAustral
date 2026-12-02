@@ -54,3 +54,7 @@ export const validateRut = (rut: string): boolean => {
   // Comparar dígito verificador calculado con el ingresado
   return dv === dvCalculado
 }
+
+export const normalizarRut = (rut?: string | null): string => {
+  return (rut || '').replace(/[.\-\s]/g, '').toUpperCase()
+}
