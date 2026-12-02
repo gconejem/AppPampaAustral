@@ -154,6 +154,14 @@ const Calendar = (props: CalenderProps) => {
   const [calendarSubheaderContainer, setCalendarSubheaderContainer] = useState<HTMLDivElement | null>(null)
   const [eventMenuAnchorEl, setEventMenuAnchorEl] = useState<null | HTMLElement>(null)
   const [bulkEditMenuAnchorEl, setBulkEditMenuAnchorEl] = useState<null | HTMLElement>(null)
+  const [slotMenuState, setSlotMenuState] = useState<{
+    mouseX: number
+    mouseY: number
+    start: Date
+    end: Date
+    allDay: boolean
+  } | null>(null)
+  const [prefilledAddSlot, setPrefilledAddSlot] = useState<{ start: Date; end: Date } | null>(null)
   const [events, setEvents] = useState<EventInput[]>([])
   const [selectedEvents, setSelectedEvents] = useState<SelectedEvent[]>([])
   const [selectAll, setSelectAll] = useState(false)
@@ -656,7 +664,19 @@ console.log('🔍 Permisos agenda:', {
   }
 
   const handleAddEventSidebarToggleInternal = () => {
+    setPrefilledAddSlot(null)
     props.handleAddEventSidebarToggle()
+  }
+  const handleSlotMenuClose = () => {
+    setSlotMenuState(null)
+  }
+  const handleCreateVisitaFromSlot = () => {
+    if (!slotMenuState) return
+    setPrefilledAddSlot({ start: slotMenuState.start, end: slotMenuState.end })
+    setSlotMenuState(null)
+    if (!props.addEventSidebarOpen) {
+      props.handleAddEventSidebarToggle()
+    }
   }
 
   const handleEventMenuClose = () => {
@@ -2557,7 +2577,29 @@ console.log('🔍 Permisos agenda:', {
       }
     },
     dateClick(info) {
-      console.log('Fecha clickeada:', info.date)
+      if (soloLectura) return
+      const allowedViews = ['dayGridMonth', 'timeGridWeek', 'timeGridDay']
+      if (!allowedViews.includes(info.view.type)) return
+      const target = info.jsEvent.target as HTMLElement | null
+      if (target?.closest('.fc-event, .fc-daygrid-day-number, .fc-more-link, button')) return
+      const start = new Date(info.date)
+      start.setSeconds(0, 0)
+      const end = new Date(start)
+      if (info.allDay) {
+        start.setHours(0, 0, 0, 0)
+        end.setHours(0, 0, 0, 0)
+      } else if (start.getHours() >= 23) {
+        end.setHours(23, 59, 0, 0)
+      } else {
+        end.setHours(start.getHours() + 1, start.getMinutes(), 0, 0)
+      }
+      setSlotMenuState({
+        mouseX: info.jsEvent.clientX + 2,
+        mouseY: info.jsEvent.clientY - 6,
+        start,
+        end,
+        allDay: info.allDay
+      })
     },
     viewDidMount(info) {
       // Actualizar la vista actual cuando cambia
@@ -3041,6 +3083,7 @@ console.log('🔍 Permisos agenda:', {
   useEffect(() => {
     // Solo ejecutar si el sidebar se está cerrando (era true y ahora es false)
     if (prevAddEventSidebarOpen.current && !props.addEventSidebarOpen) {
+      setPrefilledAddSlot(null)
       // Usar un pequeño delay para asegurar que el evento se haya creado
       setTimeout(async () => {
         await fetchEvents()
@@ -3556,6 +3599,31 @@ console.log('🔍 Permisos agenda:', {
             '& .fc-daygrid-day-frame': {
               padding: '2px !important'
             },
+            ...(!soloLectura
+              ? {
+                  '& .fc-dayGridMonth-view .fc-daygrid-day-frame': {
+                    cursor: 'pointer',
+                    transition: 'background-color 0.15s ease',
+                    '&:hover': {
+                      backgroundColor: alpha(theme.palette.primary.main, 0.04)
+                    }
+                  },
+                  '& .fc-timeGridWeek-view .fc-timegrid-slot-lane, & .fc-timeGridDay-view .fc-timegrid-slot-lane': {
+                    cursor: 'pointer',
+                    transition: 'background-color 0.12s ease',
+                    '&:hover': {
+                      backgroundColor: alpha(theme.palette.primary.main, 0.06)
+                    }
+                  },
+                  '& .fc-timeGridWeek-view .fc-daygrid-day-frame, & .fc-timeGridDay-view .fc-daygrid-day-frame': {
+                    cursor: 'pointer',
+                    transition: 'background-color 0.12s ease',
+                    '&:hover': {
+                      backgroundColor: alpha(theme.palette.primary.main, 0.05)
+                    }
+                  }
+                }
+              : {}),
             '& .fc-daygrid-day-top': {
               marginBottom: '2px !important'
             },
@@ -4373,6 +4441,8 @@ console.log('🔍 Permisos agenda:', {
       <AddEventSidebar
         addEventSidebarOpen={props.addEventSidebarOpen}
         handleAddEventSidebarToggle={handleAddEventSidebarToggleInternal}
+        initialStartDate={prefilledAddSlot?.start || null}
+        initialEndDate={prefilledAddSlot?.end || null}
       />
       <AsignarLaboratoristaModal
         open={asignarLaboratoristaOpen}
@@ -4610,6 +4680,34 @@ console.log('🔍 Permisos agenda:', {
           <ListItemText>
             Agenda Diaria Laboratorista
           </ListItemText>
+        </MenuItem>
+      </Menu>
+      <Menu
+        open={Boolean(slotMenuState)}
+        onClose={handleSlotMenuClose}
+        anchorReference='anchorPosition'
+        anchorPosition={slotMenuState ? { top: slotMenuState.mouseY, left: slotMenuState.mouseX } : undefined}
+      >
+        {slotMenuState && (
+          <Box sx={{ px: 2, py: 0.75, borderBottom: '1px solid', borderColor: 'divider' }}>
+            <Typography variant='caption' color='text.secondary' sx={{ display: 'block', fontWeight: 600 }}>
+              {slotMenuState.start.toLocaleDateString('es-CL', {
+                weekday: 'short',
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric'
+              })}
+              {slotMenuState.allDay
+                ? ' · Sin horario'
+                : ` · ${formatEventTime(slotMenuState.start)} - ${formatEventTime(slotMenuState.end)}`}
+            </Typography>
+          </Box>
+        )}
+        <MenuItem onClick={handleCreateVisitaFromSlot} data-testid='slot-menu-create-visita'>
+          <ListItemIcon>
+            <i className='ri-add-circle-line' style={{ fontSize: '1.25rem' }}></i>
+          </ListItemIcon>
+          <ListItemText>Crear visita</ListItemText>
         </MenuItem>
       </Menu>
 

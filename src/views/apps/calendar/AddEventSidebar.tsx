@@ -102,6 +102,8 @@ const addBusinessDays = (date: Date, businessDays: number): Date => {
 interface AddEventSidebarProps {
   addEventSidebarOpen: boolean
   handleAddEventSidebarToggle: () => void
+  initialStartDate?: Date | null
+  initialEndDate?: Date | null
 }
 
 interface FormData {
@@ -266,7 +268,12 @@ const initialData: FormData = {
   estado: 'CREADA'
 }
 
-const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: AddEventSidebarProps) => {
+const AddEventSidebar = ({
+  addEventSidebarOpen,
+  handleAddEventSidebarToggle,
+  initialStartDate,
+  initialEndDate
+}: AddEventSidebarProps) => {
   const [formData, setFormData] = useState<FormData>(initialData)
   const [estado, setEstado] = useState('CREADA')
   const [editandoEstado, setEditandoEstado] = useState(false)
@@ -363,6 +370,17 @@ const AddEventSidebar = ({ addEventSidebarOpen, handleAddEventSidebarToggle }: A
     d.setHours(0, 0, 0, 0);
     return d;
   });
+
+  // Precargar fecha y hora cuando se abre desde un bloque horario del calendario
+  useEffect(() => {
+    if (!addEventSidebarOpen || !initialStartDate) return
+    const start = new Date(initialStartDate)
+    start.setSeconds(0, 0)
+    const end = initialEndDate ? new Date(initialEndDate) : new Date(start)
+    end.setSeconds(0, 0)
+    setFechaInicio(start)
+    setFechaFin(end)
+  }, [addEventSidebarOpen, initialStartDate, initialEndDate])
 
 
 

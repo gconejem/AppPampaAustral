@@ -16,7 +16,6 @@ import type { CalendarColors, CalendarType, ServicioTerreno } from '@/types/apps
 // Component Imports
 import Calendar from './Calendar'
 import SidebarLeft from './SidebarLeft'
-import AddEventSidebar from './AddEventSidebar'
 import { REGIONES_CHILE } from '@/data/clientData'
 
 // CalendarColors Object
@@ -250,10 +249,6 @@ const AppCalendar = () => {
           onDateRangeChange={handleRangeSelect}
         />
       </div>
-      <AddEventSidebar
-        addEventSidebarOpen={addEventSidebarOpen}
-        handleAddEventSidebarToggle={handleAddEventSidebarToggle}
-      />
     </>
   )
 }
