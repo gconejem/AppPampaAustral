@@ -21,7 +21,7 @@ import ListItemText from '@mui/material/ListItemText'
 import Typography from '@mui/material/Typography'
 
 import FullCalendar from '@fullcalendar/react'
-import type { EventInput, CalendarOptions, DayHeaderContentArg } from '@fullcalendar/core'
+import type { EventInput, CalendarOptions, DayHeaderContentArg, EventContentArg } from '@fullcalendar/core'
 import listPlugin from '@fullcalendar/list'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
@@ -65,20 +65,6 @@ type StatusFiltersType = Record<StatusType, boolean> & { TODOS: boolean }
 // Tipos para los filtros visibles
 type VisibleStatusType = 'CREADA' | 'AGENDADA' | 'COMPLETADA' | 'SUSPENDIDA' | 'SUSPENDIDA_TERRENO' | 'ELIMINADA'
 type VisibleStatusFiltersType = Record<VisibleStatusType, boolean> & { TODOS: boolean }
-
-interface EventInfo {
-  event: {
-    id: string | number
-    title: string
-    start: Date
-    end: Date
-    extendedProps: any
-  }
-  view: {
-    type: string
-  }
-  timeText: string
-}
 
 interface HeaderInfo {
   el: HTMLElement
@@ -354,9 +340,14 @@ console.log('🔍 Permisos agenda:', {
   const formatVisitasCount = (count: number): string => `${count} ${count === 1 ? 'visita' : 'visitas'}`
 
   // Helper function to format time for events
-  const formatEventTime = (date: Date): string => {
+  const formatEventTime = (date?: Date | null): string => {
     if (!date || isNaN(date.getTime())) return ''
     return date.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false })
+  }
+
+  // Helper function to get laboratorista display name
+  const getLaboratoristaDisplayName = (asignado: any): string => {
+    return asignado?.user?.name || asignado?.user?.nombre || asignado?.nombre || asignado?.name || 'Laboratorista'
   }
 
   // Helper function to get laboratorista initials
@@ -371,6 +362,23 @@ console.log('🔍 Permisos agenda:', {
   const formatStatusForDisplay = (status: string): string => {
     if (!status) return 'AGENDADA'
     return status.replace(/_/g, ' ')
+  }
+
+  const formatStatusBadgeLabel = (status?: string): string => {
+    const labels: Record<string, string> = {
+      CREADA: 'Creada',
+      AGENDADA: 'Agendada',
+      COMPLETADA: 'Completada',
+      SUSPENDIDA: 'Suspendida',
+      SUSPENDIDA_TERRENO: 'Suspendida Terreno',
+      ELIMINADA: 'Eliminada',
+      EN_REVISION: 'En Revisión',
+      ANULADA: 'Anulada',
+      RECIBIDA_OK: 'Recibida OK',
+      CODIFICADA: 'Codificada'
+    }
+    const key = status || 'AGENDADA'
+    return labels[key] || formatStatusForDisplay(key)
   }
 
   // Solo CREADA y AGENDADA permiten asignar laboratorista (y reprogramar)
@@ -549,13 +557,14 @@ console.log('🔍 Permisos agenda:', {
   }
 
   // Función para abrir el menú de opciones desde las vistas de semana/día
-  const openEventMenu = useCallback((eventId: string) => {
+  const openEventMenu = useCallback((eventId: string, anchorEl?: HTMLElement | null) => {
     setSelectedEventId(eventId)
     const targetEvent = events.find(event => String(event.id) === String(eventId))
     setSelectedEventEstado(targetEvent?.extendedProps?.estado || 'AGENDADA')
 
     // Buscar el botón que fue clickeado
-    const menuButton = document.querySelector(`[data-event-id="${eventId}"] .event-menu-button`) as HTMLElement | null
+    const menuButton =
+      anchorEl || (document.querySelector(`[data-event-id="${eventId}"] .event-menu-button`) as HTMLElement | null)
     if (menuButton) {
       setEventMenuAnchorEl(menuButton)
     } else {
@@ -1045,6 +1054,37 @@ console.log('🔍 Permisos agenda:', {
       return statusFilters[eventStatus as StatusType]
     })
   }, [baseFilteredEvents, statusFilters, activeKpiFilter])
+
+  const calendarEvents = useMemo<EventInput[]>(() => {
+    if (currentView === 'listMonth') return []
+    return filteredEvents.map(event => {
+      const sinHorario = isEventoSinHorario(event)
+      if (!sinHorario) {
+        return {
+          ...event,
+          allDay: false,
+          extendedProps: {
+            ...event.extendedProps,
+            sinHorario: false
+          }
+        }
+      }
+      const startDate = event.start instanceof Date ? event.start : new Date(event.start as string)
+      const dateStr = !isNaN(startDate.getTime()) ? formatDateToString(startDate) : (event.start as string)
+      return {
+        ...event,
+        start: dateStr,
+        end: undefined,
+        allDay: true,
+        extendedProps: {
+          ...event.extendedProps,
+          sinHorario: true,
+          originalStart: event.start,
+          originalEnd: event.end
+        }
+      }
+    })
+  }, [currentView, filteredEvents])
 
   const visitCountsByDate = useMemo<Map<string, number>>(() => {
     const counts = new Map<string, number>()
@@ -1904,10 +1944,14 @@ console.log('🔍 Permisos agenda:', {
   }
 
   const calendarOptions: CalendarOptions = {
-    events: currentView === 'listMonth' ? [] : filteredEvents,
+    events: calendarEvents,
     plugins: [interactionPlugin, dayGridPlugin, timeGridPlugin, listPlugin],
     initialView: currentView,
     locale: esLocale,
+    allDaySlot: true,
+    allDayText: 'Sin horario',
+    scrollTime: '07:00:00',
+    slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
     buttonText: {
       today: 'Hoy',
       month: 'Mes',
@@ -1930,7 +1974,7 @@ console.log('🔍 Permisos agenda:', {
         dayMaxEvents: 2
       },
       timeGrid: {
-        dayMaxEvents: true
+        dayMaxEvents: false
       },
       dayGrid: {
         dayMaxEvents: true
@@ -2359,7 +2403,7 @@ console.log('🔍 Permisos agenda:', {
       }
       return arg.text
     },
-    eventContent: (info: EventInfo) => {
+    eventContent: (info: EventContentArg) => {
       // Si estamos en la vista de lista, no aplicamos ningún estilo especial
       if (info.view.type === 'listMonth') {
         return { html: '' }
@@ -2370,7 +2414,8 @@ console.log('🔍 Permisos agenda:', {
       // Para la vista mensual (incluyendo el popover de "más eventos")
       if (info.view.type === 'dayGridMonth') {
         // Formatear la hora de manera más limpia
-        const timeText = info.timeText ? info.timeText.replace(/\s/g, '') : ''
+        const isSinHorarioEvent = Boolean(info.event.extendedProps?.sinHorario || info.event.allDay)
+        const timeText = isSinHorarioEvent ? 'Sin horario' : info.timeText ? info.timeText.replace(/\s/g, '') : ''
         const numeroObra = info.event.extendedProps?.obra?.numeroObra || ''
         const cliente = info.event.extendedProps?.cliente?.nombreCliente || ''
         const comuna = info.event.extendedProps?.comuna || ''
@@ -2411,11 +2456,87 @@ console.log('🔍 Permisos agenda:', {
         }
       }
 
+      if (
+        (info.view.type === 'timeGridWeek' || info.view.type === 'timeGridDay') &&
+        (info.event.allDay || info.event.extendedProps?.sinHorario)
+      ) {
+        const eventId = String(info.event.id)
+        const estado = info.event.extendedProps?.estado || 'AGENDADA'
+        const statusColor = statusColors[estado as StatusType] || statusColors.AGENDADA
+        const numeroObra = info.event.extendedProps?.obra?.numeroObra || ''
+        const cliente = info.event.extendedProps?.cliente?.nombreCliente || ''
+        const titulo = numeroObra && cliente ? `${numeroObra} - ${cliente}` : numeroObra || cliente || 'Sin Cliente'
+        const comuna = info.event.extendedProps?.comuna || ''
+        const asignados: any[] = info.event.extendedProps?.asignados || []
+        const hasAsignados = asignados.length > 0
+        const primerLabNombre = hasAsignados ? getLaboratoristaDisplayName(asignados[0]) : 'Sin asignar'
+        const labKey = hasAsignados
+          ? String(asignados[0]?.user?.id || asignados[0]?.userId || asignados[0]?.id || primerLabNombre)
+          : ''
+        const labDotColor = hasAsignados ? getLabDotColor(labKey) : '#9e9e9e'
+        const labDisplayText =
+          asignados.length > 1 ? `${primerLabNombre} +${asignados.length - 1}` : primerLabNombre
+        const labTooltip = hasAsignados ? asignados.map(getLaboratoristaDisplayName).join(', ') : 'Sin asignar'
+        return (
+          <div
+            className='fc-sin-horario-card'
+            data-event-id={eventId}
+            data-testid={`agenda-sin-horario-card-${eventId}`}
+            style={{ borderLeftColor: statusColor }}
+          >
+            <div className='fc-sin-horario-header'>
+              <span className='fc-sin-horario-label'>Sin horario</span>
+              <button
+                type='button'
+                className='event-menu-button fc-sin-horario-menu-btn'
+                title='Opciones'
+                aria-label='Opciones'
+                onClick={e => {
+                  e.stopPropagation()
+                  e.preventDefault()
+                  openEventMenu(eventId, e.currentTarget)
+                }}
+              >
+                <svg viewBox='0 0 24 24' style={{ width: '13px', height: '13px' }}>
+                  <path
+                    fill='currentColor'
+                    d='M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z'
+                  />
+                </svg>
+              </button>
+            </div>
+            <div className='fc-sin-horario-title' title={titulo}>
+              {titulo}
+            </div>
+            {comuna && (
+              <div className='fc-sin-horario-comuna' title={comuna}>
+                {comuna}
+              </div>
+            )}
+            <div className='fc-sin-horario-footer'>
+              <div className='fc-sin-horario-lab' title={labTooltip}>
+                <span className='fc-sin-horario-lab-dot' style={{ backgroundColor: labDotColor }} />
+                <span className={`fc-sin-horario-lab-name${hasAsignados ? '' : ' fc-sin-horario-lab-empty'}`}>
+                  {labDisplayText}
+                </span>
+              </div>
+              <span
+                className='fc-sin-horario-status'
+                style={{ backgroundColor: alpha(statusColor, 0.14), color: statusColor }}
+              >
+                <span className='fc-sin-horario-status-dot' style={{ backgroundColor: statusColor }} />
+                {formatStatusBadgeLabel(estado)}
+              </span>
+            </div>
+          </div>
+        )
+      }
+
       // Para vista semanal - ocupar todo el espacio disponible con menú de opciones
       if (info.view.type === 'timeGridWeek') {
         // Obtener datos del evento
-        const horaInicio = formatEventTime(info.event.start)
-        const horaFin = formatEventTime(info.event.end)
+        const horaInicio = info.event.start ? formatEventTime(info.event.start) : ''
+        const horaFin = info.event.end ? formatEventTime(info.event.end) : ''
         const estado = info.event.extendedProps?.estado || 'AGENDADA'
         const numeroObra = info.event.extendedProps?.obra?.numeroObra || ''
         const cliente = info.event.extendedProps?.cliente?.nombreCliente || ''
@@ -2557,8 +2678,8 @@ console.log('🔍 Permisos agenda:', {
       // Para vista de día - ocupar todo el espacio disponible con menú de opciones
       if (info.view.type === 'timeGridDay') {
         // Obtener datos del evento
-        const horaInicio = formatEventTime(info.event.start)
-        const horaFin = formatEventTime(info.event.end)
+        const horaInicio = info.event.start ? formatEventTime(info.event.start) : ''
+        const horaFin = info.event.end ? formatEventTime(info.event.end) : ''
         const estado = info.event.extendedProps?.estado || 'AGENDADA'
         const numeroObra = info.event.extendedProps?.obra?.numeroObra || ''
         const cliente = info.event.extendedProps?.cliente?.nombreCliente || ''
@@ -2698,7 +2819,8 @@ console.log('🔍 Permisos agenda:', {
       }
 
       // Para otras vistas - mismo estilo que vista mensual
-      const timeText = info.timeText ? info.timeText.replace(/\s/g, '') : ''
+      const isSinHorarioEvent = Boolean(info.event.extendedProps?.sinHorario || info.event.allDay)
+      const timeText = isSinHorarioEvent ? 'Sin horario' : info.timeText ? info.timeText.replace(/\s/g, '') : ''
       const numeroObra = info.event.extendedProps?.obra?.numeroObra || ''
       const cliente = info.event.extendedProps?.cliente?.nombreCliente || ''
       const comuna = info.event.extendedProps?.comuna || ''
@@ -3537,11 +3659,11 @@ console.log('🔍 Permisos agenda:', {
               }
             },
             // Eliminar hover gris en eventos de todas las vistas y agregar cursor pointer
-            '& .fc-daygrid-event:hover, & .fc-timegrid-event:hover': {
+            '& .fc-daygrid-event:hover, & .fc-timegrid-event:hover, & .fc-h-event:hover': {
               backgroundColor: 'transparent !important',
               cursor: 'pointer !important'
             },
-            '& .fc-daygrid-event, & .fc-timegrid-event': {
+            '& .fc-daygrid-event, & .fc-timegrid-event, & .fc-h-event': {
               backgroundColor: 'transparent !important',
               border: 'none !important',
               marginBottom: '1px !important',
@@ -3598,6 +3720,257 @@ console.log('🔍 Permisos agenda:', {
               borderRadius: '0 !important',
               height: '100% !important',
               width: '100% !important'
+            },
+            // Sección superior "Sin horario" (allDay) en vistas de semana y día
+            '& .fc-timegrid .fc-timegrid-axis.fc-scrollgrid-shrink .fc-timegrid-axis-frame': {
+              padding: '8px 4px',
+              alignItems: 'center',
+              justifyContent: 'center'
+            },
+            '& .fc-timegrid .fc-timegrid-axis.fc-scrollgrid-shrink .fc-timegrid-axis-cushion': {
+              textTransform: 'none !important',
+              textAlign: 'center',
+              whiteSpace: 'normal !important',
+              fontSize: '0.72rem',
+              fontWeight: 500,
+              lineHeight: 1.25,
+              color: 'var(--mui-palette-text-secondary) !important'
+            },
+            '& .fc-timegrid .fc-daygrid-body table': {
+              tableLayout: 'fixed !important'
+            },
+            '& .fc-timegrid .fc-daygrid-day': {
+              padding: '0 !important',
+              verticalAlign: 'top'
+            },
+            '& .fc-timegrid .fc-daygrid-day-frame': {
+              padding: '4px !important',
+              minHeight: '42px',
+              overflow: 'hidden'
+            },
+            '& .fc-timegrid .fc-daygrid-day-top, & .fc-timegrid .fc-daygrid-day-bottom': {
+              display: 'none !important',
+              margin: '0 !important'
+            },
+            '& .fc-timegrid .fc-daygrid-day-events': {
+              margin: '0 !important',
+              padding: '0 !important',
+              minHeight: '34px !important',
+              maxHeight: '168px',
+              overflowY: 'auto',
+              overflowX: 'hidden',
+              boxSizing: 'border-box',
+              scrollbarWidth: 'thin',
+              '&::-webkit-scrollbar': {
+                width: '5px',
+                height: '5px'
+              },
+              '&::-webkit-scrollbar-thumb': {
+                backgroundColor: 'rgba(0, 0, 0, 0.22)',
+                borderRadius: '4px'
+              },
+              '&::before, &::after': {
+                display: 'none !important',
+                content: 'none'
+              }
+            },
+            '& .fc-timeGridWeek-view .fc-daygrid-day-events': {
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4px',
+              paddingRight: '2px !important'
+            },
+            '& .fc-timeGridWeek-view .fc-daygrid-event-harness': {
+              width: '100%',
+              flexShrink: 0
+            },
+            '& .fc-timeGridDay-view .fc-daygrid-day-events': {
+              display: 'flex',
+              flexDirection: 'row',
+              flexWrap: 'wrap',
+              alignItems: 'stretch',
+              gap: '6px',
+              maxHeight: '184px'
+            },
+            '& .fc-timeGridDay-view .fc-daygrid-event-harness': {
+              flex: '0 1 225px',
+              minWidth: 'min(185px, 100%)',
+              maxWidth: '260px'
+            },
+            '& .fc-timegrid .fc-daygrid-event-harness': {
+              margin: '0 !important',
+              minWidth: 0,
+              maxWidth: '100%'
+            },
+            '& .fc .fc-timegrid .fc-daygrid-event, & .fc .fc-timegrid .fc-daygrid-event-harness .fc-event, & .fc .fc-timegrid .fc-daygrid-event-harness:not(:last-of-type) .fc-event, & .fc .fc-timegrid .fc-h-event': {
+              margin: '0 !important',
+              marginBottom: '0 !important',
+              padding: '0 !important',
+              border: 'none !important',
+              backgroundColor: 'transparent !important',
+              borderRadius: '6px !important',
+              width: '100%',
+              height: '100%',
+              display: 'block'
+            },
+            '& .fc-timegrid .fc-daygrid-event .fc-event-main': {
+              padding: '0 !important',
+              width: '100%',
+              height: '100%'
+            },
+            '& .fc-sin-horario-card': {
+              backgroundColor: 'var(--mui-palette-background-paper)',
+              border: '1px solid var(--mui-palette-divider)',
+              borderLeftWidth: '3px',
+              borderLeftStyle: 'solid',
+              borderRadius: '6px',
+              padding: '4px 6px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1px',
+              width: '100%',
+              height: '100%',
+              minWidth: 0,
+              boxSizing: 'border-box',
+              boxShadow: '0 1px 2px rgba(0, 0, 0, 0.05)',
+              color: 'var(--mui-palette-text-primary)',
+              transition: 'box-shadow 0.15s ease',
+              '&:hover': {
+                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.1)'
+              }
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-card': {
+              padding: '6px 9px',
+              gap: '3px'
+            },
+            '& .fc-sin-horario-header': {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '4px',
+              minWidth: 0
+            },
+            '& .fc-sin-horario-label': {
+              fontSize: '0.66rem',
+              fontWeight: 700,
+              lineHeight: 1.2,
+              color: 'var(--mui-palette-text-primary)',
+              whiteSpace: 'nowrap'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-label': {
+              fontSize: '0.73rem'
+            },
+            '& .fc-sin-horario-menu-btn': {
+              width: '18px',
+              height: '18px',
+              borderRadius: '50%',
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--mui-palette-text-secondary)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              padding: 0,
+              flexShrink: 0,
+              pointerEvents: 'auto !important',
+              transition: 'background-color 0.15s ease, color 0.15s ease',
+              '&:hover': {
+                backgroundColor: 'var(--mui-palette-action-hover)',
+                color: 'var(--mui-palette-text-primary)'
+              }
+            },
+            '& .fc-sin-horario-title': {
+              fontSize: '0.68rem',
+              fontWeight: 600,
+              lineHeight: 1.2,
+              color: 'var(--mui-palette-text-primary)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-title': {
+              fontSize: '0.75rem',
+              lineHeight: 1.25
+            },
+            '& .fc-sin-horario-comuna': {
+              fontSize: '0.64rem',
+              fontWeight: 400,
+              lineHeight: 1.2,
+              color: 'var(--mui-palette-text-secondary)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-comuna': {
+              fontSize: '0.71rem'
+            },
+            '& .fc-sin-horario-footer': {
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '4px',
+              marginTop: '2px',
+              minWidth: 0
+            },
+            '& .fc-sin-horario-lab': {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              minWidth: 0,
+              overflow: 'hidden',
+              flex: '1 1 auto'
+            },
+            '& .fc-sin-horario-lab-dot': {
+              width: '6px',
+              height: '6px',
+              borderRadius: '50%',
+              flexShrink: 0
+            },
+            '& .fc-sin-horario-lab-name': {
+              fontSize: '0.62rem',
+              fontWeight: 500,
+              lineHeight: 1.2,
+              color: 'var(--mui-palette-text-primary)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            },
+            '& .fc-sin-horario-lab-empty': {
+              color: 'var(--mui-palette-text-secondary)'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-lab-name': {
+              fontSize: '0.69rem'
+            },
+            '& .fc-sin-horario-status': {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '3px',
+              padding: '1px 5px',
+              borderRadius: '10px',
+              fontSize: '0.6rem',
+              fontWeight: 600,
+              lineHeight: 1.2,
+              flexShrink: 0,
+              whiteSpace: 'nowrap'
+            },
+            '& .fc-timeGridDay-view .fc-sin-horario-status': {
+              fontSize: '0.67rem',
+              padding: '1px 6px',
+              lineHeight: 1.25
+            },
+            '& .fc-sin-horario-status-dot': {
+              width: '5px',
+              height: '5px',
+              borderRadius: '50%',
+              flexShrink: 0
+            },
+            '@media (max-width: 600px)': {
+              '& .fc-timeGridDay-view .fc-daygrid-event-harness': {
+                flex: '1 1 100%',
+                minWidth: 0,
+                maxWidth: '100%'
+              }
             }
           })}>
             {/* Cabecera principal: título, tarjetas KPI y controles */}
