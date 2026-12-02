@@ -22,7 +22,7 @@ import ListItemText from '@mui/material/ListItemText'
 import Typography from '@mui/material/Typography'
 
 import FullCalendar from '@fullcalendar/react'
-import type { EventInput, CalendarOptions, DayHeaderContentArg, EventContentArg } from '@fullcalendar/core'
+import type { EventInput, CalendarOptions, DayHeaderContentArg, EventContentArg, FormatterInput } from '@fullcalendar/core'
 import listPlugin from '@fullcalendar/list'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
@@ -1342,17 +1342,17 @@ console.log('🔍 Permisos agenda:', {
   //   }, 100)
   // }, [statusFilters]) // Solo cuando cambien los filtros de estado
 
-  // Navegar el calendario cuando cambie la fecha seleccionada
+  // Navegar el calendario cuando cambie la fecha seleccionada o el inicio del rango
   useEffect(() => {
-    if (props.selectedDate && calendarRef.current) {
+    const targetDate = props.selectedDate || props.selectedDateRange?.start
+    if (targetDate && calendarRef.current) {
       const calendarApi = calendarRef.current.getApi()
-      calendarApi.gotoDate(props.selectedDate)
-
+      calendarApi.gotoDate(targetDate)
       // Limpiar eventos seleccionados cuando cambia la fecha
       setSelectedEvents([])
       setSelectAll(false)
     }
-  }, [props.selectedDate])
+  }, [props.selectedDate, props.selectedDateRange?.start])
 
   // Actualizar la fecha inicial del calendario cuando cambien las fechas seleccionadas
   useEffect(() => {
@@ -2142,6 +2142,38 @@ console.log('🔍 Permisos agenda:', {
     return buf
   }
 
+  const formatDateRangeTitle = (start: Date, end: Date): string => {
+    const first = new Date(start)
+    const second = new Date(end)
+    if (isNaN(first.getTime()) || isNaN(second.getTime())) return ''
+    const [startDate, endDate] = first <= second ? [first, second] : [second, first]
+    const sameYear = startDate.getFullYear() === endDate.getFullYear()
+    const sameMonth = sameYear && startDate.getMonth() === endDate.getMonth()
+    const sameDay = sameMonth && startDate.getDate() === endDate.getDate()
+    const longMonth = (d: Date) => d.toLocaleDateString('es-ES', { month: 'long' })
+    const shortMonth = (d: Date) => d.toLocaleDateString('es-ES', { month: 'short' }).replace('.', '')
+    if (sameDay) {
+      return `${startDate.getDate()} de ${longMonth(startDate)} de ${startDate.getFullYear()}`
+    }
+    if (sameMonth) {
+      return `${startDate.getDate()} – ${endDate.getDate()} de ${longMonth(startDate)} de ${startDate.getFullYear()}`
+    }
+    if (sameYear) {
+      return `${startDate.getDate()} ${shortMonth(startDate)} – ${endDate.getDate()} ${shortMonth(endDate)} de ${startDate.getFullYear()}`
+    }
+    return `${startDate.getDate()} ${shortMonth(startDate)} ${startDate.getFullYear()} – ${endDate.getDate()} ${shortMonth(endDate)} ${endDate.getFullYear()}`
+  }
+
+  const selectedRangeTitle = useMemo(() => {
+    if (!props.selectedDateRange?.start || !props.selectedDateRange?.end) return null
+    return formatDateRangeTitle(props.selectedDateRange.start, props.selectedDateRange.end)
+  }, [props.selectedDateRange])
+
+  const listMonthTitleFormat = useMemo<FormatterInput | undefined>(() => {
+    if (!selectedRangeTitle) return undefined
+    return () => selectedRangeTitle
+  }, [selectedRangeTitle])
+
   const handleTodayClick = () => {
     const today = new Date()
     if (props.onDateRangeChange) {
@@ -2194,6 +2226,7 @@ console.log('🔍 Permisos agenda:', {
         dayMaxEvents: true
       },
       listMonth: {
+        titleFormat: listMonthTitleFormat,
         listDayFormat: { weekday: 'long', day: 'numeric', month: 'long' },
         listDaySideFormat: { year: 'numeric' },
         displayEventTime: false,
