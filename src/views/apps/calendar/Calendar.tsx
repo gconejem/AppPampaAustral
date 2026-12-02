@@ -245,6 +245,16 @@ console.log('🔍 Permisos agenda:', {
     return props.selectedDate || (props.selectedDateRange?.start || new Date())
   })
   const [visibleDateRange, setVisibleDateRange] = useState<{ start: Date; end: Date } | null>(null)
+  const prevViewTypeRef = useRef<string>('listMonth')
+  const skipNextGotoDateRef = useRef<boolean>(false)
+  const selectedDateRangeRef = useRef(props.selectedDateRange)
+  selectedDateRangeRef.current = props.selectedDateRange
+  const currentCalendarDateRef = useRef(currentCalendarDate)
+  currentCalendarDateRef.current = currentCalendarDate
+  const onDateRangeChangeRef = useRef(props.onDateRangeChange)
+  onDateRangeChangeRef.current = props.onDateRangeChange
+  const onDateChangeRef = useRef(props.onDateChange)
+  onDateChangeRef.current = props.onDateChange
 
   const { enqueueSnackbar } = useSnackbar()
 
@@ -1344,6 +1354,10 @@ console.log('🔍 Permisos agenda:', {
 
   // Navegar el calendario cuando cambie la fecha seleccionada o el inicio del rango
   useEffect(() => {
+    if (skipNextGotoDateRef.current) {
+      skipNextGotoDateRef.current = false
+      return
+    }
     const targetDate = props.selectedDate || props.selectedDateRange?.start
     if (targetDate && calendarRef.current) {
       const calendarApi = calendarRef.current.getApi()
@@ -2174,12 +2188,69 @@ console.log('🔍 Permisos agenda:', {
     return () => selectedRangeTitle
   }, [selectedRangeTitle])
 
+  const syncRangeFromView = (view: { currentStart: Date; currentEnd: Date }) => {
+    const start = new Date(view.currentStart.getFullYear(), view.currentStart.getMonth(), view.currentStart.getDate())
+    const end = new Date(view.currentEnd.getFullYear(), view.currentEnd.getMonth(), view.currentEnd.getDate() - 1)
+    skipNextGotoDateRef.current = true
+    if (onDateRangeChangeRef.current) {
+      onDateRangeChangeRef.current(start, end)
+    } else if (onDateChangeRef.current) {
+      onDateChangeRef.current(start)
+    }
+  }
+
+  const shiftDateRangeForList = (direction: -1 | 1) => {
+    const currentRange = selectedDateRangeRef.current
+    const baseStart = currentRange?.start ? new Date(currentRange.start) : new Date(currentCalendarDateRef.current)
+    const baseEnd = currentRange?.end ? new Date(currentRange.end) : new Date(baseStart)
+    const startNorm = new Date(baseStart.getFullYear(), baseStart.getMonth(), baseStart.getDate())
+    const endNorm = new Date(baseEnd.getFullYear(), baseEnd.getMonth(), baseEnd.getDate())
+    const isFullMonth =
+      startNorm.getDate() === 1 &&
+      endNorm.getFullYear() === startNorm.getFullYear() &&
+      endNorm.getMonth() === startNorm.getMonth() &&
+      endNorm.getDate() === new Date(startNorm.getFullYear(), startNorm.getMonth() + 1, 0).getDate()
+    let newStart: Date
+    let newEnd: Date
+    if (isFullMonth) {
+      newStart = new Date(startNorm.getFullYear(), startNorm.getMonth() + direction, 1)
+      newEnd = new Date(newStart.getFullYear(), newStart.getMonth() + 1, 0)
+    } else {
+      const spanDays = Math.max(1, Math.round((endNorm.getTime() - startNorm.getTime()) / (1000 * 60 * 60 * 24)) + 1)
+      newStart = new Date(startNorm.getFullYear(), startNorm.getMonth(), startNorm.getDate() + direction * spanDays)
+      newEnd = new Date(endNorm.getFullYear(), endNorm.getMonth(), endNorm.getDate() + direction * spanDays)
+    }
+    if (onDateRangeChangeRef.current) {
+      onDateRangeChangeRef.current(newStart, newEnd)
+    } else if (onDateChangeRef.current) {
+      onDateChangeRef.current(newStart)
+    }
+    if (calendarRef.current) {
+      calendarRef.current.getApi().gotoDate(newStart)
+    }
+  }
+
+  const handleNavigatePeriod = (direction: -1 | 1) => {
+    if (!calendarRef.current) return
+    const calendarApi = calendarRef.current.getApi()
+    if (calendarApi.view.type === 'listMonth') {
+      shiftDateRangeForList(direction)
+      return
+    }
+    if (direction < 0) {
+      calendarApi.prev()
+    } else {
+      calendarApi.next()
+    }
+    syncRangeFromView(calendarApi.view)
+  }
+
   const handleTodayClick = () => {
     const today = new Date()
-    if (props.onDateRangeChange) {
-      props.onDateRangeChange(today, today)
-    } else if (props.onDateChange) {
-      props.onDateChange(today)
+    if (onDateRangeChangeRef.current) {
+      onDateRangeChangeRef.current(today, today)
+    } else if (onDateChangeRef.current) {
+      onDateChangeRef.current(today)
     }
     if (calendarRef.current) {
       calendarRef.current.getApi().today()
@@ -2211,9 +2282,15 @@ console.log('🔍 Permisos agenda:', {
     },
     datesSet: dateInfo => {
       // Sincronizar vista y fecha actual del calendario cuando el usuario navega o cambia de vista
-      setCurrentView(dateInfo.view.type)
+      const previousView = prevViewTypeRef.current
+      const nextView = dateInfo.view.type
+      prevViewTypeRef.current = nextView
+      setCurrentView(nextView)
       setCurrentCalendarDate(dateInfo.view.calendar.getDate() || dateInfo.view.currentStart)
       setVisibleDateRange({ start: dateInfo.start, end: dateInfo.end })
+      if (previousView !== nextView && nextView !== 'listMonth') {
+        syncRangeFromView(dateInfo.view)
+      }
     },
     views: {
       dayGridMonth: {
@@ -4278,6 +4355,14 @@ console.log('🔍 Permisos agenda:', {
               ref={calendarRef}
               {...calendarOptions}
               customButtons={{
+                prev: {
+                  hint: 'Anterior',
+                  click: () => handleNavigatePeriod(-1)
+                },
+                next: {
+                  hint: 'Siguiente',
+                  click: () => handleNavigatePeriod(1)
+                },
                 addEventButton: {
                   text: 'Agregar Evento',
                   click: handleAddEventSidebarToggleInternal
