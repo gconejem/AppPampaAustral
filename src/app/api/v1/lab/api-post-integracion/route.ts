@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
+import { queueVisitCompletionEmail } from '@/lib/visit-email'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -438,6 +439,14 @@ export async function POST(request: Request) {
         const hasComprobante = Boolean(horaLlegada || horaSalida || movilizacion || kmAdicionales)
 
         try {
+          const agendaAnterior = await prisma.agenda.findUnique({
+            where: { id: agendaId },
+            select: { comprobanteVisitaJSON: true }
+          })
+          const comprobanteAnterior = agendaAnterior?.comprobanteVisitaJSON &&
+            typeof agendaAnterior.comprobanteVisitaJSON === 'object'
+            ? agendaAnterior.comprobanteVisitaJSON as Record<string, any>
+            : {}
           const agenda = await prisma.agenda.update({
             where: { id: agendaId },
             data: {
@@ -453,12 +462,18 @@ export async function POST(request: Request) {
                   }
                 : {}),
               // Guardamos siempre el JSON para trazabilidad
-              comprobanteVisitaJSON: item
+              comprobanteVisitaJSON: {
+                ...item,
+                ...(comprobanteAnterior.notificacionEmail
+                  ? { notificacionEmail: comprobanteAnterior.notificacionEmail }
+                  : {})
+              }
             }
           })
 
           console.error('[lab/api-post-integracion] UpdateLBRUTAS updated agendaId:', agendaId, 'hasComprobante:', hasComprobante)
           agendasActualizadas.push(agenda)
+          if (hasComprobante) queueVisitCompletionEmail(agendaId)
         } catch (e: any) {
           const msg = String(e?.message || e)
           console.error('[lab/api-post-integracion] UpdateLBRUTAS error agendaId:', agendaId, msg)
