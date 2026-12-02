@@ -688,6 +688,18 @@ console.log('🔍 Permisos agenda:', {
       props.handleAddEventSidebarToggle()
     }
   }
+  const openAddEventForDay = (date: Date) => {
+    if (soloLectura) return
+    const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0)
+    const dayEnd = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0)
+    setSlotMenuState(null)
+    setPrefilledAddSlot({ start: dayStart, end: dayEnd })
+    if (!props.addEventSidebarOpen) {
+      props.handleAddEventSidebarToggle()
+    }
+  }
+  const openAddEventForDayRef = useRef(openAddEventForDay)
+  openAddEventForDayRef.current = openAddEventForDay
 
   const handleEventMenuClose = () => {
     setEventMenuAnchorEl(null)
@@ -2702,8 +2714,15 @@ console.log('🔍 Permisos agenda:', {
       }
     },
     dateClick(info) {
+      if (info.view.type === 'dayGridMonth') {
+        const target = info.jsEvent.target as HTMLElement | null
+        if (target?.closest('.fc-event, .fc-daygrid-day-number, .fc-more-link, .fc-day-add-btn, button')) return
+        const clickedDay = new Date(info.date.getFullYear(), info.date.getMonth(), info.date.getDate())
+        info.view.calendar.changeView('timeGridDay', clickedDay)
+        return
+      }
       if (soloLectura) return
-      const allowedViews = ['dayGridMonth', 'timeGridWeek', 'timeGridDay']
+      const allowedViews = ['timeGridWeek', 'timeGridDay']
       if (!allowedViews.includes(info.view.type)) return
       const target = info.jsEvent.target as HTMLElement | null
       if (target?.closest('.fc-event, .fc-daygrid-day-number, .fc-more-link, button')) return
@@ -2725,6 +2744,26 @@ console.log('🔍 Permisos agenda:', {
         end,
         allDay: info.allDay
       })
+    },
+    dayCellDidMount(info) {
+      if (info.view.type !== 'dayGridMonth') return
+      const topEl = info.el.querySelector('.fc-daygrid-day-top')
+      if (!topEl || topEl.querySelector('.fc-day-add-btn')) return
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'fc-day-add-btn'
+      btn.setAttribute('aria-label', 'Crear visita')
+      btn.title = 'Crear visita'
+      btn.innerHTML = '<i class="ri-add-line" aria-hidden="true"></i>'
+      btn.addEventListener('pointerdown', e => {
+        e.stopPropagation()
+      })
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        openAddEventForDayRef.current(info.date)
+      })
+      topEl.appendChild(btn)
     },
     viewDidMount(info) {
       // Actualizar la vista actual cuando cambia
@@ -3726,15 +3765,49 @@ console.log('🔍 Permisos agenda:', {
             '& .fc-timeGridWeek-view .fc-timegrid-slot, & .fc-timeGridDay-view .fc-timegrid-slot': {
               height: '6rem !important'
             },
+            '& .fc-dayGridMonth-view .fc-daygrid-day-frame': {
+              cursor: 'pointer',
+              transition: 'background-color 0.15s ease',
+              '&:hover': {
+                backgroundColor: alpha(theme.palette.primary.main, 0.04)
+              }
+            },
+            '& .fc-dayGridMonth-view .fc-daygrid-day-top': {
+              display: 'flex',
+              flexDirection: 'row !important',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              width: '100%'
+            },
+            '& .fc-dayGridMonth-view .fc-day-add-btn': {
+              display: soloLectura ? 'none' : 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '22px',
+              height: '22px',
+              padding: 0,
+              border: 'none',
+              borderRadius: '4px',
+              backgroundColor: 'transparent',
+              color: theme.palette.primary.main,
+              cursor: 'pointer',
+              opacity: 0,
+              pointerEvents: 'none',
+              transition: 'opacity 0.15s ease, background-color 0.15s ease',
+              '& i': {
+                fontSize: '0.95rem',
+                lineHeight: 1
+              },
+              '&:hover': {
+                backgroundColor: alpha(theme.palette.primary.main, 0.12)
+              }
+            },
+            '& .fc-dayGridMonth-view .fc-daygrid-day:hover .fc-day-add-btn, & .fc-dayGridMonth-view .fc-day-add-btn:focus-visible': {
+              opacity: 1,
+              pointerEvents: 'auto'
+            },
             ...(!soloLectura
               ? {
-                  '& .fc-dayGridMonth-view .fc-daygrid-day-frame': {
-                    cursor: 'pointer',
-                    transition: 'background-color 0.15s ease',
-                    '&:hover': {
-                      backgroundColor: alpha(theme.palette.primary.main, 0.04)
-                    }
-                  },
                   '& .fc-timeGridWeek-view .fc-timegrid-slot-lane, & .fc-timeGridDay-view .fc-timegrid-slot-lane': {
                     cursor: 'pointer',
                     transition: 'background-color 0.12s ease',
