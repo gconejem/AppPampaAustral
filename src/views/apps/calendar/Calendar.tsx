@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 
 import { alpha } from '@mui/material/styles'
 import Box from '@mui/material/Box'
@@ -20,7 +21,7 @@ import ListItemText from '@mui/material/ListItemText'
 import Typography from '@mui/material/Typography'
 
 import FullCalendar from '@fullcalendar/react'
-import type { EventInput, CalendarOptions } from '@fullcalendar/core'
+import type { EventInput, CalendarOptions, DayHeaderContentArg } from '@fullcalendar/core'
 import listPlugin from '@fullcalendar/list'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
@@ -93,8 +94,10 @@ interface SelectedEvent {
 
 const Calendar = (props: CalenderProps) => {
   const calendarRef = useRef<FullCalendar>(null)
+  const calendarContainerRef = useRef<HTMLDivElement | null>(null)
   const overflowTooltipRef = useRef<HTMLDivElement | null>(null)
   const listTooltipRef = useRef<HTMLDivElement | null>(null)
+  const [calendarSubheaderContainer, setCalendarSubheaderContainer] = useState<HTMLDivElement | null>(null)
   const [eventMenuAnchorEl, setEventMenuAnchorEl] = useState<null | HTMLElement>(null)
   const [bulkEditMenuAnchorEl, setBulkEditMenuAnchorEl] = useState<null | HTMLElement>(null)
   const [events, setEvents] = useState<EventInput[]>([])
@@ -176,6 +179,7 @@ console.log('🔍 Permisos agenda:', {
   const [currentCalendarDate, setCurrentCalendarDate] = useState<Date>(() => {
     return props.selectedDate || (props.selectedDateRange?.start || new Date())
   })
+  const [visibleDateRange, setVisibleDateRange] = useState<{ start: Date; end: Date } | null>(null)
 
   const { enqueueSnackbar } = useSnackbar()
 
@@ -341,6 +345,13 @@ console.log('🔍 Permisos agenda:', {
   const formatDateToString = (date: Date): string => {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
   }
+  const formatCalendarDayHeaderDate = (date: Date): string => {
+    const weekday = date.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')
+    const day = String(date.getDate()).padStart(2, '0')
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    return `${weekday}, ${day}-${month}`
+  }
+  const formatVisitasCount = (count: number): string => `${count} ${count === 1 ? 'visita' : 'visitas'}`
 
   // Helper function to format time for events
   const formatEventTime = (date: Date): string => {
@@ -1035,6 +1046,31 @@ console.log('🔍 Permisos agenda:', {
     })
   }, [baseFilteredEvents, statusFilters, activeKpiFilter])
 
+  const visitCountsByDate = useMemo<Map<string, number>>(() => {
+    const counts = new Map<string, number>()
+    filteredEvents.forEach(event => {
+      if (!event.start) return
+      const startDate = event.start instanceof Date ? event.start : new Date(event.start as string)
+      if (isNaN(startDate.getTime())) return
+      const dateKey = formatDateToString(startDate)
+      counts.set(dateKey, (counts.get(dateKey) || 0) + 1)
+    })
+    return counts
+  }, [filteredEvents])
+
+  const visibleViewVisitsCount = useMemo<number>(() => {
+    if (!visibleDateRange) return filteredEvents.length
+    const startKey = formatDateToString(visibleDateRange.start)
+    const endKey = formatDateToString(visibleDateRange.end)
+    let total = 0
+    visitCountsByDate.forEach((count, dateKey) => {
+      if (dateKey >= startKey && dateKey < endKey) {
+        total += count
+      }
+    })
+    return total
+  }, [filteredEvents.length, visitCountsByDate, visibleDateRange])
+
   // Limpiar eventos seleccionados cuando cambian las fechas, filtros o eventos
   useEffect(() => {
     if (props.selectedDate || (props.selectedDateRange && props.selectedDateRange.start && props.selectedDateRange.end)) {
@@ -1174,6 +1210,30 @@ console.log('🔍 Permisos agenda:', {
       })
     }
   }, [currentView])
+
+  useEffect(() => {
+    const root = calendarContainerRef.current
+    if (!root) {
+      setCalendarSubheaderContainer(null)
+      return
+    }
+    const fcEl = root.querySelector('.fc')
+    if (!fcEl) {
+      setCalendarSubheaderContainer(null)
+      return
+    }
+    fcEl.querySelectorAll(':scope > .fc-agenda-subheader-slot').forEach(el => el.remove())
+    const slot = document.createElement('div')
+    slot.className = 'fc-agenda-subheader-slot'
+    fcEl.appendChild(slot)
+    setCalendarSubheaderContainer(slot)
+    return () => {
+      if (slot.parentNode) {
+        slot.parentNode.removeChild(slot)
+      }
+      setCalendarSubheaderContainer(null)
+    }
+  }, [calendarKey])
 
   const handleEditSelected = (event: React.MouseEvent<HTMLElement>) => {
     if (selectedEvents.length === 0) return
@@ -1860,9 +1920,10 @@ console.log('🔍 Permisos agenda:', {
       center: 'title',
       end: 'listMonth,dayGridMonth,timeGridWeek,timeGridDay'
     },
-    datesSet: (dateInfo) => {
+    datesSet: dateInfo => {
       // Actualizar la fecha actual del calendario cuando el usuario navega
       setCurrentCalendarDate(dateInfo.start)
+      setVisibleDateRange({ start: dateInfo.start, end: dateInfo.end })
     },
     views: {
       dayGridMonth: {
@@ -2281,6 +2342,22 @@ console.log('🔍 Permisos agenda:', {
 
       // Actualizar la fecha actual del calendario
       setCurrentCalendarDate(info.view.currentStart)
+      setVisibleDateRange({ start: info.view.activeStart, end: info.view.activeEnd })
+    },
+    dayHeaderContent: (arg: DayHeaderContentArg) => {
+      if (arg.view.type === 'timeGridWeek' || arg.view.type === 'timeGridDay') {
+        const dateKey = formatDateToString(arg.date)
+        const count = visitCountsByDate.get(dateKey) || 0
+        return (
+          <span className='fc-agenda-day-header' data-testid={`agenda-day-header-${dateKey}`}>
+            <span className='fc-agenda-day-header-date'>{formatCalendarDayHeaderDate(arg.date)}</span>
+            <span className='fc-agenda-day-header-count' data-testid={`agenda-day-count-${dateKey}`}>
+              {formatVisitasCount(count)}
+            </span>
+          </span>
+        )
+      }
+      return arg.text
     },
     eventContent: (info: EventInfo) => {
       // Si estamos en la vista de lista, no aplicamos ningún estilo especial
@@ -2987,7 +3064,7 @@ console.log('🔍 Permisos agenda:', {
     <>
       <Card sx={{ width: '100%', maxWidth: '100%', overflow: 'hidden' }}>
         <CardContent sx={{ p: { xs: 2, sm: 3, lg: 4 }, '&:last-child': { pb: { xs: 2, sm: 3, lg: 4 } } }}>
-          <Box sx={{
+          <Box ref={calendarContainerRef} sx={theme => ({
             height: '100%',
             width: '100%',
             maxWidth: '100%',
@@ -2995,7 +3072,18 @@ console.log('🔍 Permisos agenda:', {
             overflow: 'visible',
             '& .fc': {
               width: '100%',
-              maxWidth: '100%'
+              maxWidth: '100%',
+              display: 'flex',
+              flexDirection: 'column'
+            },
+            '& .fc > .fc-header-toolbar': {
+              order: 0
+            },
+            '& .fc > .fc-agenda-subheader-slot': {
+              order: 1
+            },
+            '& .fc > .fc-view-harness': {
+              order: 2
             },
             ...(currentView === 'listMonth'
               ? {
@@ -3011,8 +3099,48 @@ console.log('🔍 Permisos agenda:', {
                     width: '100%',
                     maxWidth: '100%',
                     margin: '0 !important'
+                  },
+                  '& .fc-header-toolbar': {
+                    marginBottom: '12px !important'
                   }
                 }),
+            '& .fc-timeGridWeek-view .fc-col-header-cell, & .fc-timeGridDay-view .fc-col-header-cell': {
+              verticalAlign: 'middle'
+            },
+            '& .fc-timeGridWeek-view .fc-col-header-cell.fc-day-today, & .fc-timeGridDay-view .fc-col-header-cell.fc-day-today': {
+              backgroundColor: `${alpha(theme.palette.primary.main, 0.06)} !important`
+            },
+            '& .fc-timeGridWeek-view .fc-col-header-cell-cushion, & .fc-timeGridDay-view .fc-col-header-cell-cushion': {
+              display: 'inline-flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '8px 4px !important',
+              width: '100%'
+            },
+            '& .fc-agenda-day-header': {
+              display: 'inline-flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '2px',
+              lineHeight: 1.25
+            },
+            '& .fc-agenda-day-header-date': {
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              color: 'var(--mui-palette-text-primary)',
+              whiteSpace: 'nowrap'
+            },
+            '& .fc-day-today .fc-agenda-day-header-date': {
+              color: 'var(--mui-palette-primary-main)'
+            },
+            '& .fc-agenda-day-header-count': {
+              fontSize: '0.72rem',
+              fontWeight: 400,
+              color: 'var(--mui-palette-text-secondary)',
+              whiteSpace: 'nowrap'
+            },
             // Quitar fondo azul por defecto de los eventos en vistas de día y semana
             '& .fc-timegrid-event, & .fc-v-event': {
               backgroundColor: 'transparent !important',
@@ -3471,7 +3599,7 @@ console.log('🔍 Permisos agenda:', {
               height: '100% !important',
               width: '100% !important'
             }
-          }}>
+          })}>
             {/* Cabecera principal: título, tarjetas KPI y controles */}
             <Box sx={{ borderBottom: theme => `1px solid ${theme.palette.divider}`, pb: 2, mb: 1.5 }}>
               {/* Fila superior: título + botones de acción */}
@@ -3743,6 +3871,28 @@ console.log('🔍 Permisos agenda:', {
                 }
               }}
             />
+            {currentView !== 'listMonth' &&
+              calendarSubheaderContainer &&
+              createPortal(
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    mb: 1.5
+                  }}
+                >
+                  <Typography
+                    variant='body2'
+                    color='text.secondary'
+                    data-testid='agenda-calendar-total-count'
+                    sx={{ fontWeight: 500, whiteSpace: 'nowrap' }}
+                  >
+                    {formatVisitasCount(visibleViewVisitsCount)}
+                  </Typography>
+                </Box>,
+                calendarSubheaderContainer
+              )}
             {currentView === 'listMonth' && (
               <AgendaListView
                 events={filteredEvents}
