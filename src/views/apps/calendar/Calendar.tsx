@@ -2016,6 +2016,72 @@ console.log('🔍 Permisos agenda:', {
     setAgendaDiariaEnabled(canShowAgendaDiaria())
   }, [props.filters.laboratoristas])
 
+  const getExportDateRangeLabel = (): string => {
+    const formatDateDDMMYYYY = (date: Date): string => {
+      const day = String(date.getDate()).padStart(2, '0')
+      const month = String(date.getMonth() + 1).padStart(2, '0')
+      const year = date.getFullYear()
+      return `${day}-${month}-${year}`
+    }
+    if (props.selectedDateRange?.start && props.selectedDateRange?.end) {
+      const start = new Date(props.selectedDateRange.start)
+      const end = new Date(props.selectedDateRange.end)
+      if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+        const [first, second] = start <= end ? [start, end] : [end, start]
+        const startStr = formatDateDDMMYYYY(first)
+        const endStr = formatDateDDMMYYYY(second)
+        return startStr === endStr ? startStr : `${startStr}_al_${endStr}`
+      }
+    }
+    if (props.selectedDateRange?.start) {
+      const start = new Date(props.selectedDateRange.start)
+      if (!isNaN(start.getTime())) {
+        return formatDateDDMMYYYY(start)
+      }
+    }
+    if (props.selectedDate) {
+      const selected = new Date(props.selectedDate)
+      if (!isNaN(selected.getTime())) {
+        if (currentView === 'timeGridWeek') {
+          const startOfWeek = new Date(selected)
+          const day = startOfWeek.getDay()
+          const diff = startOfWeek.getDate() - day + (day === 0 ? -6 : 1)
+          startOfWeek.setDate(diff)
+          const endOfWeek = new Date(startOfWeek)
+          endOfWeek.setDate(startOfWeek.getDate() + 6)
+          return `${formatDateDDMMYYYY(startOfWeek)}_al_${formatDateDDMMYYYY(endOfWeek)}`
+        }
+        if (currentView === 'dayGridMonth') {
+          const startOfMonth = new Date(selected.getFullYear(), selected.getMonth(), 1)
+          const endOfMonth = new Date(selected.getFullYear(), selected.getMonth() + 1, 0)
+          return `${formatDateDDMMYYYY(startOfMonth)}_al_${formatDateDDMMYYYY(endOfMonth)}`
+        }
+        return formatDateDDMMYYYY(selected)
+      }
+    }
+    if (visibleDateRange?.start && visibleDateRange?.end) {
+      const start = new Date(visibleDateRange.start)
+      const end = new Date(
+        visibleDateRange.end.getFullYear(),
+        visibleDateRange.end.getMonth(),
+        visibleDateRange.end.getDate() - 1
+      )
+      const startStr = formatDateDDMMYYYY(start)
+      const endStr = formatDateDDMMYYYY(end)
+      return startStr === endStr ? startStr : `${startStr}_al_${endStr}`
+    }
+    const eventDates = filteredEvents
+      .map(event => (event.start instanceof Date ? event.start : new Date(event.start as string)))
+      .filter(date => !isNaN(date.getTime()))
+      .sort((a, b) => a.getTime() - b.getTime())
+    if (eventDates.length > 0) {
+      const startStr = formatDateDDMMYYYY(eventDates[0])
+      const endStr = formatDateDDMMYYYY(eventDates[eventDates.length - 1])
+      return startStr === endStr ? startStr : `${startStr}_al_${endStr}`
+    }
+    return formatDateDDMMYYYY(new Date())
+  }
+
   const handleReportAction = async (action: string) => {
     switch (action) {
       case 'exportarAgenda':
@@ -2080,8 +2146,8 @@ console.log('🔍 Permisos agenda:', {
 
           // Convertir a Blob y descargar
           const blob = new Blob([s2ab(wbout)], { type: 'application/octet-stream' })
-          const fechaActual = new Date().toISOString().split('T')[0]
-          const fileName = `agenda_${fechaActual}.xlsx`
+          const dateLabel = getExportDateRangeLabel()
+          const fileName = `agenda_${dateLabel}.xlsx`
 
           saveAs(blob, fileName)
 
@@ -2105,7 +2171,7 @@ console.log('🔍 Permisos agenda:', {
 
         // Obtener el laboratorista seleccionado
         const laboratoristaSeleccionado = props.filters.laboratoristas.find(lab => lab.id !== SIN_ASIGNAR_LABORATORISTA_ID)
-        const fechaSeleccionada = props.selectedDate
+        const fechaSeleccionada = props.selectedDate || props.selectedDateRange?.start || null
 
         console.log('Generando agenda diaria para:', {
           laboratorista: laboratoristaSeleccionado,
@@ -2114,7 +2180,7 @@ console.log('🔍 Permisos agenda:', {
 
         // Aquí iría la lógica para generar la agenda diaria del laboratorista
         const nombreLaboratorista = laboratoristaSeleccionado?.name || 'el laboratorista seleccionado'
-        const fechaFormateada = fechaSeleccionada ? new Date(fechaSeleccionada).toLocaleDateString('es-ES') : 'fecha seleccionada'
+        const fechaFormateada = getExportDateRangeLabel()
 
         try {
           // Obtener los datos de la agenda para el laboratorista y fecha seleccionados
