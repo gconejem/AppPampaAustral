@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer'
 
 interface EmailOptions {
     to: string
+    cc?: string | string[]
     subject: string
     html: string
     attachments?: Array<{
@@ -15,7 +16,12 @@ interface EmailOptions {
 export async function sendEmail(options: EmailOptions) {
     console.log('📧 Iniciando envío de email...')
     console.log('📧 Usuario:', process.env.GMAIL_USER)
+    const cc = options.cc || [
+        'app.pampaustral@gmail.com',
+        'contactopampaustral@gmail.com'
+    ]
     console.log('📧 Destinatarios:', options.to)
+    console.log('📧 CC:', cc)
     console.log('📎 Adjuntos:', options.attachments?.length || 0)
 
     // Configurar transporte con TLS config
@@ -44,8 +50,9 @@ export async function sendEmail(options: EmailOptions) {
 
     // Preparar mensaje
     const mailOptions = {
-        from: `"${process.env.EMAIL_FROM_NAME || 'Pampa Austral'}" <${process.env.GMAIL_USER}>`,
+        from: `"${process.env.EMAIL_FROM_NAME || 'Pampa Austral'}" <${process.env.EMAIL_FROM_ADDRESS || 'codificacion@pampaustral.cl'}>`,
         to: options.to,
+        cc,
         subject: options.subject,
         html: options.html,
         attachments: options.attachments || []

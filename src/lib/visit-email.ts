@@ -12,6 +12,7 @@ type EmailNotification = {
   failedAt?: string
   messageId?: string
   attachmentsCount?: number
+  cc?: string[]
   error?: string
 }
 
@@ -125,6 +126,7 @@ export const sendVisitCompletionEmail = async (agendaId: number) => {
     }))
     const info = await sendEmail({
       to: recipient,
+      cc: ['app.pampaustral@gmail.com', 'contactopampaustral@gmail.com'],
       subject: `Laboratorio Pampa Austral - Visita ${agendaId} completada`,
       html: getServiceCompletionEmailTemplate({
         clientName: agenda.cliente?.nombreCliente || 'Cliente',
@@ -145,7 +147,8 @@ export const sendVisitCompletionEmail = async (agendaId: number) => {
       recipient,
       sentAt: new Date().toISOString(),
       messageId: String(info.messageId || ''),
-      attachmentsCount: attachments.length
+      attachmentsCount: attachments.length,
+      cc: ['app.pampaustral@gmail.com', 'contactopampaustral@gmail.com']
     })
     console.info('[visit-email] correo enviado. agendaId:', agendaId, 'attachments:', attachments.length)
   } catch (error: any) {
