@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+import fs from 'fs'
 
 interface EmailOptions {
     to: string
@@ -49,13 +50,23 @@ export async function sendEmail(options: EmailOptions) {
     }
 
     // Preparar mensaje
+    const attachments = [...(options.attachments || [])]
+    const logoPath = `${process.cwd()}/public/images/logos/LogoPampa.png`
+    if (fs.existsSync(logoPath)) {
+        attachments.push({
+            filename: 'LogoPampa.png',
+            content: fs.readFileSync(logoPath),
+            contentType: 'image/png',
+            cid: 'logo-pampa'
+        } as any)
+    }
     const mailOptions = {
         from: `"${process.env.EMAIL_FROM_NAME || 'Pampa Austral'}" <${process.env.EMAIL_FROM_ADDRESS || 'codificacion@pampaustral.cl'}>`,
         to: options.to,
         cc,
         subject: options.subject,
         html: options.html,
-        attachments: options.attachments || []
+        attachments
     }
 
     console.log('📤 Enviando email...')

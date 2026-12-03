@@ -1,5 +1,3 @@
-import fs from 'fs'
-
 interface ServiceCompletionEmailProps {
   clientName: string
   fecha: string
@@ -34,11 +32,6 @@ export function getServiceCompletionEmailTemplate(props: ServiceCompletionEmailP
       <td style="padding: 12px; border: 1px solid #dee2e6; text-align: center;">${order.formato}</td>
     </tr>
   `).join('')
-  const logoPath = `${process.cwd()}/public/images/logos/LogoPampa.png`
-  const logoBase64 = fs.existsSync(logoPath)
-    ? `data:image/png;base64,${fs.readFileSync(logoPath).toString('base64')}`
-    : ''
-
   return `
     <!DOCTYPE html>
     <html lang="es">
@@ -55,8 +48,8 @@ export function getServiceCompletionEmailTemplate(props: ServiceCompletionEmailP
               
               <!-- Header -->
               <tr>
-                <td style="background-color: #ffffff; padding: 28px 30px 26px; text-align: center; border-top: 8px solid #0000b4; border-bottom: 3px solid #ff0096;">
-                  ${logoBase64 ? `<img src="${logoBase64}" alt="Pampa Austral" width="150" style="display: block; width: 150px; max-width: 45%; height: auto; margin: 0 auto 12px;" />` : '<p style="margin: 0 0 12px; color: #0000b4; font-size: 28px; font-weight: bold;">PAMPA AUSTRAL</p>'}
+                <td style="background-color: #ffffff; padding: 28px 30px 26px; text-align: center; border-top: 8px solid #0000b4; border-bottom: 3px solid #0000b4;">
+                  <img src="cid:logo-pampa" alt="Pampa Austral" width="150" style="display: block; width: 150px; max-width: 45%; height: auto; margin: 0 auto 12px;" />
                   <p style="margin: 0; color: #0000b4; font-size: 14px; font-weight: 600;">
                     Laboratorio Oficial Acreditado INN-CHILE
                   </p>
