@@ -635,11 +635,11 @@ export const LAB_FORMULARIOS: LabFormulario[] = [
   {
     CLAVE: 'R-12-99004',
     FORMULARIO: 'R-12-99',
-    DOCVERSION: '4',
+    DOCVERSION: '10',
     APROBADO: 'Juan Salas',
     APROFECHA: '19-02-2021',
     OPCIONES: JSON.stringify({
-      formulario: 'Retiro Probeta',
+      formulario: 'Retiro Probetas',
       codigo: 'R-12-99',
       version: '1.0',
       opciones: [
@@ -656,14 +656,21 @@ export const LAB_FORMULARIOS: LabFormulario[] = [
           tipo: 'select',
           opciones: [
             { posicion: 1, texto: 'Sin observaciones' },
-            { posicion: 2, texto: 'Fisurada' }
+            { posicion: 2, texto: 'Fisurada' },
+            { posicion: 3, texto: 'Desnivelada' },
+            { posicion: 4, texto: 'Desarmada' },
+            { posicion: 5, texto: 'Pisada' },
+            { posicion: 6, texto: 'Reseca o descubiertas' },
+            { posicion: 7, texto: 'Movidas a otro sector' },
+            { posicion: 8, texto: 'Extraviadas' },
+            { posicion: 9, texto: 'Sin Marca' }
           ]
         }
       ]
     }),
     ESTADO: 'A',
     TIPO: 'D',
-    IDREPORT: 'RetiroProbeta'
+    IDREPORT: 'RetiroProbetas'
   },
   {
     CLAVE: 'X-1001',
