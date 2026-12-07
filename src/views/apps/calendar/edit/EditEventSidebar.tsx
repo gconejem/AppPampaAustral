@@ -2075,14 +2075,17 @@ const EditEventSidebar = ({
                 </Typography>
 
                 {/* Buscador de servicios */}
-                <Grid container spacing={2}>
+                <Grid container spacing={2} alignItems='flex-end'>
                   {/* Servicio (con Autocomplete) */}
-                  <Grid item xs={12} sm={3}>
+                  <Grid item xs={12} sm={6} md={4}>
+                    <Typography variant='caption' sx={{ display: 'block', mb: 0.75, fontWeight: 500, color: 'text.secondary' }}>
+                      Servicio Terreno
+                    </Typography>
                     <div ref={servicioAnchorRef} style={{ width: '100%' }}>
                       <TextField
                         fullWidth
                         size='small'
-                        label='Servicio Terreno'
+                        placeholder='Buscar servicio...'
                         value={servicioSeleccionado ? `${servicioSeleccionado.nombre}${servicioSeleccionado.norma ? ` - ${servicioSeleccionado.norma}` : ''}` : ''}
                         onClick={() => handleOpenPopover(servicioAnchorRef.current)}
                         InputProps={{
@@ -2106,10 +2109,13 @@ const EditEventSidebar = ({
                   </Grid>
 
                   {/* Cantidad */}
-                  <Grid item xs={12} sm={2}>
+                  <Grid item xs={12} sm={6} md={1.5}>
+                    <Typography variant='caption' sx={{ display: 'block', mb: 0.75, fontWeight: 500, color: 'text.secondary' }}>
+                      Cantidad
+                    </Typography>
                     <TextField
                       fullWidth
-                      label='Cantidad'
+                      size='small'
                       type='number'
                       inputRef={cantidadInputRef}
                       inputProps={{ min: 1 }}
@@ -2120,31 +2126,21 @@ const EditEventSidebar = ({
                   </Grid>
 
                   {/* Observación */}
-                  <Grid item xs={12} sm={4}>
+                  <Grid item xs={12} sm={8} md={4.5}>
+                    <Typography variant='caption' sx={{ display: 'block', mb: 0.75, fontWeight: 500, color: 'text.secondary' }}>
+                      Observación
+                    </Typography>
                     <TextField
                       fullWidth
-                      label='Observación'
+                      size='small'
                       value={observacion}
                       onChange={e => setObservacion(e.target.value)}
                       onKeyDown={handleServicioKeyDown}
                     />
                   </Grid>
 
-                  {/* Segunda visita */}
-                  <Grid item xs={12} sm={1}>
-                    {/* <FormControlLabel
-                      control={
-                        <Checkbox
-                          checked={esSegundaVisita}
-                          onChange={e => setEsSegundaVisita(e.target.checked)}
-                        />
-                      }
-                      label='2da visita'
-                    /> */}
-                  </Grid>
-
                   {/* Botón agregar */}
-                  <Grid item xs={12} sm={2}>
+                  <Grid item xs={12} sm={4} md={2}>
                     <Button
                       variant='contained'
                       color='primary'
@@ -2152,6 +2148,7 @@ const EditEventSidebar = ({
                       disabled={!servicioSeleccionado}
                       fullWidth
                       startIcon={<AddIcon />}
+                      sx={{ height: 40, whiteSpace: 'nowrap' }}
                     >
                       Agregar Servicio
                     </Button>
@@ -2343,8 +2340,37 @@ const EditEventSidebar = ({
 
 
                 {/* Tabla de servicios agregados */}
-                <TableContainer sx={{ mt: 2 }}>
-                  <Table>
+                <TableContainer
+                  sx={theme => ({
+                    mt: 2.5,
+                    border: `1px solid ${theme.palette.divider}`,
+                    borderRadius: '8px',
+                    overflow: 'hidden',
+                    backgroundColor: theme.palette.background.paper
+                  })}
+                >
+                  <Table
+                    sx={theme => ({
+                      '& .MuiTableHead-root .MuiTableRow-root': {
+                        backgroundColor: theme.palette.action.hover
+                      },
+                      '& .MuiTableHead-root .MuiTableCell-root': {
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        color: theme.palette.text.secondary,
+                        borderBottom: `1px solid ${theme.palette.divider}`,
+                        py: 1.5
+                      },
+                      '& .MuiTableBody-root .MuiTableCell-root': {
+                        borderBottom: `1px solid ${theme.palette.divider}`
+                      },
+                      '& .MuiTableBody-root .MuiTableRow-root:last-child .MuiTableCell-root': {
+                        borderBottom: 0
+                      }
+                    })}
+                  >
                     <TableHead>
                       <TableRow>
                         <TableCell>Código</TableCell>
@@ -2398,7 +2424,7 @@ const EditEventSidebar = ({
                                   maxWidth: '200px',
                                   whiteSpace: 'pre-wrap'
                                 }}>
-                                  {servicio.observacion || ''}
+                                  {servicio.observacion || '—'}
                                 </span>
                               )}
                             </TableCell>
