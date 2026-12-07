@@ -14,5 +14,5 @@ Este archivo contiene las reglas de desarrollo del proyecto. Es el archivo **can
 
 ## 2. Pruebas
 
-### 2.1 Claude Code
-- En el caso de Claude Code, se puede usar **Playwright** para hacer pruebas de la aplicación (navegar, interactuar con la UI y verificar el comportamiento de los cambios).
+### 2.1 Playwright
+- Se puede usar **Playwright** para hacer pruebas de la aplicación (navegar, interactuar con la UI y verificar el comportamiento de los cambios).
