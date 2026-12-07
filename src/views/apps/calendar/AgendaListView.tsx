@@ -312,7 +312,9 @@ const AgendaListView = ({
         sx={theme => ({
           border: `1px solid ${theme.palette.divider}`,
           borderRadius: '8px',
-          overflow: 'hidden',
+          maxHeight: 560,
+          overflowX: 'hidden',
+          overflowY: 'auto',
           backgroundColor: theme.palette.background.paper,
           containerType: 'inline-size',
           containerName: 'agenda-list',
