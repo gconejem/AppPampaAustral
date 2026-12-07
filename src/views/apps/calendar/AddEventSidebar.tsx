@@ -2746,15 +2746,16 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                 </Typography>
               </Grid>
             </Grid>
-            <Grid container spacing={2} mt={2}>
+            <Grid container spacing={2} mt={2} alignItems='flex-start'>
               {/* Laboratoristas */}
-              <Grid item xs={6}>
+              <Grid item xs={12} md={6}>
                 <Typography variant='h5' sx={{ mb: 2 }}>
                   Laboratoristas
                 </Typography>
                 <Autocomplete
                   key={laboratoristaKey}
                   fullWidth
+                  size='small'
                   options={laboratoristas}
                   getOptionLabel={option => `${option.name} (${option.rol})`}
                   value={laboratoristaSeleccionado}
@@ -2787,6 +2788,8 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                       {...params}
                       label='Laboratorista'
                       placeholder='Seleccione un laboratorista para agregarlo automáticamente'
+                      helperText=' '
+                      FormHelperTextProps={{ sx: { minHeight: '1.25rem' } }}
                       InputProps={{
                         ...params.InputProps,
                         startAdornment: (
@@ -2800,8 +2803,37 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                 />
 
                 {/* Lista de laboratoristas agregados */}
-                <TableContainer sx={{ mt: 2 }}>
-                  <Table>
+                <TableContainer
+                  sx={theme => ({
+                    mt: 2,
+                    border: `1px solid ${theme.palette.divider}`,
+                    borderRadius: '8px',
+                    overflow: 'hidden',
+                    backgroundColor: theme.palette.background.paper
+                  })}
+                >
+                  <Table
+                    sx={theme => ({
+                      '& .MuiTableHead-root .MuiTableRow-root': {
+                        backgroundColor: theme.palette.action.hover
+                      },
+                      '& .MuiTableHead-root .MuiTableCell-root': {
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        color: theme.palette.text.secondary,
+                        borderBottom: `1px solid ${theme.palette.divider}`,
+                        py: 1.5
+                      },
+                      '& .MuiTableBody-root .MuiTableCell-root': {
+                        borderBottom: `1px solid ${theme.palette.divider}`
+                      },
+                      '& .MuiTableBody-root .MuiTableRow-root:last-child .MuiTableCell-root': {
+                        borderBottom: 0
+                      }
+                    })}
+                  >
                     <TableHead>
                       <TableRow>
                         <TableCell>Nombre</TableCell>
@@ -2830,13 +2862,14 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               </Grid>
 
               {/* Equipos */}
-              <Grid item xs={6}>
+              <Grid item xs={12} md={6}>
                 <Typography variant='h5' sx={{ mb: 2 }}>
                   Equipos
                 </Typography>
                 <Autocomplete
                   key={equipoKey}
                   fullWidth
+                  size='small'
                   options={[...equipos].sort((a, b) => Number(!!b.esAsignadoAlLaboratorista) - Number(!!a.esAsignadoAlLaboratorista))}
                   getOptionLabel={option => `${option.codigo} - ${option.nombre}${option.tipoEquipo ? ` (${option.tipoEquipo.tipo})` : ''}`}
                   value={equipoSeleccionado}
@@ -2911,6 +2944,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                       label='Equipo'
                       placeholder='Seleccione un equipo para agregarlo automáticamente'
                       helperText={laboratoristasAgendados.length > 0 ? 'Mostrando equipos del último laboratorista seleccionado primero' : 'Todos los equipos disponibles'}
+                      FormHelperTextProps={{ sx: { minHeight: '1.25rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }}
                       InputProps={{
                         ...params.InputProps,
                         startAdornment: (
@@ -2924,8 +2958,37 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                 />
 
                 {/* Lista de equipos agregados */}
-                <TableContainer sx={{ mt: 2 }}>
-                  <Table>
+                <TableContainer
+                  sx={theme => ({
+                    mt: 2,
+                    border: `1px solid ${theme.palette.divider}`,
+                    borderRadius: '8px',
+                    overflow: 'hidden',
+                    backgroundColor: theme.palette.background.paper
+                  })}
+                >
+                  <Table
+                    sx={theme => ({
+                      '& .MuiTableHead-root .MuiTableRow-root': {
+                        backgroundColor: theme.palette.action.hover
+                      },
+                      '& .MuiTableHead-root .MuiTableCell-root': {
+                        fontSize: '0.75rem',
+                        fontWeight: 600,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        color: theme.palette.text.secondary,
+                        borderBottom: `1px solid ${theme.palette.divider}`,
+                        py: 1.5
+                      },
+                      '& .MuiTableBody-root .MuiTableCell-root': {
+                        borderBottom: `1px solid ${theme.palette.divider}`
+                      },
+                      '& .MuiTableBody-root .MuiTableRow-root:last-child .MuiTableCell-root': {
+                        borderBottom: 0
+                      }
+                    })}
+                  >
                     <TableHead>
                       <TableRow>
                         <TableCell>Código</TableCell>
