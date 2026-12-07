@@ -51,10 +51,10 @@ export async function sendEmail(options: EmailOptions) {
 
     // Preparar mensaje
     const attachments = [...(options.attachments || [])]
-    const logoPath = `${process.cwd()}/public/images/logos/LogoPampa.png`
+    const logoPath = `${process.cwd()}/public/images/logos/PAMPA_MG_2025_017.png`
     if (fs.existsSync(logoPath)) {
         attachments.push({
-            filename: 'LogoPampa.png',
+            filename: 'PAMPA_MG_2025_017.png',
             content: fs.readFileSync(logoPath),
             contentType: 'image/png',
             cid: 'logo-pampa'
