@@ -63,10 +63,8 @@ const ReprogramarEventoModal = ({
       const eventosReprogramables = verificarEventosReprogramables()
       setEventosMismoEstado(eventosReprogramables)
 
-      // Si todos los eventos se pueden reprogramar, activar modo "solo cambiar hora" por defecto
-      if (eventosReprogramables) {
-        setSoloCambiarHora(true)
-      }
+      // Por defecto reprogramar fecha y hora; el usuario puede optar por solo cambiar la hora
+      setSoloCambiarHora(false)
 
       if (fechaInicioActual && fechaFinActual) {
         const startDate = new Date(fechaInicioActual)
@@ -100,46 +98,29 @@ const ReprogramarEventoModal = ({
   }, [open, fechaInicioActual, fechaFinActual, isBulkEdit, selectedEvents, events])
 
   const handleDateChange = (newDate: Date | null) => {
-    if (newDate) {
-      if (soloCambiarHora && isBulkEdit && eventosMismoEstado) {
-        // Si solo se cambia la hora, mantener las fechas originales pero actualizar las horas
-        if (fechaInicio && fechaFin) {
-          const newFechaInicio = new Date(newDate)
-          const newFechaFin = new Date(newDate)
+    if (newDate && !isNaN(newDate.getTime())) {
+      const newFechaInicio = new Date(newDate)
+      const newFechaFin = new Date(newDate)
 
-          // Mantener las horas originales pero cambiar la fecha
-          newFechaInicio.setHours(fechaInicio.getHours(), fechaInicio.getMinutes())
-          newFechaFin.setHours(fechaFin.getHours(), fechaFin.getMinutes())
-
-          setFechaInicio(newFechaInicio)
-          setFechaFin(newFechaFin)
-          setError('')
-        }
-      } else {
-        // Comportamiento normal: cambiar fecha y mantener horas
-        const newFechaInicio = new Date(newDate)
-        const newFechaFin = new Date(newDate)
-
-        if (fechaInicio) {
-          newFechaInicio.setHours(fechaInicio.getHours(), fechaInicio.getMinutes())
-        }
-
-        if (fechaFin) {
-          newFechaFin.setHours(fechaFin.getHours(), fechaFin.getMinutes())
-        } else if (fechaInicio) {
-          newFechaFin.setHours(fechaInicio.getHours() + 1, fechaInicio.getMinutes())
-        }
-
-        // Asegurar que la fecha de fin sea posterior a la fecha de inicio
-        if (newFechaFin <= newFechaInicio) {
-          // Si la fecha de fin es anterior o igual, ajustar la hora de fin
-          newFechaFin.setHours(newFechaInicio.getHours() + 1, newFechaInicio.getMinutes())
-        }
-
-        setFechaInicio(newFechaInicio)
-        setFechaFin(newFechaFin)
-        setError('')
+      if (fechaInicio) {
+        newFechaInicio.setHours(fechaInicio.getHours(), fechaInicio.getMinutes())
       }
+
+      if (fechaFin) {
+        newFechaFin.setHours(fechaFin.getHours(), fechaFin.getMinutes())
+      } else if (fechaInicio) {
+        newFechaFin.setHours(fechaInicio.getHours() + 1, fechaInicio.getMinutes())
+      }
+
+      // Asegurar que la fecha de fin sea posterior a la fecha de inicio
+      if (newFechaFin <= newFechaInicio) {
+        // Si la fecha de fin es anterior o igual, ajustar la hora de fin
+        newFechaFin.setHours(newFechaInicio.getHours() + 1, newFechaInicio.getMinutes())
+      }
+
+      setFechaInicio(newFechaInicio)
+      setFechaFin(newFechaFin)
+      setError('')
     }
   }
 
@@ -259,21 +240,25 @@ const ReprogramarEventoModal = ({
                 </Box>
               )}
 
-              <Alert severity='info' sx={{ mb: 2 }}>
-                Puedes seleccionar una fecha anterior, igual o posterior a la fecha actual del evento
-              </Alert>
-              <DatePicker
-                label='Fecha'
-                value={fechaInicio}
-                onChange={handleDateChange}
-                disablePast={false}
-                slotProps={{
-                  textField: {
-                    fullWidth: true,
-                    error: !!error
-                  }
-                }}
-              />
+              {!soloCambiarHora && (
+                <>
+                  <Alert severity='info' sx={{ mb: 2 }}>
+                    Puedes seleccionar una fecha anterior, igual o posterior a la fecha actual del evento
+                  </Alert>
+                  <DatePicker
+                    label='Fecha'
+                    value={fechaInicio}
+                    onChange={handleDateChange}
+                    disablePast={false}
+                    slotProps={{
+                      textField: {
+                        fullWidth: true,
+                        error: !!error
+                      }
+                    }}
+                  />
+                </>
+              )}
               <Box sx={{ display: 'flex', gap: 2 }}>
                 <TimePicker
                   label='Hora de inicio'
