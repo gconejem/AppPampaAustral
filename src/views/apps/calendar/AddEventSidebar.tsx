@@ -638,6 +638,7 @@ const AddEventSidebar = ({
 
   // Refs para el buscador de servicios
   const servicioAnchorRef = useRef<HTMLDivElement>(null)
+  const cantidadInputRef = useRef<HTMLInputElement>(null)
 
   // Cargar tipos y familias al montar el componente
   useEffect(() => {
@@ -841,6 +842,10 @@ const AddEventSidebar = ({
   const handleSelectProduct = (producto: Servicio) => {
     setServicioSeleccionado(producto)
     handleClosePopover()
+    setTimeout(() => {
+      cantidadInputRef.current?.focus()
+      cantidadInputRef.current?.select()
+    }, 0)
   }
 
   const handleShowOnlyPaquetesChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -1083,7 +1088,8 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
   }
 
   const handleAgregarServicio = () => {
-    if (!servicioSeleccionado || !cantidad) return
+    const cantidadNum = parseInt(cantidad, 10)
+    if (!servicioSeleccionado || isNaN(cantidadNum) || cantidadNum <= 0) return
 
     // Determinar si es segunda visita: automáticamente true para SKU 2002, sino usar el checkbox
     const esSegundaVisitaFinal = String(servicioSeleccionado.sku ?? '').trim() === '2002' ? true : esSegundaVisita
@@ -1091,7 +1097,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
     const nuevoServicio: ServicioAgendado = {
       codigo: servicioSeleccionado.sku,
       servicio: servicioSeleccionado.norma ? `${servicioSeleccionado.nombre} - ${servicioSeleccionado.norma}` : servicioSeleccionado.nombre,
-      cantidad: parseInt(cantidad),
+      cantidad: cantidadNum,
       observacion: observacion || undefined,
       esSegundaVisita: esSegundaVisitaFinal
     }
@@ -1101,6 +1107,13 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
     setCantidad('1')
     setObservacion('')
     setEsSegundaVisita(false)
+  }
+
+  const handleServicioKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      handleAgregarServicio()
+    }
   }
 
   // Funciones para editar servicios en la tabla
@@ -2548,8 +2561,11 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                   fullWidth
                   size='small'
                   type='number'
+                  inputRef={cantidadInputRef}
+                  inputProps={{ min: 1 }}
                   value={cantidad}
                   onChange={e => setCantidad(e.target.value)}
+                  onKeyDown={handleServicioKeyDown}
                 />
               </Grid>
 
@@ -2563,6 +2579,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                   size='small'
                   value={observacion}
                   onChange={e => setObservacion(e.target.value)}
+                  onKeyDown={handleServicioKeyDown}
                 />
               </Grid>
 

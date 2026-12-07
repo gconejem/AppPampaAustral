@@ -274,6 +274,7 @@ const DuplicateEventSidebar = ({
   const [filteredProductos, setFilteredProductos] = useState<any[]>([])
   const [totalProductos, setTotalProductos] = useState(0)
   const servicioAnchorRef = useRef<HTMLDivElement>(null)
+  const cantidadInputRef = useRef<HTMLInputElement>(null)
 
   // Convertir las fechas string a objetos Date para los datepickers
   const [fechaInicio, setFechaInicio] = useState<Date | null>(null);
@@ -1201,6 +1202,10 @@ const DuplicateEventSidebar = ({
   const handleSelectProduct = (producto: any) => {
     setServicioSeleccionado(producto)
     handleClosePopover()
+    setTimeout(() => {
+      cantidadInputRef.current?.focus()
+      cantidadInputRef.current?.select()
+    }, 0)
   }
 
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1230,13 +1235,14 @@ const DuplicateEventSidebar = ({
   }
 
   const handleAgregarServicio = () => {
-    if (!servicioSeleccionado || !cantidad) return
+    const cantidadNum = parseInt(cantidad, 10)
+    if (!servicioSeleccionado || isNaN(cantidadNum) || cantidadNum <= 0) return
 
     const esSegundaVisitaFinal = String(servicioSeleccionado.sku ?? '').trim() === '2002' ? true : esSegundaVisita
     const nuevoServicio: ServicioAgendado = {
       codigo: servicioSeleccionado.sku,
       servicio: servicioSeleccionado.norma ? `${servicioSeleccionado.nombre} - ${servicioSeleccionado.norma}` : servicioSeleccionado.nombre,
-      cantidad: parseInt(cantidad),
+      cantidad: cantidadNum,
       observacion: observacion || undefined,
       esSegundaVisita: esSegundaVisitaFinal
     }
@@ -1246,6 +1252,13 @@ const DuplicateEventSidebar = ({
     setCantidad('1')
     setObservacion('')
     setEsSegundaVisita(false)
+  }
+
+  const handleServicioKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      handleAgregarServicio()
+    }
   }
 
   // Lógica de filtrado de servicios (igual que AddEventSidebar)
@@ -2172,8 +2185,11 @@ const DuplicateEventSidebar = ({
                       fullWidth
                       label='Cantidad'
                       type='number'
+                      inputRef={cantidadInputRef}
+                      inputProps={{ min: 1 }}
                       value={cantidad}
                       onChange={e => setCantidad(e.target.value)}
+                      onKeyDown={handleServicioKeyDown}
                     />
                   </Grid>
 
@@ -2184,6 +2200,7 @@ const DuplicateEventSidebar = ({
                       label='Observación'
                       value={observacion}
                       onChange={e => setObservacion(e.target.value)}
+                      onKeyDown={handleServicioKeyDown}
                     />
                   </Grid>
 
