@@ -751,12 +751,16 @@ const AgendaListView = ({
                                     arrow
                                     placement='top'
                                     title={
-                                      <Box sx={{ py: 0.25 }}>
-                                        <Typography variant='caption' sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+                                      <Box sx={{ py: 0.25, color: 'inherit' }}>
+                                        <Typography
+                                          variant='caption'
+                                          color='inherit'
+                                          sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}
+                                        >
                                           Laboratoristas asignados:
                                         </Typography>
                                         {asignados.map((a, idx) => (
-                                          <Typography key={idx} variant='caption' sx={{ display: 'block' }}>
+                                          <Typography key={idx} variant='caption' color='inherit' sx={{ display: 'block' }}>
                                             • {getAsignadoName(a)}
                                           </Typography>
                                         ))}
@@ -835,12 +839,16 @@ const AgendaListView = ({
                                 arrow
                                 placement='top-start'
                                 title={
-                                  <Box sx={{ py: 0.25 }}>
-                                    <Typography variant='caption' sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}>
+                                  <Box sx={{ py: 0.25, color: 'inherit' }}>
+                                    <Typography
+                                      variant='caption'
+                                      color='inherit'
+                                      sx={{ fontWeight: 600, display: 'block', mb: 0.5 }}
+                                    >
                                       Servicios de la visita:
                                     </Typography>
                                     {todosLosServicios.map((serv, idx) => (
-                                      <Typography key={idx} variant='caption' sx={{ display: 'block' }}>
+                                      <Typography key={idx} variant='caption' color='inherit' sx={{ display: 'block' }}>
                                         • {serv}
                                       </Typography>
                                     ))}
