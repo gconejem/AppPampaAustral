@@ -6,6 +6,7 @@ import Grid from '@mui/material/Grid'
 import Typography from '@mui/material/Typography'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
+import Tooltip from '@mui/material/Tooltip'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import Checkbox from '@mui/material/Checkbox'
 import TextField from '@mui/material/TextField'
@@ -48,6 +49,7 @@ import { useRegionesYComunas } from '@/hooks/useRegionesYComunas'
 import { formatDateForBackend, formatBackendDateForInput, parseDateFromBackend } from '@/utils/dateUtils'
 import { canEditAgendaVisita, getAgendaNoEditableMessage, resolveAgendaEstado } from '@/utils/agendaStatusUtils'
 import { normalizarRut } from '@/utils/rut-utils'
+import ResultadosSueloObraModal from '../modals/ResultadosSueloObraModal'
 
 // Types
 interface EditEventSidebarProps {
@@ -496,6 +498,7 @@ const EditEventSidebar = ({
     if (!editEventSidebarOpen) {
       setIsLoadingEventData(false)
       setClienteSeleccionadoManual(false)
+      setSoilResultsModalOpen(false)
     }
   }, [editEventSidebarOpen, selectedEvent])
 
@@ -689,6 +692,7 @@ const EditEventSidebar = ({
     rol: '', nombre: '', email: '', telefono1: '', telefono2: '', isPrincipal: false
   })
   const [addContactOpen, setAddContactOpen] = useState(false)
+  const [soilResultsModalOpen, setSoilResultsModalOpen] = useState(false)
 
 
 
@@ -2495,6 +2499,27 @@ const EditEventSidebar = ({
                                   >
                                     <i className='ri-delete-bin-line' />
                                   </IconButton>
+                                  {String(servicio.codigo ?? '').trim() === '1000' && (
+                                    <Tooltip
+                                      title={
+                                        formData.obraId
+                                          ? 'Ver resultados de suelo de la obra'
+                                          : 'Seleccione una obra para ver resultados de suelo'
+                                      }
+                                    >
+                                      <span>
+                                        <IconButton
+                                          size='small'
+                                          color='success'
+                                          disabled={!formData.obraId}
+                                          onClick={() => setSoilResultsModalOpen(true)}
+                                          aria-label='Resultados de suelo de la obra'
+                                        >
+                                          <i className='ri-flask-line' />
+                                        </IconButton>
+                                      </span>
+                                    </Tooltip>
+                                  )}
                                 </Box>
                               )}
                             </TableCell>
@@ -2760,6 +2785,21 @@ const EditEventSidebar = ({
             open={addContactOpen}
             handleClose={() => setAddContactOpen(false)}
             onContactCreated={handleAddContact}
+          />
+          <ResultadosSueloObraModal
+            open={soilResultsModalOpen}
+            onClose={() => setSoilResultsModalOpen(false)}
+            obraId={formData.obraId}
+            obraFallback={(() => {
+              const obraSel = obras.find(obra => obra.obraId === formData.obraId)
+              const clienteSel = clientes.find(c => c.clienteId === formData.clienteId)
+              return {
+                numeroObra: obraSel?.numeroObra,
+                nombreObra: obraSel?.nombreObra,
+                comuna: formData.comuna || obraSel?.comuna,
+                clienteNombre: clienteSel?.razonSocial || obraSel?.razonSocial || obraSel?.nombreCliente
+              }
+            })()}
           />
         </Box>
       </Drawer >

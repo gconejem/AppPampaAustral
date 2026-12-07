@@ -6,6 +6,7 @@ import Grid from '@mui/material/Grid'
 import Typography from '@mui/material/Typography'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
+import Tooltip from '@mui/material/Tooltip'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import Checkbox from '@mui/material/Checkbox'
 import TextField from '@mui/material/TextField'
@@ -49,6 +50,7 @@ import { SECTORES_COMERCIALES } from '@/constants/sectoresComerciales'
 import { formatDateForBackend, formatDateForBackendPreserveTime } from '@/utils/dateUtils'
 import { resolveAgendaEstado, validateAgendaForAgendada } from '@/utils/agendaStatusUtils'
 import RecurringEventModal, { RecurringEventData } from './modals/RecurringEventModal'
+import ResultadosSueloObraModal from './modals/ResultadosSueloObraModal'
 import { generateRecurringEventInstances, validateRecurringConfig } from '@/utils/recurringEventUtils'
 import { normalizarRut } from '@/utils/rut-utils'
 
@@ -1202,6 +1204,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
 
   // Estado para el drawer de nuevo contacto
   const [addContactOpen, setAddContactOpen] = useState(false)
+  const [soilResultsModalOpen, setSoilResultsModalOpen] = useState(false)
 
   // Estados para eventos recurrentes
   const [recurringModalOpen, setRecurringModalOpen] = useState(false)
@@ -1476,6 +1479,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
     // Cerrar popovers
     setAnchorEl(null)
     setAddContactOpen(false)
+    setSoilResultsModalOpen(false)
 
     // Resetear estados de eventos recurrentes
     setRecurringModalOpen(false)
@@ -2729,6 +2733,27 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                             >
                               <i className='ri-delete-bin-line' />
                             </IconButton>
+                            {String(servicio.codigo ?? '').trim() === '1000' && (
+                              <Tooltip
+                                title={
+                                  formData.obraId
+                                    ? 'Ver resultados de suelo de la obra'
+                                    : 'Seleccione una obra para ver resultados de suelo'
+                                }
+                              >
+                                <span>
+                                  <IconButton
+                                    size='small'
+                                    color='success'
+                                    disabled={!formData.obraId}
+                                    onClick={() => setSoilResultsModalOpen(true)}
+                                    aria-label='Resultados de suelo de la obra'
+                                  >
+                                    <i className='ri-flask-line' />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                            )}
                           </Box>
                         )}
                       </TableCell>
@@ -3082,6 +3107,22 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
         fechaInicio={fechaInicio}
         fechaFin={fechaFin}
         existingRecurringData={recurringData}
+      />
+      {/* Modal de resultados de suelo de la obra (SKU 1000) */}
+      <ResultadosSueloObraModal
+        open={soilResultsModalOpen}
+        onClose={() => setSoilResultsModalOpen(false)}
+        obraId={formData.obraId}
+        obraFallback={(() => {
+          const obraSel = obras.find(obra => obra.obraId === formData.obraId)
+          const clienteSel = clientes.find(c => c.clienteId === formData.clienteId)
+          return {
+            numeroObra: obraSel?.numeroObra,
+            nombreObra: obraSel?.nombreObra,
+            comuna: formData.comuna || obraSel?.comuna,
+            clienteNombre: clienteSel?.razonSocial || obraSel?.razonSocial || obraSel?.nombreCliente
+          }
+        })()}
       />
     </Drawer>
   )
