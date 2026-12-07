@@ -25,6 +25,38 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
   // o directamente en jsonData si se almacena de otra forma
   const respuesta = jsonData.RESPUESTA || jsonData
   const controles = respuesta?.controles || []
+  const normalizeTipoControl = (val: unknown): 'proctor' | 'densidad_relativa' | null => {
+    if (!val) return null
+    const normalized = String(val)
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[\s-]+/g, '_')
+    if (normalized === 'proctor' || normalized.includes('proctor')) return 'proctor'
+    if (
+      normalized === 'densidad_relativa' ||
+      normalized === 'dr' ||
+      normalized.includes('densidad_relativa') ||
+      normalized.includes('relativa')
+    ) {
+      return 'densidad_relativa'
+    }
+    return null
+  }
+  const controlTypes = new Set<'proctor' | 'densidad_relativa'>(
+    (Array.isArray(controles) ? controles : [])
+      .map((c: any) => normalizeTipoControl(c?.tipo_control ?? c?.tipoControl))
+      .filter((t): t is 'proctor' | 'densidad_relativa' => t !== null)
+  )
+  const topTipoControl = normalizeTipoControl(respuesta?.tipo_control ?? respuesta?.tipoControl)
+  if (controlTypes.size === 0 && topTipoControl) controlTypes.add(topTipoControl)
+  const controlColumnHeader =
+    controlTypes.size === 1 && controlTypes.has('proctor')
+      ? 'DMCS<br>(Kg/m3)'
+      : controlTypes.size === 1 && controlTypes.has('densidad_relativa')
+        ? 'DR<br>(Kg/m3)'
+        : 'DMCS / DR<br>(Kg/m3)'
 
   // Información del equipo y medición
   const equipoInfo = {
@@ -183,6 +215,16 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           word-wrap: break-word;
           overflow-wrap: break-word;
         }
+        .data-table td.dr-cell {
+          padding: 0;
+        }
+        .dr-top {
+          padding: 3px 2px;
+          border-bottom: 1px solid #999;
+        }
+        .dr-bottom {
+          padding: 3px 2px;
+        }
         
         .checklist {
           border: 1px solid #000;
@@ -298,7 +340,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
             <th>D.C.H.<br>(Kg/m3)</th>
             <th>W%</th>
             <th>D.C.S.<br>(Kg/m3)</th>
-            <th>DMCS / DR<br>(Kg/m3)</th>
+            <th>${controlColumnHeader}</th>
             <th>COMP.<br>(%)</th>
             <th>Exp.<br>(%)</th>
           </tr>
@@ -317,6 +359,20 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
       entreText = control.entre_2
     }
 
+    const rowTipoControl =
+      normalizeTipoControl(control?.tipo_control ?? control?.tipoControl) ??
+      (controlTypes.size === 1 ? Array.from(controlTypes)[0] : null)
+    const drMax = control.dr_max ?? control.drMax ?? ''
+    const drMin = control.dr_min ?? control.drMin ?? ''
+    const hasDrValues =
+      (drMax !== '' && drMax !== null && Number(drMax) !== 0) ||
+      (drMin !== '' && drMin !== null && Number(drMin) !== 0)
+    const isDensidadRelativa =
+      rowTipoControl === 'densidad_relativa' ||
+      (rowTipoControl === null && hasDrValues && (!control.dmcs || Number(control.dmcs) === 0))
+    const controlValueCell = isDensidadRelativa
+      ? `<td class="dr-cell"><div class="dr-top">${drMax}</div><div class="dr-bottom">${drMin}</div></td>`
+      : `<td>${control.dmcs ?? ''}</td>`
     return `
               <tr>
                 <td>${control.numero || ''}</td>
@@ -329,7 +385,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
                 <td>${control.dch || ''}</td>
                 <td>${control.w || ''}</td>
                 <td>${control.dcs || ''}</td>
-                <td>${control.dmcs || ''}</td>
+                ${controlValueCell}
                 <td>${control.comp || ''}</td>
                 <td>${control.exig || ''}</td>
               </tr>
