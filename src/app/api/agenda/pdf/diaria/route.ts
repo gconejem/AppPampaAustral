@@ -1,320 +1,355 @@
+import fs from 'fs'
+import path from 'path'
+
 import { NextResponse } from 'next/server'
 import puppeteer from 'puppeteer'
-import fs from 'fs'
+
+import { prisma } from '@/lib/prisma'
+import {
+  buildAgendaDiariaReport,
+  renderAgendaDiariaFooterTemplate,
+  renderAgendaDiariaHTML,
+  validateDateRange,
+  type AgendaDiariaVisitInput,
+  type SoilResultInput
+} from '@/lib/agenda-diaria-report'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+const sanitizeFilenamePart = (value: string): string => {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60)
+}
+
+const buildComunaSector = (comuna?: string | null, sectorOrUbicacion?: string | null): string => {
+  const cleanComuna = String(comuna ?? '').trim()
+  const cleanDetail = String(sectorOrUbicacion ?? '').trim()
+  if (cleanComuna && cleanDetail) {
+    if (cleanDetail.toLowerCase().includes(cleanComuna.toLowerCase())) return cleanDetail
+    return `${cleanComuna} / ${cleanDetail}`
+  }
+  return cleanDetail || cleanComuna || ''
+}
+
+const extractDateParam = (value: unknown): string => {
+  if (!value) return ''
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 10)
+    const parsed = new Date(trimmed)
+    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10)
+  }
+  return ''
+}
+
 export async function POST(request: Request) {
+  let browser: Awaited<ReturnType<typeof puppeteer.launch>> | null = null
   try {
-    const agendaData = await request.json()
+    const body = await request.json()
+    const laboratoristaId = String(body?.laboratoristaId || body?.laboratorista?.id || '').trim()
+    const rawFechaInicio = extractDateParam(body?.fechaInicio || body?.fecha)
+    const rawFechaFin = extractDateParam(body?.fechaFin || body?.fechaInicio || body?.fecha)
 
-    const { laboratorista, fecha, eventos } = agendaData
+    if (!laboratoristaId) {
+      return NextResponse.json({ error: 'Debe seleccionar un laboratorista.' }, { status: 400 })
+    }
 
-    // Filtrar eventos solo para el laboratorista seleccionado
-    const eventosFiltrados = eventos.filter((evento: any) => {
-      const asignados = evento.extendedProps?.asignados || []
-      return asignados.some((asignado: any) => {
-        const asignadoId = asignado.user?.id || asignado.id || asignado
-        const laboratoristaId = laboratorista?.id
-        return String(asignadoId) === String(laboratoristaId)
-      })
+    const rangeValidation = validateDateRange(rawFechaInicio, rawFechaFin)
+    if (!rangeValidation.ok) {
+      return NextResponse.json({ error: rangeValidation.error }, { status: 400 })
+    }
+
+    const { fechaInicio, fechaFin } = rangeValidation
+    const laboratorista = await prisma.user.findUnique({
+      where: { id: laboratoristaId },
+      select: { id: true, name: true, email: true }
     })
 
-    // Cargar logo como base64
-    const logoPath = `${process.cwd()}/public/images/logos/PAMPA_MG_2025_017-2.png`
+    if (!laboratorista) {
+      return NextResponse.json({ error: 'El laboratorista seleccionado no fue encontrado.' }, { status: 404 })
+    }
+
+    const startUtc = new Date(`${fechaInicio}T00:00:00.000Z`)
+    const endUtc = new Date(`${fechaFin}T23:59:59.999Z`)
+
+    const agendas = await prisma.agenda.findMany({
+      where: {
+        estado: 'AGENDADA',
+        fechaInicio: {
+          gte: startUtc,
+          lte: endUtc
+        },
+        asignados: {
+          some: {
+            userId: laboratoristaId
+          }
+        }
+      },
+      include: {
+        cliente: true,
+        obra: {
+          include: {
+            contactos: true
+          }
+        },
+        servicios: true,
+        contactos: true
+      },
+      orderBy: [{ fechaInicio: 'asc' }, { id: 'asc' }]
+    })
+
+    const serviceSkus = Array.from(
+      new Set(
+        agendas
+          .flatMap(a => a.servicios.map(s => String(s.codigo || '').trim()))
+          .filter(Boolean)
+      )
+    )
+    const obraIds = Array.from(
+      new Set(agendas.map(a => a.obraId).filter((id): id is number => typeof id === 'number'))
+    )
+
+    const [productos, referenciasDensidad, referenciasLbotmae, muestrasConResultados] = await Promise.all([
+      serviceSkus.length > 0
+        ? prisma.producto.findMany({
+          where: { sku: { in: serviceSkus } },
+          select: { sku: true, nombre: true, norma: true }
+        })
+        : Promise.resolve([]),
+      obraIds.length > 0
+        ? prisma.referenciaDensidad.findMany({
+          where: { obraId: { in: obraIds } },
+          orderBy: [{ fecha: 'desc' }, { codigo: 'asc' }]
+        })
+        : Promise.resolve([]),
+      obraIds.length > 0
+        ? prisma.referenciaLbotmae.findMany({
+          where: { obraId: { in: obraIds } },
+          select: { obraId: true, codigo: true, estado: true, item: true, procedencia: true, ubicacion: true }
+        })
+        : Promise.resolve([]),
+      obraIds.length > 0
+        ? prisma.muestra.findMany({
+          where: {
+            rcm: { obraId: { in: obraIds } },
+            resultadosEnsayo: { some: {} }
+          },
+          include: {
+            rcm: {
+              select: {
+                obraId: true,
+                numeroRcm: true,
+                procedencia: true,
+                item: true,
+                ubicacionSector: true,
+                fechaMuestreo: true,
+                fechaIngreso: true
+              }
+            },
+            resultadosEnsayo: true
+          }
+        })
+        : Promise.resolve([])
+    ])
+
+    // Enriquecer códigos históricos con sector/ubicación desde formulario RCM si existen en Control Interno
+    const refCodigos = Array.from(new Set(referenciasDensidad.map(r => r.codigo).filter(Boolean)))
+    const rcmsPorCodigo =
+      obraIds.length > 0 && refCodigos.length > 0
+        ? await prisma.rCM.findMany({
+          where: {
+            obraId: { in: obraIds },
+            numeroRcm: { in: refCodigos }
+          },
+          select: {
+            obraId: true,
+            numeroRcm: true,
+            procedencia: true,
+            item: true,
+            ubicacionSector: true
+          }
+        })
+        : []
+
+    const productoBySku = new Map(productos.map(p => [p.sku.trim(), p]))
+    const obraMetaById = new Map<number, { comuna: string; sector: string }>()
+    agendas.forEach(a => {
+      if (a.obraId && a.obra && !obraMetaById.has(a.obraId)) {
+        obraMetaById.set(a.obraId, {
+          comuna: a.obra.comuna || '',
+          sector: a.obra.sector || ''
+        })
+      }
+    })
+
+    const lbotmaeByKey = new Map(referenciasLbotmae.map(row => [`${row.obraId}::${row.codigo}`, row]))
+    const rcmMetaByKey = new Map(
+      rcmsPorCodigo
+        .filter(row => row.obraId !== null)
+        .map(row => [`${row.obraId}::${row.numeroRcm}`, row])
+    )
+
+    const soilResults: SoilResultInput[] = []
+    const seenSoilRcmKeys = new Set<string>()
+
+    for (const ref of referenciasDensidad) {
+      const key = `${ref.obraId}::${ref.codigo}`
+      const lbot = lbotmaeByKey.get(key)
+      if (lbot?.estado === 'F') continue
+      const rcmMeta = rcmMetaByKey.get(key)
+      const obraMeta = obraMetaById.get(ref.obraId)
+      const procedencia = ref.procedencia || lbot?.procedencia || rcmMeta?.procedencia || ''
+      const item = ref.item || lbot?.item || rcmMeta?.item || ''
+      const ubicacion = rcmMeta?.ubicacionSector || ref.ubicacion || lbot?.ubicacion || obraMeta?.sector || ''
+      soilResults.push({
+        obraId: ref.obraId,
+        procedencia,
+        item,
+        fecha: ref.fecha,
+        comunaSector: buildComunaSector(obraMeta?.comuna, ubicacion),
+        rcm: ref.codigo,
+        proctor: ref.proctor,
+        humedad: ref.humedad,
+        densidadMin: ref.densidadMin,
+        densidadMax: ref.densidadMax
+      })
+      seenSoilRcmKeys.add(key)
+    }
+
+    // Incorporar resultados técnicos registrados en el módulo de Control Interno (RCM / Muestra)
+    for (const muestra of muestrasConResultados) {
+      const rcm = muestra.rcm
+      if (!rcm || rcm.obraId === null) continue
+      const key = `${rcm.obraId}::${rcm.numeroRcm}`
+      if (seenSoilRcmKeys.has(key)) continue
+      let proctor: number | null = null
+      let densidadMin: number | null = null
+      let densidadMax: number | null = null
+      let latestDate: Date | null = null
+      for (const res of muestra.resultadosEnsayo) {
+        if (typeof res.dmcs === 'number' && res.dmcs > 0) proctor = res.dmcs
+        if (typeof res.drMinima === 'number' && res.drMinima > 0) densidadMin = res.drMinima
+        if (typeof res.drMaxima === 'number' && res.drMaxima > 0) densidadMax = res.drMaxima
+        const candidateDate = res.updatedAt || res.createdAt
+        if (candidateDate && (!latestDate || candidateDate > latestDate)) {
+          latestDate = candidateDate
+        }
+      }
+      if (proctor === null && densidadMin === null && densidadMax === null) continue
+      const obraMeta = obraMetaById.get(rcm.obraId)
+      const ubicacion = muestra.ubicacionSector || rcm.ubicacionSector || obraMeta?.sector || ''
+      soilResults.push({
+        obraId: rcm.obraId,
+        procedencia: muestra.procedencia || rcm.procedencia || '',
+        item: muestra.item || rcm.item || '',
+        fecha: latestDate || rcm.fechaMuestreo || rcm.fechaIngreso,
+        comunaSector: buildComunaSector(obraMeta?.comuna, ubicacion),
+        rcm: rcm.numeroRcm,
+        proctor,
+        humedad: null,
+        densidadMin,
+        densidadMax
+      })
+      seenSoilRcmKeys.add(key)
+    }
+
+    const visits: AgendaDiariaVisitInput[] = agendas.map(agenda => {
+      const contactoAgenda = agenda.contactos.find(c => c.isPrincipal) || agenda.contactos[0]
+      const contactoObra = agenda.obra?.contactos?.find(c => c.isPrincipal) || agenda.obra?.contactos?.[0]
+      const solicitante = contactoAgenda || contactoObra
+      const clienteNombre =
+        agenda.cliente?.razonSocial ||
+        agenda.cliente?.nombreCliente ||
+        agenda.obra?.razonSocial ||
+        agenda.obra?.nombreCliente ||
+        ''
+
+      return {
+        id: agenda.id,
+        fechaInicio: agenda.fechaInicio,
+        fechaFin: agenda.fechaFin,
+        estado: agenda.estado,
+        obraId: agenda.obraId,
+        numeroObra: agenda.obra?.numeroObra || '',
+        nombreObra: agenda.obra?.nombreObra || agenda.titulo || '',
+        clienteNombre,
+        comuna: agenda.comuna || agenda.obra?.comuna || '',
+        direccion: agenda.direccion || agenda.obra?.direccion || '',
+        sectorComercial: agenda.sectorComercial || agenda.sector || agenda.obra?.sector || '',
+        referencia: agenda.referencia || agenda.obra?.referencia || '',
+        georreferencia: agenda.georreferencia || agenda.obra?.georreferencia || '',
+        solicitanteNombre: solicitante?.nombre || '',
+        solicitanteTelefono: solicitante?.telefono1 || solicitante?.telefono2 || '',
+        servicios: agenda.servicios.map(s => {
+          const sku = String(s.codigo || '').trim()
+          const producto = productoBySku.get(sku)
+          return {
+            codigo: sku,
+            nombre: s.servicio || producto?.nombre || 'Servicio',
+            cantidad: s.cantidad,
+            norma: producto?.norma || null,
+            observacion: s.observacion || null
+          }
+        })
+      }
+    })
+
+    const report = buildAgendaDiariaReport({
+      laboratoristaNombre: laboratorista.name || laboratorista.email || 'Laboratorista',
+      fechaInicio,
+      fechaFin,
+      visits,
+      soilResults
+    })
+
+    const logoPath = path.join(process.cwd(), 'public', 'images', 'logos', 'PAMPA_MG_2025_017-2.png')
     const logoBase64 = fs.existsSync(logoPath)
-      ? 'data:image/png;base64,' + fs.readFileSync(logoPath).toString('base64')
+      ? `data:image/png;base64,${fs.readFileSync(logoPath).toString('base64')}`
       : ''
 
-    const html = renderAgendaDiariaHTML(agendaData, eventosFiltrados, logoBase64)
+    const html = renderAgendaDiariaHTML(report, logoBase64)
+    const footerTemplate = renderAgendaDiariaFooterTemplate(report)
 
-    // Generar PDF con Puppeteer
-    const browser = await puppeteer.launch({
+    browser = await puppeteer.launch({
       headless: true,
-      args: ['--no-sandbox', '--disable-web-security', '--disable-features=VizDisplayCompositor']
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-web-security', '--disable-features=VizDisplayCompositor']
     })
     const page = await browser.newPage()
-    await page.setContent(html, { waitUntil: 'networkidle0' })
-
-    // Esperar a que las fuentes se carguen completamente
+    await page.setContent(html, { waitUntil: 'domcontentloaded' })
     await page.evaluateHandle('document.fonts.ready')
-    await new Promise(resolve => setTimeout(resolve, 1000)) // Esperar 1 segundo adicional para asegurar carga de fuentes
 
     const pdfBuffer = await page.pdf({
       format: 'A4',
-      margin: { top: '5mm', right: '5mm', bottom: '25mm', left: '5mm' },
+      landscape: false,
+      printBackground: true,
+      margin: { top: '8mm', right: '8mm', bottom: '18mm', left: '8mm' },
       displayHeaderFooter: true,
       headerTemplate: '<div></div>',
-      footerTemplate: `
-        <div style="width:100%;font-family:'Segoe UI','Trebuchet MS','Lucida Grande','Lucida Sans Unicode','Lucida Sans',Tahoma,sans-serif;font-size:9px;color:#736e7d;text-align:center;line-height:1.2;position:relative;">
-          <span style="color:#0300b4; font-weight:700; font-size:12px; font-family:'Segoe UI','Trebuchet MS','Lucida Grande',sans-serif;">Descubrir</span> <span style="color:#ff0295; font-weight:700; font-size:12px; font-family:'Segoe UI','Trebuchet MS','Lucida Grande',sans-serif;">•</span> <span style="color:#0300b4; font-weight:700; font-size:12px; font-family:'Segoe UI','Trebuchet MS','Lucida Grande',sans-serif;">Proyectar</span> <span style="color:#ff0295; font-weight:700; font-size:12px; font-family:'Segoe UI','Trebuchet MS','Lucida Grande',sans-serif;">•</span> <span style="color:#0300b4; font-weight:700; font-size:12px; font-family:'Segoe UI','Trebuchet MS','Lucida Grande',sans-serif;">Concretar</span><br>
-          Casa Matriz: Calle Santa Blanca N°51, Chillán - Chile<br>
-          Fono: 42-223 82 90 | 42-224 02 55 – Horario Atención: 8:00h a 18:00h (viernes hasta 14:00h)<br>
-          <span style="font-weight:bold;">contacto@pampaustral.cl</span>
-          <div style="position:absolute;left:20px;bottom:0;font-size:12px;color:#736e7d;">
-            Agenda Diaria - ${new Date(fecha).toLocaleDateString('es-ES')}
-          </div>
-          <div style="position:absolute;right:20px;bottom:0;font-size:12px;color:#736e7d;">
-            Página <span class='pageNumber'></span> de <span class='totalPages'></span>
-          </div>
-        </div>
-      `
+      footerTemplate
     })
-    await browser.close()
 
-    return new NextResponse(pdfBuffer, {
+    const labSlug = sanitizeFilenamePart(report.laboratoristaNombre) || 'laboratorista'
+    const rangeSlug = fechaInicio === fechaFin ? fechaInicio : `${fechaInicio}_al_${fechaFin}`
+    const filename = `agenda-laboratorista-${labSlug}-${rangeSlug}.pdf`
+
+    return new NextResponse(Buffer.from(pdfBuffer), {
       headers: {
         'Content-Type': 'application/pdf',
-        'Content-Disposition': `attachment; filename="agenda-diaria-${laboratorista?.name || 'laboratorista'}-${new Date(fecha).toISOString().split('T')[0]}.pdf"`
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'no-store'
       }
     })
   } catch (error) {
     console.error('Error al generar PDF de agenda diaria:', error)
-    return new NextResponse('Error al generar el PDF de agenda diaria', { status: 500 })
-  }
-}
-
-function renderAgendaDiariaHTML(agendaData: any, eventos: any[], logoBase64: string) {
-  const { laboratorista, fecha } = agendaData
-
-  // Función para formatear hora
-  const formatTime = (dateString: string) => {
-    const date = new Date(dateString)
-    return date.toLocaleTimeString('es-ES', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false
-    })
-  }
-
-  // Función para formatear fecha
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString)
-    return date.toLocaleDateString('es-ES', {
-      day: '2-digit',
-      month: '2-digit',
-      year: '2-digit'
-    })
-  }
-
-  // Función para formatear estado
-  const formatStatus = (estado: string) => {
-    if (!estado) return 'AGENDADA'
-    return estado.replace(/_/g, ' ')
-  }
-
-  // Función para obtener el nombre del solicitante
-  const getSolicitante = (evento: any) => {
-    const contactos = evento.extendedProps?.contactos || []
-    if (contactos.length > 0) {
-      const contacto = contactos[0]
-      const nombre = contacto.nombre || 'Sin nombre'
-      const telefono = contacto.telefono1 || contacto.telefono2 || ''
-      return telefono ? `${nombre}<br>${telefono}` : nombre
+    return NextResponse.json({ error: 'Error al generar el PDF de agenda del laboratorista.' }, { status: 500 })
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => { })
     }
-    return 'Sin contacto'
   }
-
-  return `
-  <html>
-    <head>
-      <meta charset="utf-8" />
-      <link href="https://fonts.googleapis.com/css?family=Inter:300,400,500,600,700,800,900&display=swap" rel="stylesheet">
-      <style>
-        body { 
-          font-family: 'Inter', sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial; 
-          margin: 0; 
-          padding: 0; 
-          color: #333; 
-          font-size: 12px; 
-          line-height: 1.4;
-        }
-        .header { 
-          display: flex; 
-          justify-content: space-between; 
-          align-items: flex-start; 
-          background: #fff; 
-          padding: 20px 30px 10px 30px; 
-          border-bottom: 2px solid #FF0096; 
-        }
-        .header-left { 
-          display: flex; 
-          flex-direction: column; 
-          align-items: flex-start; 
-        }
-        .logo-title { 
-          display: flex; 
-          align-items: center; 
-        }
-        .logo { 
-          height: 35px; 
-        }
-        .title { 
-          font-size: 16px; 
-          font-weight: bold; 
-          margin-left: 12px; 
-          color: #333; 
-        }
-        .subtitle { 
-          font-size: 10px; 
-          color: #666; 
-          font-style: italic; 
-          margin-top: 2px; 
-        }
-        .header-right { 
-          text-align: right; 
-          color: #333; 
-          font-size: 11px; 
-          min-width: 200px; 
-        }
-        .header-right .label { 
-          font-weight: bold; 
-          color: #333; 
-        }
-        .pdf-container { 
-          width: 100%; 
-        }
-        .section { 
-          margin: 20px 30px; 
-        }
-        .agenda-title {
-          font-size: 24px;
-          font-weight: bold;
-          color: #1976d2;
-          text-align: center;
-          margin: 20px 0 30px 0;
-        }
-        .laboratorista-info {
-          font-size: 11px;
-          color: #333;
-          margin-bottom: 20px;
-        }
-        .table { 
-          width: 100%; 
-          border-collapse: collapse; 
-          margin-top: 20px; 
-          font-size: 10px;
-        }
-        .table th { 
-          background-color: #f5f5f5; 
-          color: #333; 
-          font-weight: bold; 
-          font-size: 10px; 
-          padding: 8px 6px; 
-          text-align: left; 
-          border: 1px solid #ddd;
-        }
-        .table td { 
-          font-size: 9px; 
-          padding: 6px; 
-          border: 1px solid #ddd; 
-          vertical-align: top; 
-          color: #333; 
-          white-space: normal;
-          word-wrap: break-word;
-        }
-        .table tbody tr:nth-child(even) {
-          background-color: #f9f9f9;
-        }
-        .event-row { 
-          page-break-inside: avoid; 
-        }
-        @page {
-          margin: 5mm 5mm 25mm 5mm;
-        }
-      </style>
-    </head>
-    <body>
-      <div class="pdf-container">
-        <div class="header">
-          <div class="header-left">
-            <div class="logo-title">
-              <img src="${logoBase64}" class="logo" />
-              <span class="title">Laboratorio Oficial Pampa Austral</span>
-            </div>
-          </div>
-          <div class="header-right">
-            <div><span class="label">Fecha:</span> ${formatDate(fecha)}</div>
-            <div><span class="label">Laboratorista:</span> ${laboratorista?.name || 'Nombre y Apellido'}</div>
-          </div>
-        </div>
-
-        <div class="section">
-          <div class="agenda-title">RUTA DIARIA</div>
-
-          <div class="laboratorista-info">
-            <strong>Fecha:</strong> ${formatDate(fecha)} - <strong>Laboratorista:</strong> ${laboratorista?.name || 'Nombre y Apellido'}
-          </div>
-
-          <table class="table">
-            <thead>
-              <tr>
-                <th style="width: 8%;">Hora</th>
-                <th style="width: 10%;">Estado</th>
-                <th style="width: 15%;">Cliente</th>
-                <th style="width: 20%;">Obra</th>
-                <th style="width: 10%;">Comuna</th>
-                <th style="width: 15%;">Dirección</th>
-                <th style="width: 10%;">Referencia / Georreferencia</th>
-                <th style="width: 8%;">Servicios</th>
-                <th style="width: 12%;">Solicitante</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${eventos.map((evento: any) => {
-    const horaInicio = formatTime(evento.start)
-    const cliente = evento.extendedProps?.cliente?.nombreCliente || 'Nombre Cliente'
-    const numeroObra = evento.extendedProps?.obra?.numeroObra || ''
-    const nombreObra = evento.extendedProps?.obra?.nombreObra || 'Nombre Obra truncado'
-    const obra = numeroObra ? `N° ${numeroObra} - ${nombreObra}` : nombreObra
-    const comuna = evento.extendedProps?.comuna || 'Comuna'
-    const direccion = evento.extendedProps?.direccion || 'Dirección'
-    const estado = evento.extendedProps?.estado || 'AGENDADA'
-    const estadoFormateado = formatStatus(estado)
-    const solicitante = getSolicitante(evento)
-
-    // Formatear servicios
-    const servicios = evento.extendedProps?.servicios || []
-    const serviciosText = servicios.map((servicio: any) => {
-      if (typeof servicio === 'string') return servicio
-      const nombreServicio = servicio.servicio || servicio.nombre || servicio.tipoServicio || servicio.descripcion || 'Servicio'
-      const cantidad = servicio.cantidad ? ` (${servicio.cantidad})` : ''
-      return `${nombreServicio}${cantidad}`
-    }).join('<br>')
-
-    // Obtener referencia y georreferencia de la obra
-    const obraData = evento.extendedProps?.obra
-    const referencia = obraData?.referencia || 'Sin referencia'
-    const georreferencia = obraData?.georreferencia || 'Sin georreferencia'
-    const referenciaGeorreferencia = `${referencia} / ${georreferencia}`
-
-    return `
-                  <tr class="event-row">
-                    <td><strong>${horaInicio}</strong></td>
-                    <td>${estadoFormateado}</td>
-                    <td>${cliente}</td>
-                    <td>${obra}</td>
-                    <td>${comuna}</td>
-                    <td>${direccion}</td>
-                    <td>${referenciaGeorreferencia}</td>
-                    <td>${serviciosText || 'Sin servicios'}</td>
-                    <td>${solicitante}</td>
-                  </tr>
-                `
-  }).join('')}
-            </tbody>
-          </table>
-
-          ${eventos.length === 0 ? `
-            <div style="text-align: center; padding: 40px; color: #999; font-style: italic;">
-              No hay visitas programadas para esta fecha
-            </div>
-          ` : ''}
-        </div>
-      </div>
-    </body>
-  </html>
-  `
 }
-

@@ -46,6 +46,7 @@ import AgendaListView from './AgendaListView'
 import type { AgendaListGroupBy } from './AgendaListView'
 import { formatDateForBackend, parseDateFromBackend } from '@/utils/dateUtils'
 import CambiarEstadoModal from './modals/CambiarEstadoModal'
+import { validateDateRange } from '@/lib/agenda-diaria-report'
 import type { CalendarProps } from '@/types/apps/calendarTypes'
 import { SIN_ASIGNAR_LABORATORISTA_ID } from '@/types/apps/calendarTypes'
 import { canEditAgendaVisita, getAgendaNoEditableMessage } from '@/utils/agendaStatusUtils'
@@ -205,6 +206,7 @@ console.log('🔍 Permisos agenda:', {
 })
 
   const [reportsMenuAnchorEl, setReportsMenuAnchorEl] = useState<null | HTMLElement>(null)
+  const [generatingAgendaDiaria, setGeneratingAgendaDiaria] = useState(false)
 
   const [statusFilters, setStatusFilters] = useState<StatusFiltersType>({
     TODOS: false,
@@ -2027,20 +2029,49 @@ console.log('🔍 Permisos agenda:', {
     })
   }
 
-  // Función para verificar si se cumplen las condiciones para agenda diaria
-  const canShowAgendaDiaria = () => {
-    const hasLaboratoristaFilter = props.filters.laboratoristas.some(lab => lab.id !== SIN_ASIGNAR_LABORATORISTA_ID)
-
-    return hasLaboratoristaFilter
-  }
-
-  // Estado para controlar si la agenda diaria está disponible
-  const [agendaDiariaEnabled, setAgendaDiariaEnabled] = useState(false)
-
-  // useEffect para actualizar el estado cuando cambien los filtros
-  useEffect(() => {
-    setAgendaDiariaEnabled(canShowAgendaDiaria())
-  }, [props.filters.laboratoristas])
+  const agendaDiariaConfig = useMemo(() => {
+    const labsSeleccionados = props.filters.laboratoristas.filter(lab => lab.id !== SIN_ASIGNAR_LABORATORISTA_ID)
+    if (labsSeleccionados.length === 0) {
+      return { enabled: false as const, reason: 'Filtre por un laboratorista para generar el reporte' }
+    }
+    if (labsSeleccionados.length > 1) {
+      return { enabled: false as const, reason: 'Seleccione solo un laboratorista para generar el reporte' }
+    }
+    let fechaInicio = ''
+    let fechaFin = ''
+    if (props.selectedDateRange?.start) {
+      const start = new Date(props.selectedDateRange.start)
+      const end = props.selectedDateRange.end ? new Date(props.selectedDateRange.end) : start
+      if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+        const [first, second] = start <= end ? [start, end] : [end, start]
+        fechaInicio = formatDateToString(first)
+        fechaFin = formatDateToString(second)
+      }
+    } else if (props.selectedDate) {
+      const date = new Date(props.selectedDate)
+      if (!isNaN(date.getTime())) {
+        fechaInicio = formatDateToString(date)
+        fechaFin = fechaInicio
+      }
+    } else if (currentCalendarDate) {
+      const date = new Date(currentCalendarDate)
+      if (!isNaN(date.getTime())) {
+        fechaInicio = formatDateToString(date)
+        fechaFin = fechaInicio
+      }
+    }
+    const rangeValidation = validateDateRange(fechaInicio, fechaFin)
+    if (!rangeValidation.ok) {
+      return { enabled: false as const, reason: rangeValidation.error }
+    }
+    return {
+      enabled: true as const,
+      reason: '',
+      laboratorista: labsSeleccionados[0],
+      fechaInicio: rangeValidation.fechaInicio,
+      fechaFin: rangeValidation.fechaFin
+    }
+  }, [props.filters.laboratoristas, props.selectedDate, props.selectedDateRange, currentCalendarDate])
 
   const getExportDateRangeLabel = (): string => {
     const formatDateDDMMYYYY = (date: Date): string => {
@@ -2215,66 +2246,60 @@ console.log('🔍 Permisos agenda:', {
         }
         break
       case 'agendaDiaria':
-        if (!agendaDiariaEnabled) {
-          enqueueSnackbar('Para ver la agenda diaria debe filtrar por un laboratorista', {
-            variant: 'warning'
-          })
-          return
+        if (!agendaDiariaConfig.enabled) {
+          enqueueSnackbar(agendaDiariaConfig.reason, { variant: 'warning' })
+          break
         }
-
-        // Obtener el laboratorista seleccionado
-        const laboratoristaSeleccionado = props.filters.laboratoristas.find(lab => lab.id !== SIN_ASIGNAR_LABORATORISTA_ID)
-        const fechaSeleccionada = props.selectedDate || props.selectedDateRange?.start || null
-
-        console.log('Generando agenda diaria para:', {
-          laboratorista: laboratoristaSeleccionado,
-          fecha: fechaSeleccionada
-        })
-
-        // Aquí iría la lógica para generar la agenda diaria del laboratorista
-        const nombreLaboratorista = laboratoristaSeleccionado?.name || 'el laboratorista seleccionado'
-        const fechaFormateada = getExportDateRangeLabel()
-
+        if (generatingAgendaDiaria) break
+        handleReportsMenuClose()
+        setGeneratingAgendaDiaria(true)
         try {
-          // Obtener los datos de la agenda para el laboratorista y fecha seleccionados
-          const agendaData = {
-            laboratorista: laboratoristaSeleccionado,
-            fecha: fechaSeleccionada,
-            eventos: filteredEvents
-          }
-
           const response = await fetch('/api/agenda/pdf/diaria', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json'
             },
-            body: JSON.stringify(agendaData)
+            body: JSON.stringify({
+              laboratoristaId: agendaDiariaConfig.laboratorista.id,
+              fechaInicio: agendaDiariaConfig.fechaInicio,
+              fechaFin: agendaDiariaConfig.fechaFin
+            })
           })
-
           if (!response.ok) {
-            throw new Error('Error al generar el PDF de agenda diaria')
+            let serverMsg = 'Error al generar el PDF de agenda del laboratorista'
+            try {
+              const errJson = await response.json()
+              if (errJson?.error) serverMsg = errJson.error
+            } catch {
+              // respuesta no JSON
+            }
+            throw new Error(serverMsg)
           }
-
           const blob = await response.blob()
+          const disposition = response.headers.get('Content-Disposition') || ''
+          const match = disposition.match(/filename="?([^"]+)"?/)
+          const nombreLaboratorista = agendaDiariaConfig.laboratorista.name || 'laboratorista'
+          const fechaFormateada = getExportDateRangeLabel()
           const url = window.URL.createObjectURL(blob)
           const a = document.createElement('a')
           a.href = url
-          a.download = `agenda_diaria_${nombreLaboratorista}_${fechaFormateada}.pdf`
+          a.download = match?.[1] || `agenda_diaria_${nombreLaboratorista}_${fechaFormateada}.pdf`
           document.body.appendChild(a)
           a.click()
           window.URL.revokeObjectURL(url)
           document.body.removeChild(a)
-
-          enqueueSnackbar(`¡Agenda diaria generada exitosamente para ${nombreLaboratorista}!`, {
+          enqueueSnackbar(`¡Agenda generada exitosamente para ${nombreLaboratorista}!`, {
             variant: 'success'
           })
-        } catch (error) {
+        } catch (error: any) {
           console.error('Error al generar agenda diaria:', error)
-          enqueueSnackbar('Error al generar la agenda diaria', {
+          enqueueSnackbar(error?.message || 'Error al generar la agenda diaria', {
             variant: 'error'
           })
+        } finally {
+          setGeneratingAgendaDiaria(false)
         }
-        break
+        return
     }
     handleReportsMenuClose()
   }
@@ -4997,21 +5022,28 @@ console.log('🔍 Permisos agenda:', {
           </ListItemIcon>
           <ListItemText>Exportar Agenda</ListItemText>
         </MenuItem>
-        <MenuItem 
-          onClick={() => handleReportAction('agendaDiaria')}
-          disabled={!agendaDiariaEnabled || soloLectura}
-          sx={{
-            opacity: agendaDiariaEnabled ? 1 : 0.5,
-            cursor: agendaDiariaEnabled ? 'pointer' : 'not-allowed'
-          }}
-        >
-          <ListItemIcon>
-            <i className='ri-calendar-check-line' style={{ fontSize: '1.25rem', opacity: agendaDiariaEnabled ? 1 : 0.5 }}></i>
-          </ListItemIcon>
-          <ListItemText>
-            Agenda Diaria Laboratorista
-          </ListItemText>
-        </MenuItem>
+        <Tooltip title={agendaDiariaConfig.reason} arrow placement='left'>
+          <span>
+            <MenuItem
+              onClick={() => handleReportAction('agendaDiaria')}
+              disabled={!agendaDiariaConfig.enabled || soloLectura || generatingAgendaDiaria}
+              sx={{
+                opacity: agendaDiariaConfig.enabled ? 1 : 0.5,
+                cursor: agendaDiariaConfig.enabled ? 'pointer' : 'not-allowed'
+              }}
+            >
+              <ListItemIcon>
+                <i
+                  className='ri-calendar-check-line'
+                  style={{ fontSize: '1.25rem', opacity: agendaDiariaConfig.enabled ? 1 : 0.5 }}
+                ></i>
+              </ListItemIcon>
+              <ListItemText>
+                {generatingAgendaDiaria ? 'Generando Agenda...' : 'Agenda Diaria Laboratorista'}
+              </ListItemText>
+            </MenuItem>
+          </span>
+        </Tooltip>
       </Menu>
       <Menu
         open={Boolean(slotMenuState)}
