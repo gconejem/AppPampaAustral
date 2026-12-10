@@ -271,7 +271,7 @@ const AddContact = (props: Props) => {
                       }
                     }}
                     onChange={e => {
-                      let value = e.target.value.replace(/[^\d+]/g, '')
+                      const value = e.target.value.replace(/[^\d+]/g, '')
                       field.onChange(value)
                     }}
                   />
@@ -305,7 +305,7 @@ const AddContact = (props: Props) => {
                       }
                     }}
                     onChange={e => {
-                      let value = e.target.value.replace(/[^\d+]/g, '')
+                      const value = e.target.value.replace(/[^\d+]/g, '')
                       field.onChange(value)
                     }}
                   />

@@ -2911,14 +2911,13 @@ const VisitListTable = ({
                 >
                   <span>
                     <Button
-                      disabled={soloLectura}
                       variant='contained'
                       color='warning'
                       fullWidth
                       onClick={() => {
                         setIsBulkEditOpen(true)
                       }}
-                      disabled={selectedVisits.length === 0 || !allSelectedHaveSameStatus || !isAllowedStatusForBulkChange || !hasAvailableStatesForBulkEdit}
+                      disabled={soloLectura || selectedVisits.length === 0 || !allSelectedHaveSameStatus || !isAllowedStatusForBulkChange || !hasAvailableStatesForBulkEdit}
                     >
                       Editar Seleccionadas ({selectedVisits.length})
                     </Button>
@@ -2956,7 +2955,6 @@ const VisitListTable = ({
               </Grid>
               <Grid item xs={12} sm={2}>
                 <Button
-                  disabled={soloLectura}
                   variant='outlined'
                   color='secondary'
                   fullWidth
@@ -2965,7 +2963,7 @@ const VisitListTable = ({
                     setSelectedVisits([])
                     onVisitSelect(null)
                   }}
-                  disabled={selectedVisits.length === 0}
+                  disabled={soloLectura || selectedVisits.length === 0}
                 >
                   Limpiar Selección
                 </Button>

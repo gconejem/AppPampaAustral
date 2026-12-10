@@ -1357,12 +1357,12 @@ const DuplicateWork = (props: Props) => {
             <Button variant='contained' type='submit' disabled={isSubmitting || soloLectura}>
               {isSubmitting ? 'Duplicando...' : 'Duplicar'}
             </Button>
-            <Button disabled={soloLectura} variant='outlined' color='error' onClick={() => {
+            <Button variant='outlined' color='error' onClick={() => {
               resetForm()
               setContactos(contactosPrincipales)
               setValue('numeroObra', lastObraNumber)
               onClose()
-            }} disabled={isSubmitting}>
+            }} disabled={soloLectura || isSubmitting}>
               Cancelar
             </Button>
           </div>

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
-import { EstadoAgenda, MotivoSuspension } from '@prisma/client'
+import type { MotivoSuspension } from '@prisma/client';
+import { EstadoAgenda } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
 import { validateAgendaForAgendada } from '@/utils/agendaStatusUtils'

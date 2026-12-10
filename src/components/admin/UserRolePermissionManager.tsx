@@ -188,8 +188,8 @@ export default function UserRolePermissionManager() {
             (p.categoria ?? '').toLowerCase().includes(search.toLowerCase())
         )
         .sort((a, b) => {
-            let aVal = a[orderByPerm] ?? ''
-            let bVal = b[orderByPerm] ?? ''
+            const aVal = a[orderByPerm] ?? ''
+            const bVal = b[orderByPerm] ?? ''
             return orderPerm === 'asc'
                 ? String(aVal).localeCompare(String(bVal))
                 : String(bVal).localeCompare(String(aVal))

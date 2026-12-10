@@ -38,7 +38,7 @@ import Star from '@mui/icons-material/Star'
 import { useForm, Controller } from 'react-hook-form'
 import axios from 'axios'
 import { toast } from 'react-hot-toast'
-import { UseFormSetValue } from 'react-hook-form'
+import type { UseFormSetValue } from 'react-hook-form'
 
 // Utils Imports
 import { validateRut, formatRut } from '@/utils/rut-utils'
@@ -1052,7 +1052,6 @@ const AddObraDrawer = (props: Props) => {
                       fullWidth
                       label='Enviar informes a:'
                       placeholder='correo1@ejemplo.com, correo2@ejemplo.com'
-                      helperText='Separar múltiples correos con comas'
                       value={field.value || ''}
                       onChange={e => {
                         field.onChange(e.target.value);

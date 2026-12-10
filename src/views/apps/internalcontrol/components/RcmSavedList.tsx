@@ -436,7 +436,7 @@ const RcmSavedList: React.FC<RcmSavedListProps> = ({
                 <Box sx={{ mt: 6, textAlign: 'center', py: 8 }}>
                     <Box sx={{ mb: 3 }}><AssignmentIcon sx={{ fontSize: 64, color: 'text.disabled' }} /></Box>
                     <Typography variant='h6' sx={{ fontWeight: 600, mb: 1, color: 'text.primary' }}>No hay RCMs creados aún</Typography>
-                    <Typography variant='body2' sx={{ color: 'text.secondary', mb: 2 }}>Presiona "+ Nuevo RCM" para comenzar.</Typography>
+                    <Typography variant='body2' sx={{ color: 'text.secondary', mb: 2 }}>Presiona &quot;+ Nuevo RCM&quot; para comenzar.</Typography>
                     <Typography variant='body2' sx={{ color: 'text.secondary' }}>Puedes crear muestras, controles o servicios.</Typography>
                 </Box>
             )}

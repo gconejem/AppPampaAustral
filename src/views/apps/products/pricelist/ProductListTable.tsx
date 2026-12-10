@@ -34,15 +34,17 @@ import Switch from '@mui/material/Switch'
 import Box from '@mui/material/Box'
 import InputAdornment from '@mui/material/InputAdornment'
 
+import type {
+  SortingState,
+  ColumnFiltersState
+} from '@tanstack/react-table';
 import {
   createColumnHelper,
   flexRender,
   getCoreRowModel,
   useReactTable,
   getSortedRowModel,
-  SortingState,
-  getFilteredRowModel,
-  ColumnFiltersState
+  getFilteredRowModel
 } from '@tanstack/react-table'
 
 interface ListaPrecio {

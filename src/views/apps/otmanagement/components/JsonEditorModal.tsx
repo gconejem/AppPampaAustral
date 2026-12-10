@@ -335,7 +335,7 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
                                 overflow: 'auto'
                             }}>
                                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                                    Visualización y edición del JSON. También puede usar el modo "Texto" para edición avanzada.
+                                    Visualización y edición del JSON. También puede usar el modo &quot;Texto&quot; para edición avanzada.
                                 </Typography>
                                 <JsonView
                                     src={jsonData}

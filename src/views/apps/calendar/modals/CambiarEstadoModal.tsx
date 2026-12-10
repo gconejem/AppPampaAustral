@@ -223,19 +223,19 @@ const CambiarEstadoModal = ({
       <DialogContent>
         {isBulkEdit && (
           <Alert severity='info' sx={{ mb: 2 }}>
-            El estado seleccionado se aplicará a todos los eventos seleccionados. En edición masiva no se permite cambiar a "Eliminada".
+            El estado seleccionado se aplicará a todos los eventos seleccionados. En edición masiva no se permite cambiar a &quot;Eliminada&quot;.
           </Alert>
         )}
 
         {!isBulkEdit && estadoActual !== 'CREADA' && estadoActual !== 'SUSPENDIDA' && (
           <Alert severity='warning' sx={{ mb: 2 }}>
-            Solo los eventos en estado "Creada" pueden cambiarse a "Eliminada".
+            Solo los eventos en estado &quot;Creada&quot; pueden cambiarse a &quot;Eliminada&quot;.
           </Alert>
         )}
 
         {!isBulkEdit && noHayEstadosDisponibles && (
           <Alert severity='info' sx={{ mb: 2 }}>
-            Los eventos en estado "Suspendida" no pueden cambiar de estado. Sin embargo, puedes duplicar este evento desde el menú de opciones.
+            Los eventos en estado &quot;Suspendida&quot; no pueden cambiar de estado. Sin embargo, puedes duplicar este evento desde el menú de opciones.
           </Alert>
         )}
         {!noHayEstadosDisponibles && (

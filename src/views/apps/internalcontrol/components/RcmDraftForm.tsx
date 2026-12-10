@@ -751,7 +751,7 @@ const RcmDraftForm: React.FC<RcmDraftFormProps> = ({
 
                             {ensayosAsociados.length === 0 ? (
                                 <Box sx={{ p: 3, textAlign: 'center', bgcolor: '#F5F5F5', borderRadius: '8px' }}>
-                                    <Typography variant='body2' color='text.secondary'>No hay ensayos asociados. Haz clic en "Buscar ensayo" para agregar.</Typography>
+                                    <Typography variant='body2' color='text.secondary'>No hay ensayos asociados. Haz clic en &quot;Buscar ensayo&quot; para agregar.</Typography>
                                 </Box>
                             ) : (
                                 <Box sx={{ overflowX: 'auto' }}>
@@ -972,7 +972,7 @@ const RcmDraftForm: React.FC<RcmDraftFormProps> = ({
 
                                 {submuestrasVencimiento.length === 0 ? (
                                     <Box sx={{ p: 3, textAlign: 'center', bgcolor: '#F5F5F5', borderRadius: '8px' }}>
-                                        <Typography variant='body2' color='text.secondary'>No hay submuestras. Haz clic en "Agregar Submuestra" para añadir.</Typography>
+                                        <Typography variant='body2' color='text.secondary'>No hay submuestras. Haz clic en &quot;Agregar Submuestra&quot; para añadir.</Typography>
                                     </Box>
                                 ) : (
                                     <Box sx={{ overflowX: 'auto' }}>

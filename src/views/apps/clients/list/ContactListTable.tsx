@@ -5,7 +5,7 @@ import { Edit, Delete } from '@mui/icons-material'
 import type { ColumnDef } from '@tanstack/react-table'
 
 import ContactPreview from '../../contacts/preview/ContactPreview'
-import { ContactType } from '@/types/apps/contactTypes'
+import type { ContactType } from '@/types/apps/contactTypes'
 
 
 // Imports para permisos - NUEVO
