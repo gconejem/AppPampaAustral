@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireHybridAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -8,6 +9,8 @@ export const revalidate = 0
 // POST eliminado, solo lectura permitida
 
 export async function GET(request: Request) {
+  const guard = await requireHybridAuth(request, { anyPermissions: ['agenda.read', 'control.read'] })
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(request.url)
     const fechaInicio = searchParams.get('fechaInicio')

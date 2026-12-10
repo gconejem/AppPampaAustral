@@ -3,12 +3,15 @@ import { NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 // POST - Crear un nuevo producto
 export async function POST(req: Request) {
+  const guard = await requireAuth({ anyPermissions: ['productos.create'] })
+  if (!guard.ok) return guard.response
   try {
     const body = await req.json()
 
@@ -125,6 +128,8 @@ export async function POST(req: Request) {
 
 // GET - Obtener productos paginados y el total
 export async function GET(req: Request) {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(req.url)
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10))

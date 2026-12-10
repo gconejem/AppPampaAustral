@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 // GET - Obtener todos los contactos
 export async function GET(req: Request) {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(req.url)
     const incluirInactivos = searchParams.get('incluirInactivos') === 'true'
@@ -58,6 +61,8 @@ export async function GET(req: Request) {
 
 // POST - Crear un nuevo contacto
 export async function POST(req: Request) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.create'] })
+  if (!guard.ok) return guard.response
   try {
     const body = await req.json()
 

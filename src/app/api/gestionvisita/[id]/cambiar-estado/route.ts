@@ -4,11 +4,14 @@ import type { MotivoSuspension } from '@prisma/client';
 import { EstadoAgenda } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.update'] })
+  if (!guard.ok) return guard.response
   try {
     const visitaId = parseInt(params.id)
 

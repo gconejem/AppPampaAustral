@@ -13,6 +13,7 @@ import {
   type AgendaDiariaVisitInput
 } from '@/lib/agenda-diaria-report'
 import { fetchSoilResultsForObras } from '@/lib/soil-results'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -38,6 +39,8 @@ const extractDateParam = (value: unknown): string => {
 }
 
 export async function POST(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.read'] })
+  if (!guard.ok) return guard.response
   let browser: Awaited<ReturnType<typeof puppeteer.launch>> | null = null
   try {
     const body = await request.json()

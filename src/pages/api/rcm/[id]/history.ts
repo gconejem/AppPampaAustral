@@ -1,14 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { PrismaClient } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+import { requirePagesAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
-
-/**
- * Use a singleton PrismaClient to avoid multiple instances in dev (HMR)
- */
-const prisma: PrismaClient = (global as any).prisma || new PrismaClient()
-    ; (global as any).prisma = prisma
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     const { id } = req.query
@@ -18,6 +13,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     try {
         if (req.method === 'GET') {
+            const user = await requirePagesAuth(req, res, { anyPermissions: ['control.read'] })
+            if (!user) return
             // devolver historial para el RCM
             const takeRaw = Array.isArray(req.query.take) ? req.query.take[0] : (req.query.take as any)
             const take = takeRaw != null ? Number(takeRaw) : null
@@ -30,6 +27,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         if (req.method === 'POST') {
+            const user = await requirePagesAuth(req, res, { anyPermissions: ['control.create', 'control.update'] })
+            if (!user) return
             const {
                 tipo,
                 tipoEstado,
@@ -141,6 +140,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         if (req.method === 'PUT') {
+            const user = await requirePagesAuth(req, res, { anyPermissions: ['control.update'] })
+            if (!user) return
             const {
                 historyId,
                 tipo,

@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 
 import { prisma } from '@/lib/prisma'
+import { requirePagesAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -35,6 +36,8 @@ interface SubMuestraVenc {
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method === 'POST') {
+    const user = await requirePagesAuth(req, res, { anyPermissions: ['control.create'] })
+    if (!user) return
     try {
       const {
         rcmType,
@@ -260,6 +263,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       })
     }
   } else if (req.method === 'GET') {
+    const user = await requirePagesAuth(req, res, { anyPermissions: ['control.read'] })
+    if (!user) return
     try {
       res.setHeader('Cache-Control', 'no-store, max-age=0')
 

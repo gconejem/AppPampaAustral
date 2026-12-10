@@ -2,11 +2,14 @@ import type { NextRequest} from 'next/server';
 import { NextResponse } from 'next/server'
 import { sendEmail } from '@/lib/email-simple'
 import { getServiceCompletionEmailTemplate } from '@/lib/email-templates'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function POST(request: NextRequest) {
+    const guard = await requireAuth({ anyPermissions: ['agenda.update', 'control.update', 'cotizaciones.update'] })
+    if (!guard.ok) return guard.response
     try {
         const body = await request.json()
         const {

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import puppeteer from 'puppeteer'
 import fs from 'fs'
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -267,6 +268,8 @@ const parseIntParam = (value: string | null): number | null => {
 }
 
 export async function GET(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['control.read'] })
+  if (!guard.ok) return guard.response
   try {
     const url = new URL(request.url)
     const codigoAgrupadorId = parseIntParam(url.searchParams.get('codigoAgrupadorId'))

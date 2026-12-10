@@ -1,5 +1,5 @@
-import { GET as getComprobanteVisitaPdf } from '@/app/api/agenda/[id]/comprobante-pdf/route'
-import { GET as getOrdenTrabajoPdf } from '@/app/api/ot/[id]/pdf/route'
+import { generateComprobanteVisitaPdfResponse as getComprobanteVisitaPdf } from '@/lib/pdf/comprobante-visita'
+import { generateOrdenTrabajoPdfResponse as getOrdenTrabajoPdf } from '@/lib/pdf/orden-trabajo'
 import { sendEmail } from '@/lib/email-simple'
 import { getServiceCompletionEmailTemplate } from '@/lib/email-templates'
 import { prisma } from '@/lib/prisma'

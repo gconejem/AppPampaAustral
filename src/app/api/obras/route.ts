@@ -4,11 +4,14 @@ import type { NextRequest } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
 import { formatRut, normalizarRut } from '@/utils/rut-utils'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function POST(req: NextRequest) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.create'] })
+  if (!guard.ok) return guard.response
   try {
     const body = await req.json()
 
@@ -153,6 +156,8 @@ function buildRutVariants(rut: string): string[] {
 }
 
 export async function GET(req: NextRequest) {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(req.url)
     const rut = searchParams.get('rut')

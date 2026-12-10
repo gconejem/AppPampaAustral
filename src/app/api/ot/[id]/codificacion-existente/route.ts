@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -80,6 +81,8 @@ const toResumen = (rcm: any) => ({
 
 // GET /api/ot/[id]/codificacion-existente - CP y RCM ya confirmados de una OT codificada
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.read', 'control.read'] })
+  if (!guard.ok) return guard.response
   try {
     const ot = await prisma.ordenTrabajo.findUnique({ where: { id: params.id }, select: { estado: true } })
 

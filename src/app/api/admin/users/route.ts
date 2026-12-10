@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server'
-import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcryptjs'
+import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
-const prisma = new PrismaClient()
 
 export async function GET() {
+    const guard = await requireAuth({ roles: ['Administrador'] })
+    if (!guard.ok) return guard.response
     const users = await prisma.user.findMany({
         include: {
             roles: {
@@ -35,6 +37,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+    const guard = await requireAuth({ roles: ['Administrador'] })
+    if (!guard.ok) return guard.response
     const data = await request.json()
     const existing = await prisma.user.findUnique({ where: { email: data.email } })
     if (existing) {
@@ -68,6 +72,14 @@ export async function POST(request: Request) {
                     rol: { connect: { nombre: rolNombre } }
                 }))
             }
+        },
+        select: {
+            id: true,
+            name: true,
+            email: true,
+            usuario: true,
+            rut: true,
+            activo: true
         }
     })
     return NextResponse.json(user)

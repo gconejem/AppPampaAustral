@@ -83,6 +83,10 @@ export async function PUT(req: Request) {
       return badCombo(username, 'No se encuentra ese usuario en el sistema', origin)
     }
 
+    if (user.activo !== 'ACTIVO') {
+      return badCombo(username, 'Usuario inactivo', origin)
+    }
+
     if (!user.password) {
       return badCombo(username, 'Usuario sin contraseña configurada', origin)
     }

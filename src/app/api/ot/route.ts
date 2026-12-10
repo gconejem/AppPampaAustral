@@ -5,6 +5,7 @@ export const revalidate = 0
 
 import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
+import { requireAuth } from '@/lib/auth-guard'
 
 // Función para obtener el tipo de OT basado en el código de documento
 const getTipoOTFromDocCode = async (fklbdocver: string): Promise<number> => {
@@ -57,6 +58,8 @@ const getTipoOTFromDocCode = async (fklbdocver: string): Promise<number> => {
 
 // GET /api/ot - Obtener todas las OTs con filtros opcionales
 export async function GET(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.read', 'control.read'] })
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(request.url)
     const fechaInicio = searchParams.get('fechaInicio')
@@ -158,6 +161,8 @@ export async function GET(request: Request) {
 
 // POST /api/ot - Crear una nueva OT
 export async function POST(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.create', 'control.create'] })
+  if (!guard.ok) return guard.response
   try {
     const data = await request.json()
 

@@ -4,11 +4,14 @@ import type { EstadoAgenda } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
 import { resolveAgendaEstado } from '@/utils/agendaStatusUtils'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.update'] })
+  if (!guard.ok) return guard.response
   try {
     const id = parseInt(params.id)
     const { laboratoristas } = await request.json()

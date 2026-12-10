@@ -2,11 +2,14 @@ import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
 import { formatAgendaEstadoLabel } from '@/utils/agendaStatusUtils'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.update'] })
+  if (!guard.ok) return guard.response
   try {
     const id = parseInt(params.id)
     const data = await request.json()
@@ -68,6 +71,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
 // Endpoint para reprogramación masiva de eventos
 export async function POST(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.update'] })
+  if (!guard.ok) return guard.response
   try {
     const data = await request.json()
     const { ids, fechaInicio, fechaFin } = data

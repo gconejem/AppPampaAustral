@@ -1,11 +1,14 @@
 import fs from 'fs'
 import path from 'path'
 import { NextResponse } from 'next/server'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET() {
+    const guard = await requireAuth({ anyPermissions: ['control.read'] })
+    if (!guard.ok) return guard.response
     const filePath = path.join(process.cwd(), 'public', 'informes', 'Informe_Densidad.pdf')
     try {
         const buffer = await fs.promises.readFile(filePath)

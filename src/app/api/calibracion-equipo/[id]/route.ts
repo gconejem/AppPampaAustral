@@ -1,12 +1,15 @@
 import type { NextRequest} from 'next/server';
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 // GET - Obtener una calibración específica
 export async function GET(
     request: NextRequest,
     { params }: { params: { id: string } }
 ) {
+    const guard = await requireAuth({ anyPermissions: ['equipos.read'] })
+    if (!guard.ok) return guard.response
     try {
         const id = parseInt(params.id)
 
@@ -50,6 +53,8 @@ export async function PUT(
     request: NextRequest,
     { params }: { params: { id: string } }
 ) {
+    const guard = await requireAuth({ anyPermissions: ['equipos.update'] })
+    if (!guard.ok) return guard.response
     try {
         const id = parseInt(params.id)
         const body = await request.json()
@@ -129,6 +134,8 @@ export async function DELETE(
     request: NextRequest,
     { params }: { params: { id: string } }
 ) {
+    const guard = await requireAuth({ anyPermissions: ['equipos.delete'] })
+    if (!guard.ok) return guard.response
     try {
         const id = parseInt(params.id)
 

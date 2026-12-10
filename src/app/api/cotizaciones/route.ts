@@ -6,6 +6,7 @@ export const revalidate = 0
 import type { TipoCotizacion } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 // Función auxiliar para normalizar el tipo de cotización
 const normalizeTipoCotizacion = (tipo: string): TipoCotizacion => {
@@ -32,6 +33,8 @@ const normalizeTipoCotizacion = (tipo: string): TipoCotizacion => {
 }
 
 export async function GET(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['cotizaciones.read'] })
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(request.url)
     const fechaInicio = searchParams.get('fechaInicio')
@@ -144,6 +147,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['cotizaciones.create'] })
+  if (!guard.ok) return guard.response
   try {
     const body = await request.json()
 

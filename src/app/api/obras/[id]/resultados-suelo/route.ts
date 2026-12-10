@@ -2,11 +2,14 @@ import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
 import { buildSoilPeriodLabel, fetchSoilResultsForObras, formatAndSortSoilResults } from '@/lib/soil-results'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET(_request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.read', 'agenda.read', 'control.read', 'cotizaciones.read'] })
+  if (!guard.ok) return guard.response
   try {
     const obraId = Number(params.id)
     if (!Number.isInteger(obraId) || obraId <= 0) {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,6 +33,8 @@ const mergeLinkedRcms = (agrupador: any) => {
 }
 
 export async function GET(request: Request, { params }: Params) {
+    const guard = await requireAuth({ anyPermissions: ['control.read'] })
+    if (!guard.ok) return guard.response
     const { id } = params
     const agrupadorId = parseInt(id)
     if (isNaN(agrupadorId)) return NextResponse.json({ error: 'ID inválido' }, { status: 400 })
@@ -446,6 +449,8 @@ export async function GET(request: Request, { params }: Params) {
 }
 
 export async function PUT(request: Request, { params }: Params) {
+    const guard = await requireAuth({ anyPermissions: ['control.update'] })
+    if (!guard.ok) return guard.response
     const { id } = params
     const agrupadorId = parseInt(id)
     if (isNaN(agrupadorId)) return NextResponse.json({ error: 'ID inválido' }, { status: 400 })
@@ -528,6 +533,8 @@ export async function PUT(request: Request, { params }: Params) {
 }
 
 export async function DELETE(_request: Request, { params }: Params) {
+    const guard = await requireAuth({ anyPermissions: ['control.delete'] })
+    if (!guard.ok) return guard.response
     const { id } = params
     const agrupadorId = parseInt(id)
     if (isNaN(agrupadorId)) return NextResponse.json({ error: 'ID inválido' }, { status: 400 })

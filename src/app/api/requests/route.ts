@@ -6,9 +6,12 @@ export const revalidate = 0
 import type { NextRequest } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 // GET - Obtener todas las solicitudes
 export async function GET() {
+  const guard = await requireAuth({ anyPermissions: ['solicitudes.read'] })
+  if (!guard.ok) return guard.response
   try {
     console.log('Iniciando GET de requests...') // Log para debugging
 
@@ -46,6 +49,8 @@ export async function GET() {
 
 // POST - Crear una nueva solicitud
 export async function POST(req: Request) {
+  const guard = await requireAuth({ anyPermissions: ['solicitudes.create'] })
+  if (!guard.ok) return guard.response
   try {
     const body = await req.json()
     const { clienteId, obraId } = body
@@ -90,6 +95,8 @@ export async function POST(req: Request) {
 
 // PUT - Actualizar una solicitud
 export async function PUT(req: NextRequest) {
+  const guard = await requireAuth({ anyPermissions: ['solicitudes.update'] })
+  if (!guard.ok) return guard.response
   try {
     const body = await req.json()
     const { id, ...data } = body
@@ -123,6 +130,8 @@ export async function PUT(req: NextRequest) {
 
 // DELETE - Eliminar una solicitud
 export async function DELETE(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['solicitudes.delete'] })
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')

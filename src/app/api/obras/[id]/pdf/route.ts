@@ -5,6 +5,7 @@ export const revalidate = 0
 import { prisma } from '@/lib/prisma'
 import puppeteer from 'puppeteer'
 import fs from 'fs'
+import { requireAuth } from '@/lib/auth-guard'
 
 const ROLES_CONTACTO = [
   { value: 'encargado_obra', label: 'Encargado de Obra' },
@@ -344,6 +345,8 @@ function renderObraHTML(obra: any, logoBase64: string) {
 }
 
 export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.read', 'agenda.read', 'control.read', 'cotizaciones.read'] })
+  if (!guard.ok) return guard.response
   try {
     const obra = await prisma.obra.findUnique({
       where: {

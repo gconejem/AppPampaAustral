@@ -34,5 +34,11 @@ export const permisos = {
         crear: 'control.create',
         editar: 'control.update',
         eliminar: 'control.delete'
+    },
+    equipos: {
+        ver: 'equipos.read',
+        crear: 'equipos.create',
+        editar: 'equipos.update',
+        eliminar: 'equipos.delete'
     }
 }

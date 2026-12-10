@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -124,6 +125,8 @@ async function nextNumeroRcm(tx: typeof prisma): Promise<() => string> {
 }
 
 export async function POST(request: Request) {
+    const guard = await requireAuth({ anyPermissions: ['control.create', 'control.update'] })
+    if (!guard.ok) return guard.response
     try {
         const body: LotePayload = await request.json()
         const { rcms = [], codigosAgrupadores = [], codigosEliminados = [], ordenTrabajoId, clienteId, obraId } = body

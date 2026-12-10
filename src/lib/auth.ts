@@ -1,11 +1,11 @@
 import NextAuth from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
-import { PrismaClient } from '@prisma/client'
 import { compare } from 'bcryptjs'
-
-const prisma = new PrismaClient()
+import { prisma } from '@/lib/prisma'
+import { authConfig } from '@/lib/auth.config'
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  ...authConfig,
   providers: [
     CredentialsProvider({
       name: 'Credentials',
@@ -95,11 +95,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return token
     },
     async session({ session, token }) {
-      console.log('🔐 [session] token recibido:', token)
       if (token?.id && session.user) {
         const dbUser = await prisma.user.findUnique({
           where: { id: token.id as string },
-          include: {
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            activo: true,
             roles: {
               include: {
                 rol: {
@@ -113,23 +116,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             }
           }
         })
-        console.log('🔐 [session] usuario en BD:', dbUser)
-
-        if (dbUser) {
+        if (dbUser && dbUser.activo === 'ACTIVO') {
           session.user.id = dbUser.id
           session.user.email = dbUser.email || ''
           session.user.name = dbUser.name || ''
+          session.user.active = true
           session.user.roles = dbUser.roles.map(r => r.rol.nombre)
           session.user.permissions = dbUser.roles
             .flatMap(r => r.rol.permisos.map(p => p.permission.name))
         } else {
-          // Handle case where user is not found in database
+          session.user.active = false
           session.user.roles = []
           session.user.permissions = []
         }
-
-        console.log('🔐 [session] roles:', session.user.roles)
-        console.log('🔐 [session] permisos:', session.user.permissions)
       }
       return session
     }

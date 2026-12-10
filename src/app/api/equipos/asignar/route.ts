@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function POST(request: Request) {
+    const guard = await requireAuth({ anyPermissions: ['equipos.update'] })
+    if (!guard.ok) return guard.response
     try {
         const body = await request.json()
         const { equipoId, funcionarioAsignadoId } = body
@@ -100,6 +103,8 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
+    const guard = await requireAuth({ anyPermissions: ['equipos.read', 'agenda.read'] })
+    if (!guard.ok) return guard.response
     try {
         const { searchParams } = new URL(request.url)
         const laboratoristaId = searchParams.get('laboratoristaId')

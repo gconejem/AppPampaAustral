@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 // GET - Obtener todos los servicios activos
 export async function GET() {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     const servicios = await prisma.servicio.findMany({
       where: {
@@ -27,6 +30,8 @@ export async function GET() {
 
 // POST - Crear un nuevo servicio
 export async function POST(req: Request) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.create'] })
+  if (!guard.ok) return guard.response
   try {
     const data = await req.json()
 

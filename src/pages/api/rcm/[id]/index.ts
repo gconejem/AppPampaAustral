@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 
 import { prisma } from '@/lib/prisma'
+import { requirePagesAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -82,6 +83,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     if (req.method === 'GET') {
+        const user = await requirePagesAuth(req, res, { anyPermissions: ['control.read'] })
+        if (!user) return
         try {
             let rcm: any = null
 
@@ -245,6 +248,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             res.status(500).json({ error: 'Error al obtener el RCM' })
         }
     } else if (req.method === 'PUT') {
+        const user = await requirePagesAuth(req, res, { anyPermissions: ['control.update'] })
+        if (!user) return
         try {
             const {
                 rcmType,
@@ -447,6 +452,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             })
         }
     } else if (req.method === 'DELETE') {
+        const user = await requirePagesAuth(req, res, { anyPermissions: ['control.delete'] })
+        if (!user) return
         try {
             await prisma.subProductoServicioRCM.deleteMany({ where: { servicioRcm: { rcmId } } })
             await prisma.servicioRCM.deleteMany({ where: { rcmId } })

@@ -1,12 +1,15 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
 
 import { prisma } from '@/lib/prisma'
+import { requirePagesAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (req.method === 'GET') {
+        const user = await requirePagesAuth(req, res, { anyPermissions: ['control.read', 'control.create'] })
+        if (!user) return
         try {
             const ultimoRCM = await prisma.rCM.findFirst({
                 orderBy: {

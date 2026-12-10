@@ -5,11 +5,14 @@ import type { EstadoAgenda } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { resolveAgendaEstado } from '@/utils/agendaStatusUtils'
 import { SIN_ASIGNAR_LABORATORISTA_ID } from '@/types/apps/calendarTypes'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function POST(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.create'] })
+  if (!guard.ok) return guard.response
   try {
     const data = await request.json()
 
@@ -112,6 +115,8 @@ export async function POST(request: Request) {
 }
 
 export async function GET(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.read', 'control.read'] })
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(request.url)
     const fechaInicio = searchParams.get('fechaInicio')

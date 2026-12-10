@@ -3,12 +3,15 @@ import { NextResponse } from 'next/server'
 import { Decimal } from '@prisma/client/runtime/library'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 // GET - Obtener un producto específico
 export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     if (!isValidId(params.id)) {
       return NextResponse.json({ error: 'ID de producto inválido' }, { status: 400 })
@@ -46,6 +49,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
 // PUT - Actualizar un producto
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['productos.update'] })
+  if (!guard.ok) return guard.response
   try {
     const productoId = parseInt(params.id)
     const data = await request.json()
@@ -130,6 +135,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
 // DELETE - Eliminar un producto
 export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['productos.delete'] })
+  if (!guard.ok) return guard.response
   try {
     if (!isValidId(params.id)) {
       return NextResponse.json({ error: 'ID de producto inválido' }, { status: 400 })
@@ -173,6 +180,8 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
 }
 
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['productos.update'] })
+  if (!guard.ok) return guard.response
   try {
     const body = await request.json()
     const productoId = parseInt(params.id)

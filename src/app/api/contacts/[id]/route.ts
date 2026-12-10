@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 // GET - Obtener un contacto específico
 export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     const contactId = parseInt(params.id)
 
@@ -37,6 +40,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
 // PUT - Actualizar un contacto
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     const contactId = parseInt(params.id)
     const body = await request.json()
@@ -68,6 +73,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
 // DELETE - Eliminar un contacto
 export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.delete'] })
+  if (!guard.ok) return guard.response
   try {
     const contactId = parseInt(params.id)
 
@@ -95,6 +102,8 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
 
 // PATCH - Actualizar estado del contacto
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     const contactId = parseInt(params.id)
     const body = await request.json()

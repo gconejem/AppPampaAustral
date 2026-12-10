@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { describeTipoProbeta, loadMuestreosConRetiro } from '@/lib/lab-muestreos'
 import { ordenTrabajoTarjetasToLegacyString } from '@/lib/orden-trabajo-tarjetas'
+import { requireHybridAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -19,6 +20,8 @@ export async function OPTIONS() {
 }
 
 export async function GET(request: Request) {
+  const guard = await requireHybridAuth(request, { anyPermissions: ['agenda.read', 'control.read'], corsHeaders: corsHeaders(request.headers.get('origin')) })
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(request.url)
     const obraId = searchParams.get('obraId')

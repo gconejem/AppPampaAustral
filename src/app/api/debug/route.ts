@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client'
+import { requireAuth } from '@/lib/auth-guard'
 
 const prisma = new PrismaClient()
 
@@ -6,6 +7,8 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET() {
+  const guard = await requireAuth({ roles: ['Administrador'] })
+  if (!guard.ok) return guard.response
   try {
     const [productos, areas, familias, tipos, listasPrecio] = await Promise.all([
       prisma.producto.findMany(),
@@ -37,6 +40,8 @@ export async function GET() {
 }
 
 export async function POST() {
+  const guard = await requireAuth({ roles: ['Administrador'] })
+  if (!guard.ok) return guard.response
   try {
     // Actualizar todos los productos que son paquetes
     const updated = await prisma.producto.updateMany({

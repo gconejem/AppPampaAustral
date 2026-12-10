@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -155,6 +156,8 @@ const seguimientoRcmSelect = {
 } as const
 
 export async function GET(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['control.read'] })
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(request.url)
     const ordenTrabajoId = searchParams.get('ordenTrabajoId')

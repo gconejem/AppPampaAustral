@@ -1,8 +1,11 @@
 import { NextResponse } from 'next/server'
 import { PrismaClient } from '@prisma/client'
+import { requireAuth } from '@/lib/auth-guard'
 const prisma = new PrismaClient()
 
 export async function GET() {
+    const guard = await requireAuth({ roles: ['Administrador'] })
+    if (!guard.ok) return guard.response
     const roles = await prisma.rol.findMany({
         include: {
             permisos: {
@@ -14,6 +17,8 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+    const guard = await requireAuth({ roles: ['Administrador'] })
+    if (!guard.ok) return guard.response
     const data = await req.json()
     // data: { nombre, descripcion, permisos: [permissionId, ...] }
     const rol = await prisma.rol.create({

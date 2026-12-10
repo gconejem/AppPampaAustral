@@ -3,11 +3,14 @@ import { NextResponse } from 'next/server'
 import { EstadoCotizacion } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['cotizaciones.read'] })
+  if (!guard.ok) return guard.response
   try {
     const id = parseInt(params.id)
 
@@ -110,6 +113,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
 }
 
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['cotizaciones.update'] })
+  if (!guard.ok) return guard.response
   try {
     const id = parseInt(params.id)
     const body = await request.json()
@@ -297,6 +302,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 }
 
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['cotizaciones.update'] })
+  if (!guard.ok) return guard.response
   try {
     const id = parseInt(params.id)
     const body = await request.json()
@@ -366,6 +373,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
 }
 
 export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['cotizaciones.delete'] })
+  if (!guard.ok) return guard.response
   try {
     const id = parseInt(params.id)
     const cotizacion = await prisma.cotizacion.findUnique({ where: { id } })

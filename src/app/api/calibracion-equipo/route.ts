@@ -1,9 +1,12 @@
 import type { NextRequest} from 'next/server';
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 // GET - Obtener todas las calibraciones o las de un equipo específico
 export async function GET(request: NextRequest) {
+    const guard = await requireAuth({ anyPermissions: ['equipos.read'] })
+    if (!guard.ok) return guard.response
     try {
         const { searchParams } = new URL(request.url)
         const equipoId = searchParams.get('equipoId')
@@ -41,6 +44,8 @@ export async function GET(request: NextRequest) {
 
 // POST - Crear una nueva calibración
 export async function POST(request: NextRequest) {
+    const guard = await requireAuth({ anyPermissions: ['equipos.create'] })
+    if (!guard.ok) return guard.response
     try {
         const body = await request.json()
         const { fechaCalibracion, certificado, equipoId, detalles } = body

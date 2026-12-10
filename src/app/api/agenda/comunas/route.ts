@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function GET() {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     // Obtener comunas únicas de los eventos
     const comunas = await prisma.agenda.findMany({

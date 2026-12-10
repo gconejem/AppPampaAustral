@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -26,6 +27,8 @@ const baseInclude = {
 
 // GET /api/ot/[id] - Obtener una OT específica
 export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.read', 'control.read'] })
+  if (!guard.ok) return guard.response
   try {
     let ordenTrabajo: any = null
 
@@ -122,6 +125,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
 // PUT /api/ot/[id] - Actualizar una OT específica
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.update', 'control.update'] })
+  if (!guard.ok) return guard.response
   try {
     const data = await request.json()
     const numeroTarjeta = normalizeOrdenTrabajoTarjetas(data.numeroTarjeta)
@@ -229,6 +234,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
 // PATCH /api/ot/[id] - Actualizar parcialmente una OT específica (para jsonOT)
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.update', 'control.update'] })
+  if (!guard.ok) return guard.response
   try {
     const data = await request.json()
     const numeroTarjeta = normalizeOrdenTrabajoTarjetas(data.numeroTarjeta)
@@ -262,6 +269,8 @@ export async function PATCH(request: Request, { params }: { params: { id: string
 
 // DELETE /api/ot/[id] - Eliminar una OT específica
 export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['agenda.delete', 'control.delete'] })
+  if (!guard.ok) return guard.response
   try {
     // Verificar que la OT existe
     const existingOT = await prisma.ordenTrabajo.findUnique({

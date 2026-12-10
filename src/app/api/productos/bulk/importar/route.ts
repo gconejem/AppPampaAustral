@@ -3,11 +3,14 @@ import { NextResponse } from 'next/server'
 import * as XLSX from 'xlsx'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function POST(req: Request) {
+  const guard = await requireAuth({ anyPermissions: ['productos.create'] })
+  if (!guard.ok) return guard.response
   const formData = await req.formData()
   const file = formData.get('file') as File
 

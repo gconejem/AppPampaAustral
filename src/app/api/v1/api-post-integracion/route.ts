@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
 import { queueVisitCompletionEmail } from '@/lib/visit-email'
+import { requireHybridAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -246,6 +247,12 @@ export async function POST(request: Request) {
     const contentType = request.headers.get('content-type') || ''
     const payload = await parseRequestPayload(request)
     const origin = request.headers.get('origin')
+    const guard = await requireHybridAuth(request, {
+      anyPermissions: ['agenda.update', 'control.update'],
+      fallbackToken: payload?.sessionId || payload?.session,
+      corsHeaders: corsHeaders(origin)
+    })
+    if (!guard.ok) return guard.response
 
     // Nota: next.config.mjs tiene removeConsole (excluye solo console.error).
     // Para poder diagnosticar integración en producción, dejamos una traza mínima con console.error.
@@ -269,10 +276,7 @@ export async function POST(request: Request) {
     const { integracionTipo } = payload
     const data = payload.integracionData.data
 
-    const user = await prisma.user.findFirst()
-    if (!user) {
-      return NextResponse.json({ error: 'No se encontró ningún laboratorista' }, { status: 500, headers: corsHeaders(origin) })
-    }
+    const user = { id: guard.user.id }
 
     if (integracionTipo === 'NewLBRUTAOT') {
       if (!Array.isArray(data) || data.length === 0) {

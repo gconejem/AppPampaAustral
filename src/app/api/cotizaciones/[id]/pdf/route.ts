@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import puppeteer from 'puppeteer'
 import fs from 'fs'
 import { ROLES_CONTACTO } from '@/constants/roles'
+import { requireAuth } from '@/lib/auth-guard'
 
 // Mapeo de formas de pago
 const FORMAS_PAGO = {
@@ -583,6 +584,8 @@ Condiciones para terreno y accesos
 }
 
 export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['cotizaciones.read'] })
+  if (!guard.ok) return guard.response
   try {
     const id = parseInt(params.id)
     const cotizacion = await prisma.cotizacion.findUnique({

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,6 +38,8 @@ const mergeLinkedRcms = (agrupador: any) => {
 }
 
 export async function GET(request: Request) {
+    const guard = await requireAuth({ anyPermissions: ['control.read'] })
+    if (!guard.ok) return guard.response
     try {
         const { searchParams } = new URL(request.url)
         const ordenTrabajoId = searchParams.get('ordenTrabajoId')
@@ -61,6 +64,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+    const guard = await requireAuth({ anyPermissions: ['control.create'] })
+    if (!guard.ok) return guard.response
     try {
         const body = await request.json()
         const { descripcionServicio, cantidad, unidad, facturacion, ordenTrabajoId, ensayos = [], rcmIds = [] } = body

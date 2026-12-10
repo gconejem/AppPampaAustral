@@ -7,6 +7,7 @@ import { formatRut, normalizarRut } from '@/utils/rut-utils'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 import { createCliente, getClientes, getClienteById, updateCliente, deleteCliente } from './index'
+import { requireAuth } from '@/lib/auth-guard'
 
 function buildRutVariants(rut: string): string[] {
   const variants = new Set<string>()
@@ -26,6 +27,8 @@ function buildRutVariants(rut: string): string[] {
 
 // GET - Obtener todos los clientes (o modo ligero paginado con ?lite=true)
 export async function GET(req: NextRequest) {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(req.url)
     const lite = searchParams.get('lite') === 'true' || searchParams.get('lite') === '1'
@@ -116,6 +119,8 @@ export async function GET(req: NextRequest) {
 
 // POST - Crear un nuevo cliente
 export async function POST(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.create'] })
+  if (!guard.ok) return guard.response
   try {
     const body = await request.json()
 
@@ -180,6 +185,8 @@ export async function POST(request: Request) {
 
 // PUT - Actualizar un cliente
 export async function PUT(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     const body = await request.json()
     const { id, ...data } = body
@@ -200,6 +207,8 @@ export async function PUT(request: Request) {
 
 // DELETE - Eliminar un cliente
 export async function DELETE(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.delete'] })
+  if (!guard.ok) return guard.response
   try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')

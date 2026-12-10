@@ -1,6 +1,7 @@
 import type { NextRequest} from 'next/server';
 import { NextResponse } from 'next/server'
 import { PrismaClient } from '@prisma/client'
+import { requireAuth } from '@/lib/auth-guard'
 
 const prisma = new PrismaClient()
 
@@ -11,6 +12,8 @@ export async function GET(
     request: NextRequest,
     { params }: { params: { id: string } }
 ) {
+    const guard = await requireAuth({ anyPermissions: ['control.read'] })
+    if (!guard.ok) return guard.response
     try {
         const muestraId = parseInt(params.id)
 

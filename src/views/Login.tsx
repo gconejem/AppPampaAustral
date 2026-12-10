@@ -73,7 +73,13 @@ const LoginV2 = ({ mode }: { mode: Mode }) => {
       if (result?.error) {
         setError('Credenciales inválidas')
       } else {
-        router.push('/')
+        const params = new URLSearchParams(window.location.search)
+        const callbackUrl = params.get('callbackUrl')
+        const safeTarget =
+          callbackUrl && callbackUrl.startsWith('/') && !callbackUrl.startsWith('//') && !callbackUrl.startsWith('/login')
+            ? callbackUrl
+            : '/'
+        router.push(safeTarget)
         router.refresh()
       }
     } catch (err) {

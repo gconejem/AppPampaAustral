@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import puppeteer from 'puppeteer'
 import fs from 'fs'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -606,6 +607,8 @@ Condiciones para terreno y accesos
 }
 
 export async function POST(request: Request) {
+  const guard = await requireAuth({ anyPermissions: ['cotizaciones.read', 'cotizaciones.create'] })
+  if (!guard.ok) return guard.response
   try {
     const cotizacion = await request.json()
 

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { requireHybridAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -45,6 +46,8 @@ function flattenOneLevel(obj: any): Record<string, any> {
 const TARGET_KEYS = ['CODIGO', 'FORMULARIO', 'DESCRIP']
 
 export async function GET(request: Request) {
+  const guard = await requireHybridAuth(request, { anyPermissions: ['agenda.read', 'control.read'], corsHeaders: corsHeaders(request.headers.get('origin')) })
+  if (!guard.ok) return guard.response
   try {
     const origin = request.headers.get('origin')
     if (!prisma) {

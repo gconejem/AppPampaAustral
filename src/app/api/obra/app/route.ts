@@ -1,4 +1,5 @@
 import { prisma } from '../../../../lib/prisma'
+import { requireHybridAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -55,6 +56,8 @@ const TARGET_KEYS = [
 ]
 
 export async function GET(request: Request) {
+    const guard = await requireHybridAuth(request)
+    if (!guard.ok) return guard.response
     try {
         if (!prisma) {
             return new Response(JSON.stringify({ error: 'Prisma client not initialized' }), { status: 500, headers: { 'Content-Type': 'application/json' } })

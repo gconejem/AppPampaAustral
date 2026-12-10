@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 // DELETE para eliminar todos los contactos de un cliente
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     await prisma.clienteContacto.deleteMany({
       where: {
@@ -24,6 +27,8 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
 
 // POST para crear un nuevo contacto
 export async function POST(req: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     const data = await req.json()
     const clienteId = parseInt(params.id)
@@ -56,6 +61,8 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
 // Agregar este nuevo endpoint para actualizar un contacto específico
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     const data = await req.json()
     const clienteId = parseInt(params.id)

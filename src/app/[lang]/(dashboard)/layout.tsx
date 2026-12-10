@@ -1,3 +1,7 @@
+// Next Imports
+import { redirect } from 'next/navigation'
+import { auth } from '@/lib/auth'
+
 // MUI Imports
 import Button from '@mui/material/Button'
 
@@ -23,6 +27,10 @@ import { Toaster } from 'react-hot-toast'
 import { getMode, getSystemMode } from '@core/utils/serverHelpers'
 
 const Layout = async ({ children }: ChildrenType) => {
+  const session = await auth()
+  if (!session?.user?.id || session.user.active === false) {
+    redirect('/login')
+  }
   // Vars
   const direction = 'ltr'
   const mode = getMode()

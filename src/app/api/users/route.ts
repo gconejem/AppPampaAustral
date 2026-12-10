@@ -1,10 +1,22 @@
 import { NextResponse } from 'next/server'
-import { PrismaClient } from '@prisma/client'
-const prisma = new PrismaClient()
+import bcrypt from 'bcryptjs'
+import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
+
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
 
 export async function GET() {
+    const guard = await requireAuth({ roles: ['Administrador'] })
+    if (!guard.ok) return guard.response
     const users = await prisma.user.findMany({
-        include: {
+        select: {
+            id: true,
+            name: true,
+            email: true,
+            rut: true,
+            usuario: true,
+            activo: true,
             roles: {
                 include: {
                     rol: {
@@ -22,16 +34,29 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+    const guard = await requireAuth({ roles: ['Administrador'] })
+    if (!guard.ok) return guard.response
     const data = await req.json()
-    // data: { name, email, password, roles: [rolId, ...] }
+    if (!data?.email || !data?.password) {
+        return NextResponse.json({ error: 'Email y contraseña son requeridos' }, { status: 400 })
+    }
+    const passwordHash = await bcrypt.hash(String(data.password), 12)
     const user = await prisma.user.create({
         data: {
             name: data.name,
             email: data.email,
-            password: data.password,
+            password: passwordHash,
             roles: {
-                create: data.roles.map((rolId: number) => ({ rolId }))
+                create: Array.isArray(data.roles) ? data.roles.map((rolId: number) => ({ rolId })) : []
             }
+        },
+        select: {
+            id: true,
+            name: true,
+            email: true,
+            rut: true,
+            usuario: true,
+            activo: true
         }
     })
     return NextResponse.json(user)

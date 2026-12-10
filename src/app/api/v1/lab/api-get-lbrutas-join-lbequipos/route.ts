@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireHybridAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -63,6 +64,8 @@ function parseAgendaIds(searchParams: URLSearchParams): number[] {
 }
 
 export async function GET(request: Request) {
+  const guard = await requireHybridAuth(request, { anyPermissions: ['equipos.read', 'agenda.read', 'control.read'], corsHeaders: corsHeaders(request.headers.get('origin')) })
+  if (!guard.ok) return guard.response
   try {
     const origin = request.headers.get('origin')
     const { searchParams } = new URL(request.url)

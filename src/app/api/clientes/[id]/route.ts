@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.delete'] })
+  if (!guard.ok) return guard.response
   try {
     const clienteId = parseInt(params.id)
 
@@ -39,6 +42,8 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
 }
 
 export async function PUT(req: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     const clienteId = parseInt(params.id)
     const data = await req.json()
@@ -84,6 +89,8 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 }
 
 export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     const clientId = parseInt(params.id, 10)
     if (Number.isNaN(clientId)) {
@@ -157,6 +164,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
 }
 
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     const clientId = parseInt(params.id)
     const data = await request.json()

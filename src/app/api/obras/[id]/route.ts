@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth-guard'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 // GET - Obtener una obra específica
 export async function GET(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth()
+  if (!guard.ok) return guard.response
   try {
     const obraId = parseInt(params.id)
 
@@ -31,6 +34,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
 // PUT - Actualizar una obra
 export async function PUT(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     const obraId = parseInt(params.id)
     const body = await request.json()
@@ -79,6 +84,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
 // DELETE - Eliminar una obra
 export async function DELETE(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.delete'] })
+  if (!guard.ok) return guard.response
   try {
     const obraId = parseInt(params.id)
 
@@ -102,6 +109,8 @@ export async function DELETE(request: Request, { params }: { params: { id: strin
 
 // PATCH - Actualizar el estado de una obra
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
+  const guard = await requireAuth({ anyPermissions: ['empresa.update'] })
+  if (!guard.ok) return guard.response
   try {
     const obraId = parseInt(params.id)
     const body = await request.json()
