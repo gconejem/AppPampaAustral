@@ -1,14 +1,95 @@
 import { NextResponse } from 'next/server'
+import type { NextRequest } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { formatRut, normalizarRut } from '@/utils/rut-utils'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 import { createCliente, getClientes, getClienteById, updateCliente, deleteCliente } from './index'
 
-// GET - Obtener todos los clientes
-export async function GET() {
+function buildRutVariants(rut: string): string[] {
+  const variants = new Set<string>()
+  const trimmed = rut.trim()
+  if (trimmed) variants.add(trimmed)
+  const formatted = formatRut(trimmed)
+  if (formatted) variants.add(formatted)
+  const normalized = normalizarRut(trimmed)
+  if (normalized) {
+    variants.add(normalized)
+    if (normalized.length >= 2) {
+      variants.add(`${normalized.slice(0, -1)}-${normalized.slice(-1)}`)
+    }
+  }
+  return Array.from(variants)
+}
+
+// GET - Obtener todos los clientes (o modo ligero paginado con ?lite=true)
+export async function GET(req: NextRequest) {
   try {
+    const { searchParams } = new URL(req.url)
+    const lite = searchParams.get('lite') === 'true' || searchParams.get('lite') === '1'
+    const search = searchParams.get('search')?.trim()
+    const rut = searchParams.get('rut')?.trim()
+    const clienteIdParam = searchParams.get('clienteId')?.trim()
+    const estado = searchParams.get('estado')?.trim()
+    const limitParam = searchParams.get('limit')
+
+    if (lite) {
+      const whereClause: any = {}
+
+      if (estado) {
+        whereClause.estado = estado
+      }
+
+      if (clienteIdParam) {
+        const parsedId = parseInt(clienteIdParam, 10)
+        if (!Number.isNaN(parsedId)) {
+          whereClause.clienteId = parsedId
+        }
+      }
+
+      if (rut) {
+        const rutVariants = buildRutVariants(rut)
+        whereClause.rut = rutVariants.length > 1
+          ? { in: rutVariants, mode: 'insensitive' }
+          : { equals: rut, mode: 'insensitive' }
+      }
+
+      if (search) {
+        const orConditions: any[] = [
+          { razonSocial: { contains: search, mode: 'insensitive' } },
+          { nombreCliente: { contains: search, mode: 'insensitive' } },
+          { rut: { contains: search, mode: 'insensitive' } }
+        ]
+        const rutNormalized = normalizarRut(search)
+        if (rutNormalized && rutNormalized !== search.toUpperCase()) {
+          orConditions.push({ rut: { contains: rutNormalized, mode: 'insensitive' } })
+        }
+        const rutFormatted = formatRut(search)
+        if (rutFormatted && rutFormatted !== search) {
+          orConditions.push({ rut: { contains: rutFormatted, mode: 'insensitive' } })
+        }
+        whereClause.OR = orConditions
+      }
+
+      const parsedLimit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 30, 1), 100) : 30
+      const clientesLite = await prisma.cliente.findMany({
+        where: whereClause,
+        select: {
+          clienteId: true,
+          razonSocial: true,
+          nombreCliente: true,
+          rut: true,
+          estado: true
+        },
+        orderBy: { razonSocial: 'asc' },
+        take: parsedLimit
+      })
+
+      return NextResponse.json(clientesLite)
+    }
+
     const clientes = await prisma.cliente.findMany({
       include: {
         clientesContactos: {

@@ -19,6 +19,7 @@ import SearchIcon from '@mui/icons-material/Search'
 import EditIcon from '@mui/icons-material/Edit'
 import AddIcon from '@mui/icons-material/Add'
 import Autocomplete from '@mui/material/Autocomplete'
+import CircularProgress from '@mui/material/CircularProgress'
 import ContentCopyIcon from '@mui/icons-material/ContentCopy'
 import Divider from '@mui/material/Divider'
 import TableContainer from '@mui/material/TableContainer'
@@ -138,7 +139,7 @@ interface Cliente {
 }
 
 interface Obra {
-  region: string
+  region?: string
   comuna: string
   sector?: string
   obraId: number
@@ -149,10 +150,10 @@ interface Obra {
   nombreCliente?: string
   razonSocial?: string | null
   cliente?: Cliente
-  contactos: ContactoObraForm[],
-  referencia: string,
-  georreferencia?: string,
-  numeroObra: string,
+  contactos?: ContactoObraForm[]
+  referencia?: string
+  georreferencia?: string
+  numeroObra: string
   estadoObra: string
 }
 
@@ -282,24 +283,49 @@ const AddEventSidebar = ({
 
   // Estados para los datos de las listas desplegables
   const [clientes, setClientes] = useState<Cliente[]>([])
+  const [clienteSeleccionado, setClienteSeleccionado] = useState<Cliente | null>(null)
+  const [clienteSearchInput, setClienteSearchInput] = useState('')
+  const [loadingClientes, setLoadingClientes] = useState(false)
+  const [clienteAutocompleteOpen, setClienteAutocompleteOpen] = useState(false)
   const [obras, setObras] = useState<Obra[]>([])
+  const [obraSeleccionada, setObraSeleccionada] = useState<Obra | null>(null)
+  const [obraSearchInput, setObraSearchInput] = useState('')
+  const [loadingObras, setLoadingObras] = useState(false)
+  const [obraAutocompleteOpen, setObraAutocompleteOpen] = useState(false)
   const [clienteSeleccionadoManual, setClienteSeleccionadoManual] = useState(false)
   const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
   const [solicitudesFiltradas, setSolicitudesFiltradas] = useState<Solicitud[]>([])
   const [todasLasSolicitudes, setTodasLasSolicitudes] = useState<Solicitud[]>([]) // Para mantener todas las solicitudes
 
-  const findClienteByObra = useCallback((obra: Obra) => {
+  const findClienteByObra = useCallback(async (obra: Obra): Promise<Cliente | undefined> => {
     const rutObra = normalizarRut(obra.rut)
+    const pool = clienteSeleccionado ? [clienteSeleccionado, ...clientes] : clientes
     if (rutObra) {
-      const clientePorRut = clientes.find(c => normalizarRut(c.rut) === rutObra)
+      const clientePorRut = pool.find(c => normalizarRut(c.rut) === rutObra)
       if (clientePorRut) return clientePorRut
     }
     const obraClienteId = obra.clienteId || obra.cliente?.clienteId
     if (obraClienteId) {
-      return clientes.find(c => c.clienteId === obraClienteId)
+      const clientePorId = pool.find(c => c.clienteId === obraClienteId)
+      if (clientePorId) return clientePorId
+    }
+    try {
+      if (obra.rut) {
+        const res = await fetch(`/api/clientes?lite=true&rut=${encodeURIComponent(obra.rut)}&limit=1`)
+        if (res.ok) {
+          const data = await res.json()
+          if (Array.isArray(data) && data.length > 0) return data[0]
+        }
+      }
+      if (obraClienteId) {
+        const res = await fetch(`/api/clientes/${obraClienteId}?lite=true`)
+        if (res.ok) return await res.json()
+      }
+    } catch (error) {
+      console.error('Error buscando cliente por obra:', error)
     }
     return undefined
-  }, [clientes])
+  }, [clientes, clienteSeleccionado])
 
   // Estados para los servicios
   const [servicios, setServicios] = useState<Servicio[]>([])
@@ -436,41 +462,14 @@ const AddEventSidebar = ({
     }
   }, [formData.tipoVisita, fechaInicio])
 
-  // Cargar datos iniciales
+  // Cargar datos iniciales (clientes y obras se consultan bajo demanda con búsqueda remota)
   useEffect(() => {
     const fetchData = async () => {
-      console.log('Iniciando fetchData...')
-
       try {
-        const [clientesRes, obrasRes, solicitudesRes] = await Promise.all([
-          fetch('/api/clientes'),
-          fetch('/api/obras'),
-          fetch('/api/requests')
-        ])
-
-        const [clientesData, obrasData, solicitudesData] = await Promise.all([
-          clientesRes.json(),
-          obrasRes.json(),
-          solicitudesRes.json()
-        ])
-
-        setClientes(Array.isArray(clientesData) ? clientesData : [])
-
-        if (Array.isArray(obrasData)) {
-          const obrasActivas = obrasData
-            .filter((obra: any) => obra.estadoObra === 'activa')
-            .sort((a: any, b: any) => {
-              const numeroA = parseInt(a.numeroObra) || 0
-              const numeroB = parseInt(b.numeroObra) || 0
-              return numeroB - numeroA // Orden descendente (más reciente primero)
-            })
-          setObras(obrasActivas)
-        } else {
-          setObras([])
-        }
+        const solicitudesRes = await fetch('/api/requests')
+        const solicitudesData = await solicitudesRes.json()
 
         if (Array.isArray(solicitudesData)) {
-          console.log('Número de solicitudes:', solicitudesData.length)
           setSolicitudes(solicitudesData)
           setTodasLasSolicitudes(solicitudesData) // Guardar todas las solicitudes
           setSolicitudesFiltradas(solicitudesData) // Inicialmente mostrar todas
@@ -483,26 +482,150 @@ const AddEventSidebar = ({
     }
 
     if (addEventSidebarOpen) {
-      console.log('Drawer abierto, ejecutando fetchData...')
       fetchData()
     }
   }, [addEventSidebarOpen])
 
-  // Filtrar obras solo si el usuario seleccionó un cliente manualmente
-  const obrasFiltradas = useMemo(() => {
-    if (clienteSeleccionadoManual && formData.clienteId) {
-      const clienteSeleccionado = clientes.find(c => c.clienteId === formData.clienteId)
-      if (clienteSeleccionado?.rut) {
-        const rutCliente = normalizarRut(clienteSeleccionado.rut)
-        return obras.filter(obra => normalizarRut(obra.rut) === rutCliente)
+  // Búsqueda remota paginada de clientes (debounce)
+  useEffect(() => {
+    if (!addEventSidebarOpen) return
+    const trimmedSearch = clienteSearchInput.trim()
+    if (!clienteAutocompleteOpen && !trimmedSearch) return
+
+    const controller = new AbortController()
+    const delayMs = trimmedSearch ? 300 : 0
+
+    const timer = setTimeout(async () => {
+      setLoadingClientes(true)
+      try {
+        const params = new URLSearchParams({
+          lite: 'true',
+          limit: '30'
+        })
+        if (trimmedSearch) {
+          params.set('search', trimmedSearch)
+        }
+        const response = await fetch(`/api/clientes?${params.toString()}`, { signal: controller.signal })
+        if (!response.ok) {
+          setClientes([])
+          return
+        }
+        const data = await response.json()
+        setClientes(Array.isArray(data) ? data : [])
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') {
+          console.error('Error buscando clientes:', error)
+          setClientes([])
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingClientes(false)
+        }
       }
-      return obras.filter(obra =>
-        obra.clienteId === formData.clienteId ||
-        obra.cliente?.clienteId === formData.clienteId
-      )
+    }, delayMs)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [addEventSidebarOpen, clienteAutocompleteOpen, clienteSearchInput])
+
+  // Cargar objeto de cliente seleccionado si formData.clienteId se asigna programáticamente
+  useEffect(() => {
+    if (!addEventSidebarOpen) return
+    if (!formData.clienteId) {
+      setClienteSeleccionado(null)
+      return
+    }
+    if (clienteSeleccionado?.clienteId === formData.clienteId) return
+
+    const controller = new AbortController()
+    const fetchClienteActual = async () => {
+      try {
+        const response = await fetch(`/api/clientes/${formData.clienteId}?lite=true`, { signal: controller.signal })
+        if (!response.ok) return
+        const clienteDetalle: Cliente = await response.json()
+        setClienteSeleccionado(clienteDetalle)
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') {
+          console.error('Error al cargar cliente seleccionado:', error)
+        }
+      }
+    }
+    fetchClienteActual()
+    return () => controller.abort()
+  }, [addEventSidebarOpen, formData.clienteId, clienteSeleccionado?.clienteId])
+
+  // Asegurar que el cliente seleccionado esté siempre presente en las opciones del Autocomplete
+  const clientesOptions = useMemo(() => {
+    if (clienteSeleccionado && !clientes.some(c => c.clienteId === clienteSeleccionado.clienteId)) {
+      return [clienteSeleccionado, ...clientes]
+    }
+    return clientes
+  }, [clientes, clienteSeleccionado])
+
+  // Búsqueda remota paginada de obras activas (debounce + filtro opcional por cliente)
+  useEffect(() => {
+    if (!addEventSidebarOpen) return
+    const trimmedSearch = obraSearchInput.trim()
+    if (!obraAutocompleteOpen && !clienteSeleccionadoManual && !trimmedSearch) return
+
+    const controller = new AbortController()
+    const delayMs = trimmedSearch ? 300 : 0
+
+    const timer = setTimeout(async () => {
+      setLoadingObras(true)
+      try {
+        const params = new URLSearchParams({
+          lite: 'true',
+          estadoObra: 'activa',
+          limit: '30'
+        })
+
+        if (clienteSeleccionadoManual && formData.clienteId) {
+          if (clienteSeleccionado?.rut) {
+            params.set('rut', clienteSeleccionado.rut)
+          } else {
+            params.set('clienteId', String(formData.clienteId))
+          }
+        }
+
+        if (trimmedSearch) {
+          params.set('search', trimmedSearch)
+        }
+
+        const response = await fetch(`/api/obras?${params.toString()}`, { signal: controller.signal })
+        if (!response.ok) {
+          setObras([])
+          return
+        }
+        const data = await response.json()
+        setObras(Array.isArray(data) ? data : [])
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') {
+          console.error('Error buscando obras:', error)
+          setObras([])
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingObras(false)
+        }
+      }
+    }, delayMs)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [addEventSidebarOpen, obraAutocompleteOpen, obraSearchInput, clienteSeleccionadoManual, formData.clienteId, clienteSeleccionado?.rut])
+
+  // Asegurar que la obra seleccionada esté siempre presente en las opciones del Autocomplete
+  const obrasFiltradas = useMemo(() => {
+    if (obraSeleccionada && !obras.some(o => o.obraId === obraSeleccionada.obraId)) {
+      return [obraSeleccionada, ...obras]
     }
     return obras
-  }, [clienteSeleccionadoManual, formData.clienteId, clientes, obras])
+  }, [obras, obraSeleccionada])
 
   useEffect(() => {
     const fetchLaboratoristas = async () => {
@@ -572,13 +695,27 @@ const AddEventSidebar = ({
     console.log('contactos actualizados:', contactos)
   }, [contactos])
 
-  // efecto combinado para cargar los contactos y actualizar formData cuando se selecciona una obra
+  // Cargar detalle completo (contactos, región, referencia, etc.) bajo demanda cuando se selecciona una obra
   useEffect(() => {
-    if (formData.obraId) {
-      const obraSeleccionada = obras.find(obra => obra.obraId === formData.obraId)
-      if (obraSeleccionada) {
-        // Actualizar contactos
-        const obraContactos = obraSeleccionada.contactos || []
+    if (!formData.obraId) {
+      setObraSeleccionada(null)
+      setContactos([])
+      setSelectedReferencia('')
+      setSelectedGeorreferencia('')
+      return
+    }
+
+    const controller = new AbortController()
+
+    const fetchObraDetalle = async () => {
+      try {
+        const response = await fetch(`/api/obras/${formData.obraId}`, { signal: controller.signal })
+        if (!response.ok) return
+        const obraDetalle: Obra = await response.json()
+
+        setObraSeleccionada(obraDetalle)
+
+        const obraContactos = obraDetalle.contactos || []
         const nuevosContactos = obraContactos.map((c: any) => ({
           nombre: c.nombre,
           rol: c.rol || c.cargo || '',
@@ -588,38 +725,45 @@ const AddEventSidebar = ({
           isPrincipal: c.isPrincipal === true
         }))
         setContactos(nuevosContactos)
-        setSelectedReferencia(obraSeleccionada.referencia || '')
-        setSelectedGeorreferencia(obraSeleccionada.georreferencia || '')
+        setSelectedReferencia(obraDetalle.referencia || '')
+        setSelectedGeorreferencia(obraDetalle.georreferencia || '')
 
-        // Actualizar formData con los datos de la obra
         setFormData(prev => ({
           ...prev,
-          region: obraSeleccionada.region || '',
-          comuna: obraSeleccionada.comuna || '',
-          sector: obraSeleccionada.sector || '',
-          direccion: obraSeleccionada.direccion || '',
-          referencia: obraSeleccionada.referencia || '',
-          georreferencia: obraSeleccionada.georreferencia || ''
+          region: obraDetalle.region || '',
+          comuna: obraDetalle.comuna || '',
+          sector: obraDetalle.sector || '',
+          direccion: obraDetalle.direccion || '',
+          referencia: obraDetalle.referencia || '',
+          georreferencia: obraDetalle.georreferencia || ''
         }))
 
-        // Actualizar el estado de región seleccionada para que se carguen las comunas
-        setSelectedRegion(obraSeleccionada.region || '')
-
-        // Filtrar solicitudes por obra seleccionada
-        const solicitudesDeObra = todasLasSolicitudes.filter(solicitud =>
-          solicitud.obra && solicitud.obra.obraId === formData.obraId
-        )
-        setSolicitudesFiltradas(solicitudesDeObra)
-        console.log('Solicitudes filtradas para obra:', solicitudesDeObra)
+        setSelectedRegion(obraDetalle.region || '')
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') {
+          console.error('Error al cargar detalle de obra:', error)
+        }
       }
+    }
+
+    fetchObraDetalle()
+
+    return () => {
+      controller.abort()
+    }
+  }, [formData.obraId])
+
+  // Filtrar solicitudes según la obra seleccionada
+  useEffect(() => {
+    if (formData.obraId) {
+      const solicitudesDeObra = todasLasSolicitudes.filter(solicitud =>
+        solicitud.obra && solicitud.obra.obraId === formData.obraId
+      )
+      setSolicitudesFiltradas(solicitudesDeObra)
     } else {
-      // Si no hay obra seleccionada, limpiar contactos y mostrar todas las solicitudes
-      setContactos([])
-      setSelectedReferencia('')
-      setSelectedGeorreferencia('')
       setSolicitudesFiltradas(todasLasSolicitudes)
     }
-  }, [formData.obraId, obras, todasLasSolicitudes])
+  }, [formData.obraId, todasLasSolicitudes])
 
   // Estados para el buscador de servicios
   const [selectedArea, setSelectedArea] = useState('')
@@ -919,7 +1063,7 @@ const AddEventSidebar = ({
       })
 
       // Generar título automáticamente
-      const cliente = clientes.find(c => c.clienteId === formData.clienteId)
+      const cliente = clienteSeleccionado || clientes.find(c => c.clienteId === formData.clienteId)
       const serviciosPrincipales = serviciosAgendados.map(s => s.servicio).join(', ')
       const fechaFormateada = new Date(fechaInicioFinal).toLocaleDateString('es-ES')
 
@@ -1004,7 +1148,7 @@ const AddEventSidebar = ({
           const eventoSeguimiento = {
             ...visitaData,
             estado: 'CREADA',
-            titulo: `Seguimiento ${clientes.find(c => c.clienteId === formData.clienteId)?.razonSocial} - ${servicio2003.nombre} (${fechaSeguimiento.toLocaleDateString('es-ES')})`,
+            titulo: `Seguimiento ${(clienteSeleccionado || clientes.find(c => c.clienteId === formData.clienteId))?.razonSocial} - ${servicio2003.nombre} (${fechaSeguimiento.toLocaleDateString('es-ES')})`,
             fechaInicio: formatDateForBackendPreserveTime(fechaSeguimiento),
             fechaFin: formatDateForBackendPreserveTime(fechaFinSeguimiento),
             servicios: [{
@@ -1304,7 +1448,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
       }
 
       // Preparar datos base del evento
-      const cliente = clientes.find(c => c.clienteId === formData.clienteId)
+      const cliente = clienteSeleccionado || clientes.find(c => c.clienteId === formData.clienteId)
       const serviciosPrincipales = serviciosAgendados.map(s => s.servicio).join(', ')
 
       const estadoRecurrente = resolveAgendaEstado('CREADA', {
@@ -1459,6 +1603,14 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
 
     // Resetear ubicación
     setClienteSeleccionadoManual(false)
+    setClienteSeleccionado(null)
+    setClienteSearchInput('')
+    setClientes([])
+    setClienteAutocompleteOpen(false)
+    setObraSeleccionada(null)
+    setObraSearchInput('')
+    setObras([])
+    setObraAutocompleteOpen(false)
     setSelectedRegion('')
     setSelectedSectorComercial('')
     setSelectedReferencia('')
@@ -1775,11 +1927,26 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               <Grid item xs={12} sm={4}>
                 <Autocomplete
                   fullWidth
-                  options={clientes}
+                  open={clienteAutocompleteOpen}
+                  onOpen={() => setClienteAutocompleteOpen(true)}
+                  onClose={() => setClienteAutocompleteOpen(false)}
+                  options={clientesOptions}
+                  loading={loadingClientes}
+                  loadingText='Buscando clientes...'
+                  noOptionsText={clienteSearchInput.trim() ? 'No se encontraron clientes' : 'Escriba para buscar clientes...'}
                   getOptionLabel={option => `${option.razonSocial} (${option.rut})`}
                   isOptionEqualToValue={(option, value) => option.clienteId === value.clienteId}
-                  value={clientes.find(c => c.clienteId === formData.clienteId) || null}
+                  filterOptions={x => x}
+                  onInputChange={(_, newInputValue, reason) => {
+                    if (reason === 'input') {
+                      setClienteSearchInput(newInputValue)
+                    } else if (reason === 'clear') {
+                      setClienteSearchInput('')
+                    }
+                  }}
+                  value={clienteSeleccionado}
                   onChange={(_, newValue) => {
+                    setClienteSeleccionado(newValue)
                     if (newValue) {
                       setClienteSeleccionadoManual(true)
                       // Si se selecciona un cliente, solo actualizar clienteId y limpiar obra
@@ -1798,6 +1965,7 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                       }))
                     } else {
                       setClienteSeleccionadoManual(false)
+                      setClienteSearchInput('')
                       // Si se limpia el cliente, limpiar todos los campos relacionados
                       setFormData(prev => ({
                         ...prev,
@@ -1814,6 +1982,9 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                       }))
                     }
                     // Limpiar estados relacionados
+                    setObraSeleccionada(null)
+                    setObraSearchInput('')
+                    setObras([])
                     setContactos([])
                     setSelectedSectorComercial('')
                     setSelectedReferencia('')
@@ -1825,12 +1996,19 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                     <TextField
                       {...params}
                       label='Cliente *'
+                      placeholder='Buscar por razón social o RUT...'
                       InputProps={{
                         ...params.InputProps,
                         startAdornment: (
                           <InputAdornment position='start'>
                             <SearchIcon />
                           </InputAdornment>
+                        ),
+                        endAdornment: (
+                          <>
+                            {loadingClientes ? <CircularProgress color='inherit' size={18} /> : null}
+                            {params.InputProps.endAdornment}
+                          </>
                         )
                       }}
                     />
@@ -1842,7 +2020,13 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
               <Grid item xs={12} sm={4}>
                 <Autocomplete
                   fullWidth
+                  open={obraAutocompleteOpen}
+                  onOpen={() => setObraAutocompleteOpen(true)}
+                  onClose={() => setObraAutocompleteOpen(false)}
                   options={obrasFiltradas}
+                  loading={loadingObras}
+                  loadingText='Buscando obras...'
+                  noOptionsText={obraSearchInput.trim() ? 'No se encontraron obras' : 'Escriba para buscar obras...'}
                   isOptionEqualToValue={(option, value) => option.obraId === value.obraId}
                   getOptionLabel={option => {
                     const numeroObra = option.numeroObra || option.obraId || 'S/N'
@@ -1852,33 +2036,40 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                       : option.nombreObra || 'Sin nombre'
                     return `${numeroObra} - ${comuna} - ${nombreTruncado}`
                   }}
-                  filterOptions={(options, { inputValue }) => {
-                    if (!inputValue) return options
-
-                    const searchTerm = inputValue.toLowerCase()
-                    return options.filter(option =>
-                      option.nombreObra?.toLowerCase().includes(searchTerm) ||
-                      option.direccion?.toLowerCase().includes(searchTerm) ||
-                      option.numeroObra?.toLowerCase().includes(searchTerm) ||
-                      option.comuna?.toLowerCase().includes(searchTerm) ||
-                      option.nombreCliente?.toLowerCase().includes(searchTerm) ||
-                      option.razonSocial?.toLowerCase().includes(searchTerm)
-                    )
+                  filterOptions={x => x}
+                  onInputChange={(_, newInputValue, reason) => {
+                    if (reason === 'input') {
+                      setObraSearchInput(newInputValue)
+                    } else if (reason === 'clear') {
+                      setObraSearchInput('')
+                    }
                   }}
-                  value={obrasFiltradas.find(o => o.obraId === formData.obraId) || obras.find(o => o.obraId === formData.obraId) || null}
-                  onChange={(_, newValue) => {
+                  value={obraSeleccionada}
+                  onChange={async (_, newValue) => {
+                    setObraSeleccionada(newValue)
                     if (newValue) {
-                      const clienteDeObra = findClienteByObra(newValue)
-                      // Si se selecciona una obra, llenar los campos con su información y prellenar el cliente si no fue seleccionado manualmente
                       setFormData(prev => ({
                         ...prev,
                         obraId: newValue.obraId,
                         solicitudId: undefined,
-                        clienteId: clienteSeleccionadoManual ? prev.clienteId : clienteDeObra?.clienteId,
                         sector: newValue.sector || '',
                         direccion: newValue.direccion || ''
                       }))
+                      if (!clienteSeleccionadoManual) {
+                        const clienteDeObra = await findClienteByObra(newValue)
+                        if (clienteDeObra) {
+                          setClienteSeleccionado(clienteDeObra)
+                          setFormData(prev => ({
+                            ...prev,
+                            clienteId: clienteDeObra.clienteId
+                          }))
+                        }
+                      }
                     } else {
+                      setObraSearchInput('')
+                      if (!clienteSeleccionadoManual) {
+                        setClienteSeleccionado(null)
+                      }
                       // Si se limpia la obra, limpiar todos los campos relacionados (y el cliente si fue prellenado)
                       setFormData(prev => ({
                         ...prev,
@@ -1906,12 +2097,19 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
                     <TextField
                       {...params}
                       label='Obra'
+                      placeholder='Buscar por N°, nombre, comuna o dirección...'
                       InputProps={{
                         ...params.InputProps,
                         startAdornment: (
                           <InputAdornment position='start'>
                             <SearchIcon />
                           </InputAdornment>
+                        ),
+                        endAdornment: (
+                          <>
+                            {loadingObras ? <CircularProgress color='inherit' size={18} /> : null}
+                            {params.InputProps.endAdornment}
+                          </>
                         )
                       }}
                     />
@@ -3114,8 +3312,8 @@ ${visitaData.observaciones ? `Observaciones adicionales: ${visitaData.observacio
         onClose={() => setSoilResultsModalOpen(false)}
         obraId={formData.obraId}
         obraFallback={(() => {
-          const obraSel = obras.find(obra => obra.obraId === formData.obraId)
-          const clienteSel = clientes.find(c => c.clienteId === formData.clienteId)
+          const obraSel = obraSeleccionada
+          const clienteSel = clienteSeleccionado
           return {
             numeroObra: obraSel?.numeroObra,
             nombreObra: obraSel?.nombreObra,

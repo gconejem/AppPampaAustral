@@ -35,6 +35,10 @@ model Cliente {
   cotizaciones           Cotizacion[]
   rcms                   RCM[]
   solicitudes            Solicitud[]
+  @@index([estado])
+  @@index([razonSocial])
+  @@index([nombreCliente])
+  @@index([fechaCreacion])
 }
 
 model Contacto {
@@ -222,6 +226,10 @@ model Obra {
   solicitudes              Solicitud[]
   referenciasDensidad      ReferenciaDensidad[]
   referenciasLbotmae       ReferenciaLbotmae[]
+  @@index([estadoObra])
+  @@index([rut])
+  @@index([numeroObra])
+  @@index([estadoObra, rut])
 }
 
 model ReferenciaDensidad {

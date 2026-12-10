@@ -85,7 +85,32 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 
 export async function GET(request: Request, { params }: { params: { id: string } }) {
   try {
-    const clientId = parseInt(params.id)
+    const clientId = parseInt(params.id, 10)
+    if (Number.isNaN(clientId)) {
+      return NextResponse.json({ error: 'ID de cliente inválido' }, { status: 400 })
+    }
+
+    const { searchParams } = new URL(request.url)
+    const lite = searchParams.get('lite') === 'true' || searchParams.get('lite') === '1'
+
+    if (lite) {
+      const clientLite = await prisma.cliente.findUnique({
+        where: { clienteId: clientId },
+        select: {
+          clienteId: true,
+          razonSocial: true,
+          nombreCliente: true,
+          rut: true,
+          estado: true
+        }
+      })
+
+      if (!clientLite) {
+        return NextResponse.json({ error: 'Cliente no encontrado' }, { status: 404 })
+      }
+
+      return NextResponse.json(clientLite)
+    }
 
     const client = await prisma.cliente.findUnique({
       where: {

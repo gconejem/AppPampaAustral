@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
 import { prisma } from '@/lib/prisma'
+import { formatRut, normalizarRut } from '@/utils/rut-utils'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -135,21 +136,58 @@ export async function POST(req: NextRequest) {
   }
 }
 
+function buildRutVariants(rut: string): string[] {
+  const variants = new Set<string>()
+  const trimmed = rut.trim()
+  if (trimmed) variants.add(trimmed)
+  const formatted = formatRut(trimmed)
+  if (formatted) variants.add(formatted)
+  const normalized = normalizarRut(trimmed)
+  if (normalized) {
+    variants.add(normalized)
+    if (normalized.length >= 2) {
+      variants.add(`${normalized.slice(0, -1)}-${normalized.slice(-1)}`)
+    }
+  }
+  return Array.from(variants)
+}
+
 export async function GET(req: NextRequest) {
   try {
-    console.log('Iniciando consulta de obras...')
-
     const { searchParams } = new URL(req.url)
     const rut = searchParams.get('rut')
-    const search = searchParams.get('search')
+    const search = searchParams.get('search')?.trim()
     const clienteId = searchParams.get('clienteId')
+    const estadoObra = searchParams.get('estadoObra')?.trim()
+    const lite = searchParams.get('lite') === 'true' || searchParams.get('lite') === '1'
+    const limitParam = searchParams.get('limit')
 
     // Construir el filtro where dinámicamente
     const whereClause: any = {}
 
-    if (rut) {
-      whereClause.rut = rut
-      console.log('Filtrando obras por RUT:', rut)
+    if (estadoObra) {
+      whereClause.estadoObra = estadoObra
+    }
+
+    let targetRut = rut
+
+    // Si se proporciona clienteId, necesitamos buscar el RUT del cliente primero
+    if (clienteId && !targetRut) {
+      const cliente = await prisma.cliente.findUnique({
+        where: { clienteId: parseInt(clienteId) },
+        select: { rut: true }
+      })
+
+      if (cliente) {
+        targetRut = cliente.rut
+      }
+    }
+
+    if (targetRut) {
+      const rutVariants = buildRutVariants(targetRut)
+      whereClause.rut = rutVariants.length > 1
+        ? { in: rutVariants, mode: 'insensitive' }
+        : { equals: targetRut, mode: 'insensitive' }
     }
 
     if (search) {
@@ -157,22 +195,32 @@ export async function GET(req: NextRequest) {
         { nombreObra: { contains: search, mode: 'insensitive' } },
         { numeroObra: { contains: search, mode: 'insensitive' } },
         { nombreCliente: { contains: search, mode: 'insensitive' } },
-        { direccion: { contains: search, mode: 'insensitive' } }
+        { razonSocial: { contains: search, mode: 'insensitive' } },
+        { direccion: { contains: search, mode: 'insensitive' } },
+        { comuna: { contains: search, mode: 'insensitive' } }
       ]
-      console.log('Filtrando obras por búsqueda:', search)
     }
 
-    // Si se proporciona clienteId, necesitamos buscar el RUT del cliente primero
-    if (clienteId && !rut) {
-      const cliente = await prisma.cliente.findUnique({
-        where: { clienteId: parseInt(clienteId) },
-        select: { rut: true }
+    if (lite) {
+      const parsedLimit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 30, 1), 100) : 30
+      const obrasLite = await prisma.obra.findMany({
+        where: whereClause,
+        select: {
+          obraId: true,
+          numeroObra: true,
+          nombreObra: true,
+          comuna: true,
+          direccion: true,
+          rut: true,
+          nombreCliente: true,
+          razonSocial: true,
+          estadoObra: true
+        },
+        orderBy: { obraId: 'desc' },
+        take: parsedLimit
       })
 
-      if (cliente) {
-        whereClause.rut = cliente.rut
-        console.log('Filtrando obras por clienteId convertido a RUT:', cliente.rut)
-      }
+      return NextResponse.json(obrasLite)
     }
 
     const obras = await prisma.obra.findMany({
@@ -191,7 +239,6 @@ export async function GET(req: NextRequest) {
       return numA - numB
     })
 
-    console.log(`Encontradas ${obras.length} obras`)
     return NextResponse.json(obras)
   } catch (error) {
     console.error('Error al obtener obras:', error)
