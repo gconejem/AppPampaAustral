@@ -1669,22 +1669,19 @@ const DuplicateEventSidebar = ({
                     console.log('Cambiando hora inicio:', newHoraInicio, 'Nueva fecha:', newDate)
                     setFechaInicio(newDate)
 
-                    // Si no hay hora de término definida, proponer 1 hora después y mantener sincronizado fechaFin
-                    if (!horaFin) {
-                      const endDate = new Date(newDate)
-                      endDate.setHours(newDate.getHours() + 1, newDate.getMinutes(), 0, 0)
-                      setFechaFin(endDate)
-                      setHoraFin(
-                        `${endDate.getHours().toString().padStart(2, '0')}:${endDate.getMinutes().toString().padStart(2, '0')}`
-                      )
-                    } else {
-                      const [endH, endM] = horaFin.split(':').map(Number)
-                      if (!isNaN(endH) && !isNaN(endM)) {
-                        const endDate = new Date(newDate)
-                        endDate.setHours(endH, endM, 0, 0)
-                        setFechaFin(endDate)
-                      }
+                    // Desplazar la hora de término manteniendo la duración previa (por defecto 1 hora)
+                    const prevDuration =
+                      fechaInicio && fechaFin ? fechaFin.getTime() - fechaInicio.getTime() : 0
+                    const duration = prevDuration > 0 ? prevDuration : 60 * 60 * 1000
+                    let endDate = new Date(newDate.getTime() + duration)
+                    if (endDate.toDateString() !== newDate.toDateString()) {
+                      endDate = new Date(newDate)
+                      endDate.setHours(23, 59, 0, 0)
                     }
+                    setFechaFin(endDate)
+                    setHoraFin(
+                      `${endDate.getHours().toString().padStart(2, '0')}:${endDate.getMinutes().toString().padStart(2, '0')}`
+                    )
                   }}
                   InputLabelProps={{
                     shrink: true
