@@ -299,7 +299,14 @@ export async function GET(request: Request) {
           }
         },
         obra: true,
-        contactos: true
+        contactos: true,
+        ordenesTrabajo: {
+          select: {
+            id: true,
+            clave: true,
+            estado: true
+          }
+        }
       },
       orderBy: {
         fechaInicio: 'asc'

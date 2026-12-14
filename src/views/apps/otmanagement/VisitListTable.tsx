@@ -132,11 +132,19 @@ const globalFilter: FilterFn<any> = (row, columnId, value, addMeta) => {
 
   // Campos donde buscar
   const searchFields = [
-    // Fecha (formateada)
-    rowData.fechaInicio ? parseDateFromBackend(rowData.fechaInicio.toString()).toLocaleDateString('es-ES') : '',
-    // Hora (formateada HH:MM)
+    // Fecha (formateada DD-MM-YYYY y local)
     rowData.fechaInicio ? (() => {
       const date = parseDateFromBackend(rowData.fechaInicio.toString())
+      const ddmmyyyy = `${date.getDate().toString().padStart(2, '0')}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date.getFullYear()}`
+      return `${ddmmyyyy} ${date.toLocaleDateString('es-ES')}`
+    })() : '',
+    // Hora inicio y fin (formateada HH:MM)
+    rowData.fechaInicio ? (() => {
+      const date = parseDateFromBackend(rowData.fechaInicio.toString())
+      return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`
+    })() : '',
+    rowData.fechaFin ? (() => {
+      const date = parseDateFromBackend(rowData.fechaFin.toString())
       return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`
     })() : '',
     // Laboratorista
@@ -699,11 +707,15 @@ const VisitListTable = ({
 
       const visitas = await response.json()
 
-      // Ordenar las visitas de la más antigua a la más reciente por fechaInicio
+      // Ordenar las visitas de la más antigua a la más reciente por fechaInicio y hora
       const visitasOrdenadas = visitas.sort((a: Agenda, b: Agenda) => {
-        const fechaA = parseDateFromBackend(a.fechaInicio.toString())
-        const fechaB = parseDateFromBackend(b.fechaInicio.toString())
-        return fechaA.getTime() - fechaB.getTime()
+        const fechaA = parseDateFromBackend(a.fechaInicio.toString()).getTime()
+        const fechaB = parseDateFromBackend(b.fechaInicio.toString()).getTime()
+        if (fechaA !== fechaB) return fechaA - fechaB
+        const finA = a.fechaFin ? parseDateFromBackend(a.fechaFin.toString()).getTime() : fechaA
+        const finB = b.fechaFin ? parseDateFromBackend(b.fechaFin.toString()).getTime() : fechaB
+        if (finA !== finB) return finA - finB
+        return a.id - b.id
       })
 
       setData(visitasOrdenadas)
@@ -1100,12 +1112,13 @@ const VisitListTable = ({
     setFechaFin(newFecha)
   }
 
-  const handlePDFClick = async () => {
-    if (!selectedVisit) return
+  const handlePDFClick = async (visit?: Agenda) => {
+    const targetVisit = visit || selectedVisit
+    if (!targetVisit) return
 
     try {
       // Generar y descargar el PDF del comprobante de visita
-      const response = await fetch(`/api/agenda/${selectedVisit.id}/comprobante-pdf`, {
+      const response = await fetch(`/api/agenda/${targetVisit.id}/comprobante-pdf`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/pdf',
@@ -1125,7 +1138,7 @@ const VisitListTable = ({
       // Crear elemento de descarga
       const link = document.createElement('a')
       link.href = url
-      link.download = `Comprobante_Visita_${selectedVisit.id}.pdf`
+      link.download = `Comprobante_Visita_${targetVisit.id}.pdf`
 
       // Simular clic para descargar
       document.body.appendChild(link)
@@ -1150,14 +1163,16 @@ const VisitListTable = ({
     }
   }
 
-  const handleVerComprobante = async () => {
-    if (!selectedVisit) return
+  const handleVerComprobante = async (visit?: Agenda) => {
+    const targetVisit = visit || selectedVisit
+    if (!targetVisit) return
 
+    onVisitSelect(targetVisit)
     setDetallesModalOpen(true)
 
     // Cargar servicios actualizados desde el backend
     try {
-      const serviciosFiltrados = await fetchVisitaServicios(selectedVisit.id)
+      const serviciosFiltrados = await fetchVisitaServicios(targetVisit.id)
 
       // Actualizar solo el estado local de servicios filtrados para el modal
       setServiciosFiltradosModal(serviciosFiltrados)
@@ -1166,8 +1181,21 @@ const VisitListTable = ({
     } catch (error) {
       console.error('Error al cargar servicios actualizados:', error)
       // Si hay error, usar los servicios existentes de la visita
-      setServiciosFiltradosModal(selectedVisit.servicios || [])
+      setServiciosFiltradosModal(targetVisit.servicios || [])
     }
+  }
+
+  const handleOpenSpecialStatusForVisit = (visit: Agenda) => {
+    onVisitSelect(visit)
+    handleCloseSpecialStatusModal()
+    setIsSpecialStatusOpen(true)
+  }
+
+  const handleReenviarDocumentacion = (visit: Agenda) => {
+    onVisitSelect(visit)
+    setAlertSeverity('warning')
+    setAlertMessage('Reenviar Documentación estará disponible próximamente')
+    setAlertOpen(true)
   }
 
   const handleCloseComprobante = () => {
@@ -2176,48 +2204,51 @@ const VisitListTable = ({
       },
       columnHelper.accessor(
         row => {
-          // Usar parseDateFromBackend para manejar correctamente las fechas del backend
           const date = parseDateFromBackend(row.fechaInicio.toString())
-
           if (isNaN(date.getTime())) {
             console.error('Fecha inválida:', row.fechaInicio)
-
-            return 'Fecha inválida'
+            return { fecha: 'Fecha inválida', hora: '' }
           }
-
-          return `${date.getDate().toString().padStart(2, '0')}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date.getFullYear()}`
+          const fecha = `${date.getDate().toString().padStart(2, '0')}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date.getFullYear()}`
+          const horaInicio = `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`
+          const fechaFinDate = row.fechaFin ? parseDateFromBackend(row.fechaFin.toString()) : null
+          const horaFin =
+            fechaFinDate && !isNaN(fechaFinDate.getTime())
+              ? `${fechaFinDate.getHours().toString().padStart(2, '0')}:${fechaFinDate.getMinutes().toString().padStart(2, '0')}`
+              : ''
+          return {
+            fecha,
+            hora: horaFin ? `${horaInicio} – ${horaFin}` : horaInicio
+          }
         },
         {
-          id: 'fecha',
-          header: 'Fecha',
+          id: 'fechaHora',
+          header: 'Fecha / hora',
           enableSorting: true,
-          sortingFn: (rowA, rowB, columnId) => {
-            const fechaA = parseDateFromBackend(rowA.original.fechaInicio.toString())
-            const fechaB = parseDateFromBackend(rowB.original.fechaInicio.toString())
-            return fechaA.getTime() - fechaB.getTime()
+          sortingFn: (rowA, rowB) => {
+            const fechaA = parseDateFromBackend(rowA.original.fechaInicio.toString()).getTime()
+            const fechaB = parseDateFromBackend(rowB.original.fechaInicio.toString()).getTime()
+            if (fechaA !== fechaB) return fechaA - fechaB
+            const finA = rowA.original.fechaFin ? parseDateFromBackend(rowA.original.fechaFin.toString()).getTime() : fechaA
+            const finB = rowB.original.fechaFin ? parseDateFromBackend(rowB.original.fechaFin.toString()).getTime() : fechaB
+            if (finA !== finB) return finA - finB
+            return rowA.original.id - rowB.original.id
           },
-          cell: info => (
-            <Typography className='capitalize' color='text.primary'>
-              {info.getValue()}
-            </Typography>
-          )
-        }
-      ),
-      columnHelper.accessor(
-        row => {
-          // Usar parseDateFromBackend para manejar correctamente las fechas del backend
-          const date = parseDateFromBackend(row.fechaInicio.toString())
-
-          return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`
-        },
-        {
-          id: 'hora',
-          header: 'Hora',
-          cell: info => (
-            <Typography className='capitalize' color='text.primary'>
-              {info.getValue()}
-            </Typography>
-          )
+          cell: info => {
+            const { fecha, hora } = info.getValue()
+            return (
+              <Box>
+                <Typography variant='body2' color='text.primary' sx={{ fontWeight: 500, lineHeight: 1.35 }}>
+                  {fecha}
+                </Typography>
+                {hora && (
+                  <Typography variant='caption' color='text.secondary' sx={{ display: 'block', lineHeight: 1.25 }}>
+                    {hora}
+                  </Typography>
+                )}
+              </Box>
+            )
+          }
         }
       ),
       columnHelper.accessor(
@@ -2300,69 +2331,6 @@ const VisitListTable = ({
           }
         }
       ),
-      // Nueva columna: Estado
-      columnHelper.accessor('estado', {
-        header: 'Estado',
-        cell: info => {
-          const estado = info.getValue()
-          let color: 'info' | 'success' | 'warning' | 'error' | 'primary' = 'primary'
-
-          switch (estado) {
-            case 'CREADA':
-              color = 'primary'
-              break
-            case 'ELIMINADA':
-              color = 'error'
-              break
-            case 'AGENDADA':
-              color = 'info'
-              break
-            case 'SUSPENDIDA':
-              color = 'warning'
-              break
-            case 'SUSPENDIDA_TERRENO':
-              color = 'warning'
-              break
-            case 'COMPLETADA':
-              color = 'success'
-              break
-            case 'EN_REVISION':
-              color = 'warning'
-              break
-            case 'ANULADA':
-              color = 'error'
-              break
-            case 'RECIBIDA_OK':
-              color = 'success'
-              break
-            case 'CODIFICADA':
-              color = 'info'
-              break
-            default:
-              color = 'primary'
-          }
-
-          // Para RECIBIDA_OK, usar un estilo personalizado con verde más oscuro
-          if (estado === 'RECIBIDA_OK') {
-            return (
-              <Chip
-                variant='tonal'
-                label={estado.replace(/_/g, ' ')}
-                size='small'
-                sx={{
-                  backgroundColor: '#2e7d32', // Verde más oscuro
-                  color: 'white',
-                  '& .MuiChip-label': {
-                    color: 'white'
-                  }
-                }}
-              />
-            )
-          }
-
-          return <Chip variant='tonal' label={estado.replace(/_/g, ' ')} size='small' color={color} />
-        }
-      }),
       columnHelper.accessor(
         row => row.servicios || [],
         {
@@ -2437,43 +2405,174 @@ const VisitListTable = ({
           }
         }
       ),
-      columnHelper.accessor('id', {
-        header: 'Acc',
-        cell: ({ row }) => (
-          <div className='flex items-center' onClick={e => e.stopPropagation()}>
-            <OptionMenu
-              disabled={soloLectura}
-              iconButtonProps={{ size: 'medium' }}
-              iconClassName='text-textSecondary'
-              options={[
-                {
-                  text: 'Ver Comprobante',
-                  icon: 'ri-file-pdf-line',
-                  menuItemProps: {
-                    className: 'flex items-center gap-2',
-                    onClick: () => {
-                      onVisitSelect(row.original)
-                      handleVerComprobante()
+      columnHelper.accessor(
+        row => {
+          const ots = row.ordenesTrabajo || []
+          const total = ots.length
+          const codificadas = ots.filter(ot => ot.estado === 'CODIFICADA').length
+          return { total, codificadas }
+        },
+        {
+          id: 'ots',
+          header: 'OTs',
+          sortingFn: (rowA, rowB) => {
+            const totalA = rowA.original.ordenesTrabajo?.length || 0
+            const totalB = rowB.original.ordenesTrabajo?.length || 0
+            return totalA - totalB
+          },
+          cell: info => {
+            const { total, codificadas } = info.getValue()
+            return (
+              <Box data-testid='visita-ots-cell'>
+                <Typography variant='body2' color='text.primary' sx={{ fontWeight: 600, lineHeight: 1.35 }}>
+                  {total}
+                </Typography>
+                {total > 0 && (
+                  <Typography variant='caption' color='text.secondary' sx={{ display: 'block', lineHeight: 1.25 }}>
+                    Cod. {codificadas}/{total}
+                  </Typography>
+                )}
+              </Box>
+            )
+          }
+        }
+      ),
+      // Columna: Estado
+      columnHelper.accessor('estado', {
+        header: 'Estado',
+        cell: info => {
+          const estado = info.getValue()
+          let color: 'info' | 'success' | 'warning' | 'error' | 'primary' = 'primary'
+
+          switch (estado) {
+            case 'CREADA':
+              color = 'primary'
+              break
+            case 'ELIMINADA':
+              color = 'error'
+              break
+            case 'AGENDADA':
+              color = 'info'
+              break
+            case 'SUSPENDIDA':
+              color = 'warning'
+              break
+            case 'SUSPENDIDA_TERRENO':
+              color = 'warning'
+              break
+            case 'COMPLETADA':
+              color = 'success'
+              break
+            case 'EN_REVISION':
+              color = 'warning'
+              break
+            case 'ANULADA':
+              color = 'error'
+              break
+            case 'RECIBIDA_OK':
+              color = 'success'
+              break
+            case 'CODIFICADA':
+              color = 'info'
+              break
+            default:
+              color = 'primary'
+          }
+
+          // Para RECIBIDA_OK, usar un estilo personalizado con verde más oscuro
+          if (estado === 'RECIBIDA_OK') {
+            return (
+              <Chip
+                variant='tonal'
+                label={estado.replace(/_/g, ' ')}
+                size='small'
+                sx={{
+                  backgroundColor: '#2e7d32', // Verde más oscuro
+                  color: 'white',
+                  '& .MuiChip-label': {
+                    color: 'white'
+                  }
+                }}
+              />
+            )
+          }
+
+          return <Chip variant='tonal' label={estado.replace(/_/g, ' ')} size='small' color={color} />
+        }
+      }),
+      {
+        id: 'acciones',
+        header: 'Acciones',
+        enableSorting: false,
+        cell: ({ row }: { row: any }) => {
+          const visit = row.original as Agenda
+          const hasAvailableStates = getAvailableStates(visit.estado).length > 0
+          const hasComprobantePdf = Boolean(visit.comprobanteVisitaJSON)
+          return (
+            <Box
+              className='flex items-center gap-0.5'
+              onClick={e => e.stopPropagation()}
+              data-testid='visita-acciones-cell'
+            >
+              <Tooltip title='Recepción Visita'>
+                <span>
+                  <IconButton
+                    size='small'
+                    color='primary'
+                    disabled={soloLectura}
+                    aria-label='Recepción Visita'
+                    data-testid='visita-action-recepcion'
+                    onClick={() => handleVerComprobante(visit)}
+                  >
+                    <i className='ri-task-line' style={{ fontSize: '18px' }} />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <OptionMenu
+                iconButtonProps={{ size: 'small', disabled: soloLectura, 'aria-label': 'Más acciones' }}
+                iconClassName='text-textSecondary'
+                options={[
+                  {
+                    text: 'Cambiar estado',
+                    icon: 'ri-exchange-line',
+                    menuItemProps: {
+                      className: 'flex items-center gap-2',
+                      disabled: soloLectura || !hasAvailableStates,
+                      onClick: () => handleOpenSpecialStatusForVisit(visit)
+                    }
+                  },
+                  {
+                    text: 'Ver PDF',
+                    icon: 'ri-file-pdf-line',
+                    menuItemProps: {
+                      className: 'flex items-center gap-2',
+                      disabled: soloLectura || !hasComprobantePdf,
+                      onClick: () => handlePDFClick(visit)
+                    }
+                  },
+                  {
+                    text: 'Reenviar Documentación',
+                    icon: 'ri-mail-send-line',
+                    menuItemProps: {
+                      className: 'flex items-center gap-2',
+                      disabled: soloLectura || !hasComprobantePdf,
+                      onClick: () => handleReenviarDocumentacion(visit)
+                    }
+                  },
+                  {
+                    text: 'Corregir Solicitud',
+                    icon: 'ri-file-edit-line',
+                    menuItemProps: {
+                      className: 'flex items-center gap-2',
+                      disabled: true
                     }
                   }
-                },
-                /* {
-                  text: 'Cambiar Estado',
-                  icon: 'ri-exchange-line',
-                  menuItemProps: {
-                    className: 'flex items-center gap-2',
-                    onClick: () => {
-                      setSelectedVisitForStatus(row.original)
-                      setNewStatus(row.original.estado)
-                      setIsChangeStatusOpen(true)
-                    }
-                  }
-                } */
-              ]}
-            />
-          </div>
-        )
-      })
+                ]}
+              />
+            </Box>
+          )
+        }
+      }
     ],
     [selectedVisit, selectedVisits, filteredData]
   )
@@ -2494,7 +2593,7 @@ const VisitListTable = ({
       },
       sorting: [
         {
-          id: 'fecha',
+          id: 'fechaHora',
           desc: false // false = ascendente (más antigua a más reciente)
         }
       ]
@@ -3109,59 +3208,84 @@ const VisitListTable = ({
           </Box>
 
           {/* Contenedor Principal */}
-          <Box sx={{ height: '500px', overflowY: 'auto' }}>
-            {/* Tabla */}
-            <Box sx={{ width: '100%' }}>
-              {loading ? (
-                <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '300px' }}>
-                  <Typography>Cargando visitas...</Typography>
-                </Box>
-              ) : (
-                <div className='overflow-x-auto'>
-                  <table className={tableStyles.table}>
-                    <thead>
-                      {table.getHeaderGroups().map(headerGroup => (
-                        <tr key={headerGroup.id}>
-                          {headerGroup.headers.map(header => (
-                            <th key={header.id}>
-                              {header.isPlaceholder ? null : (
-                                <div
-                                  className={`select-none ${header.column.getCanSort() ? 'cursor-pointer' : ''}`}
-                                  onClick={header.column.getToggleSortingHandler()}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    userSelect: 'none'
-                                  }}
-                                >
-                                  {flexRender(header.column.columnDef.header, header.getContext())}
-                                  {header.column.getCanSort() && (
-                                    <span style={{ fontSize: '12px', color: '#666' }}>
-                                      {{
-                                        asc: ' ↑',
-                                        desc: ' ↓',
-                                      }[header.column.getIsSorted() as string] ?? ' ↕'}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                            </th>
-                          ))}
-                        </tr>
-                      ))}
-                    </thead>
-                    <tbody>
-                      {table.getRowModel().rows.length === 0 ? (
-                        <tr>
-                          <td colSpan={table.getAllColumns().length} style={{ textAlign: 'center', padding: '20px' }}>
-                            No se encontraron visitas con los filtros aplicados
-                          </td>
-                        </tr>
-                      ) : (
-                        table.getRowModel().rows.map(row => (
+          <Box sx={{ width: '100%' }}>
+            {loading ? (
+              <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '300px' }}>
+                <Typography>Cargando visitas...</Typography>
+              </Box>
+            ) : (
+              <Box
+                data-testid='visitas-table-scroll-container'
+                sx={{
+                  maxHeight: '500px',
+                  overflow: 'auto',
+                  '& thead th': {
+                    position: 'sticky',
+                    top: 0,
+                    zIndex: 2,
+                    backgroundColor: 'var(--mui-palette-customColors-tableHeaderBg)'
+                  },
+                  '& tbody tr:not([data-empty="true"])': {
+                    transition: 'background-color 0.15s ease'
+                  },
+                  '& tbody tr:not([data-empty="true"]):hover': {
+                    backgroundColor: 'rgb(var(--mui-palette-primary-mainChannel) / 0.08)'
+                  },
+                  '& tbody tr[data-selected="true"]': {
+                    backgroundColor: 'rgb(var(--mui-palette-primary-mainChannel) / 0.05)'
+                  },
+                  '& tbody tr[data-selected="true"]:hover': {
+                    backgroundColor: 'rgb(var(--mui-palette-primary-mainChannel) / 0.12)'
+                  }
+                }}
+              >
+                <table className={tableStyles.table}>
+                  <thead>
+                    {table.getHeaderGroups().map(headerGroup => (
+                      <tr key={headerGroup.id}>
+                        {headerGroup.headers.map(header => (
+                          <th key={header.id}>
+                            {header.isPlaceholder ? null : (
+                              <div
+                                className={`select-none ${header.column.getCanSort() ? 'cursor-pointer' : ''}`}
+                                onClick={header.column.getToggleSortingHandler()}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  userSelect: 'none'
+                                }}
+                              >
+                                {flexRender(header.column.columnDef.header, header.getContext())}
+                                {header.column.getCanSort() && (
+                                  <span style={{ fontSize: '12px', color: '#666' }}>
+                                    {{
+                                      asc: ' ↑',
+                                      desc: ' ↓'
+                                    }[header.column.getIsSorted() as string] ?? ' ↕'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </th>
+                        ))}
+                      </tr>
+                    ))}
+                  </thead>
+                  <tbody>
+                    {table.getRowModel().rows.length === 0 ? (
+                      <tr data-empty='true'>
+                        <td colSpan={table.getAllColumns().length} style={{ textAlign: 'center', padding: '20px' }}>
+                          No se encontraron visitas con los filtros aplicados
+                        </td>
+                      </tr>
+                    ) : (
+                      table.getRowModel().rows.map(row => {
+                        const isSelected = selectedVisits.some(v => v.id === row.original.id)
+                        return (
                           <tr
                             key={row.id}
+                            data-selected={isSelected ? 'true' : 'false'}
                             onClick={() => handleRowSelection(row.original)}
                             style={{ cursor: 'pointer' }}
                           >
@@ -3169,25 +3293,27 @@ const VisitListTable = ({
                               <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
                             ))}
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {!loading && (
-                <TablePagination
-                  rowsPerPageOptions={[6, 10, 25, 50]}
-                  component='div'
-                  count={table.getFilteredRowModel().rows.length}
-                  rowsPerPage={table.getState().pagination.pageSize}
-                  page={table.getState().pagination.pageIndex}
-                  onPageChange={(_, page) => table.setPageIndex(page)}
-                  onRowsPerPageChange={e => table.setPageSize(Number(e.target.value))}
-                />
-              )}
-            </Box>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </Box>
+            )}
+            {!loading && (
+              <TablePagination
+                rowsPerPageOptions={[6, 10, 25]}
+                component='div'
+                count={table.getFilteredRowModel().rows.length}
+                rowsPerPage={table.getState().pagination.pageSize}
+                page={table.getState().pagination.pageIndex}
+                onPageChange={(_, page) => table.setPageIndex(page)}
+                onRowsPerPageChange={e => table.setPageSize(Number(e.target.value))}
+                labelRowsPerPage='Filas por página'
+                labelDisplayedRows={({ from, to, count }) => `${from}–${to} de ${count !== -1 ? count : `más de ${to}`}`}
+                getItemAriaLabel={type => (type === 'next' ? 'Página siguiente' : 'Página anterior')}
+              />
+            )}
           </Box>
         </Card>
       </Grid>
@@ -3589,7 +3715,7 @@ const VisitListTable = ({
                     color='primary'
                     fullWidth
                     size='small'
-                    onClick={handlePDFClick}
+                    onClick={() => handlePDFClick()}
                     startIcon={<i className='ri-file-pdf-line' />}
                     disabled={!selectedVisit?.comprobanteVisitaJSON || soloLectura}
                   >
