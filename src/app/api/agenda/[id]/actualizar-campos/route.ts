@@ -1,6 +1,14 @@
 import { NextResponse } from 'next/server'
 
+import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import {
+    areChargesEnabledForMinuta,
+    hasChargesLinkedToMinutaOrFactura,
+    isBlockedCorrectionVisitState,
+    isPostReceptionConsultaState
+} from '@/lib/visit-reception-rules'
+import type { VisitModificationLogEntry } from '@/lib/visit-reception-rules'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -10,13 +18,73 @@ export async function PUT(request: Request, { params }: { params: { id: string }
         const id = parseInt(params.id)
         const data = await request.json()
 
-        // Verificar que el evento existe
+        // Verificar que el evento existe junto a sus OTs/RCMs para validar reglas de corrección
         const existeAgenda = await prisma.agenda.findUnique({
-            where: { id }
+            where: { id },
+            include: {
+                ordenesTrabajo: {
+                    select: {
+                        id: true,
+                        RCM: {
+                            select: {
+                                id: true,
+                                estadoAdministrativo: true
+                            }
+                        }
+                    }
+                }
+            }
         })
 
         if (!existeAgenda) {
             return NextResponse.json({ error: 'Agenda no encontrada' }, { status: 404 })
+        }
+
+        // Regla: No permitir correcciones en visitas Anuladas (o Eliminadas)
+        if (isBlockedCorrectionVisitState(existeAgenda.estado)) {
+            return NextResponse.json(
+                { error: 'No se permiten correcciones en visitas anuladas' },
+                { status: 403 }
+            )
+        }
+
+        const esPostRecepcion = isPostReceptionConsultaState(existeAgenda.estado)
+        const cargosEnMinutaOFactura = hasChargesLinkedToMinutaOrFactura(existeAgenda)
+        const cargosHabilitadosParaMinuta = areChargesEnabledForMinuta(existeAgenda.estado)
+
+        let nuevoLogModificacion: VisitModificationLogEntry | null = null
+
+        if (esPostRecepcion) {
+            const session = await auth()
+            const userPermissions = Array.isArray((session?.user as any)?.permissions)
+                ? ((session?.user as any).permissions as string[])
+                : []
+            if (!session?.user || !userPermissions.includes('agenda.update')) {
+                return NextResponse.json(
+                    { error: 'No tiene autorización para editar visitas posteriores a la recepción' },
+                    { status: 403 }
+                )
+            }
+            if (cargosEnMinutaOFactura) {
+                return NextResponse.json(
+                    { error: 'No se puede corregir: existen cargos asociados a una minuta o factura' },
+                    { status: 409 }
+                )
+            }
+            const motivo = typeof data.motivoModificacion === 'string' ? data.motivoModificacion.trim() : ''
+            if (!motivo) {
+                return NextResponse.json(
+                    { error: 'Debe ingresar el motivo de la modificación' },
+                    { status: 400 }
+                )
+            }
+            nuevoLogModificacion = {
+                fecha: new Date().toISOString(),
+                usuario: session.user.name || session.user.email || 'Usuario autorizado',
+                usuarioId: session.user.id || null,
+                motivo,
+                estadoVisita: existeAgenda.estado
+            }
         }
 
         // Obtener el comprobanteVisitaJSON actual para actualizarlo
@@ -34,11 +102,19 @@ export async function PUT(request: Request, { params }: { params: { id: string }
         }
 
         const kmValor = data.kmAdicionales !== undefined ? data.kmAdicionales : existeAgenda.kmAdicionales
+        const historialPrevio = Array.isArray(comprobanteActual.historialModificaciones)
+            ? comprobanteActual.historialModificaciones
+            : []
+        const historialModificaciones = nuevoLogModificacion
+            ? [...historialPrevio, nuevoLogModificacion]
+            : historialPrevio
 
         // Actualizar el JSON con los nuevos valores
         const comprobanteActualizado: Record<string, any> = {
             ...comprobanteActual,
             appTerrenoOriginal,
+            cargosHabilitadosParaMinuta,
+            historialModificaciones,
             ...(Array.isArray(data.serviciosAdicionales) && { serviciosAdicionalesConfirmados: true }),
             ACEPVISITA: {
                 ...acepActual,
@@ -127,7 +203,21 @@ export async function PUT(request: Request, { params }: { params: { id: string }
             }
         })
 
-        return NextResponse.json(agendaActualizada)
+        const productosServiciosResp = await prisma.producto.findMany({
+            where: { area: 'Servicios' },
+            select: { sku: true }
+        })
+        const serviciosAreaSkusResp = new Set(productosServiciosResp.map(p => String(p.sku || '').trim()).filter(Boolean))
+
+        return NextResponse.json({
+            ...agendaActualizada,
+            cargosEnMinutaOFactura,
+            cargosHabilitadosParaMinuta,
+            servicios: (agendaActualizada.servicios || []).map(s => ({
+                ...s,
+                esServicioAdicional: serviciosAreaSkusResp.has(String(s.codigo || '').trim())
+            }))
+        })
     } catch (error) {
         console.error('Error al actualizar campos de agenda:', error)
 

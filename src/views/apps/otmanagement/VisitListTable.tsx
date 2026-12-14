@@ -3355,6 +3355,7 @@ const VisitListTable = ({
         open={detallesModalOpen}
         visit={receptionVisit || selectedVisit}
         soloLectura={soloLectura}
+        canEditPostReception={!soloLectura && hasPermission(permisos.agenda.editar)}
         onClose={handleCloseComprobante}
         onDownloadPdf={v => handlePDFClick(v)}
         onOpenChangeStatus={v => handleOpenSpecialStatusForVisit(v)}

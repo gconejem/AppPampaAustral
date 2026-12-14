@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 
 import type { MotivoSuspension } from '@prisma/client';
-import { EstadoAgenda } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
+import { areChargesEnabledForMinuta } from '@/lib/visit-reception-rules'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -31,7 +31,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
     // Validar que el estado sea uno de los permitidos
     const estadosPermitidos = [
       'CREADA', 'ELIMINADA', 'AGENDADA', 'SUSPENDIDA', 'SUSPENDIDA_TERRENO',
-      'COMPLETADA', 'EN_REVISION', 'ANULADA', 'RECIBIDA_OK', 'CODIFICADA'
+      'COMPLETADA', 'EN_REVISION', 'RECIBIDA_PARCIAL', 'ANULADA', 'RECIBIDA_OK', 'CODIFICADA'
     ]
 
     if (estado && !estadosPermitidos.includes(estado)) {
@@ -103,6 +103,18 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       updateData.observacionEnRevision = null
       updateData.observacionAnulada = null
       updateData.observacionRecibidaOK = null
+    }
+
+    // Sincronizar habilitación de cargos para minuta en comprobanteVisitaJSON (bloqueados en RECIBIDA_PARCIAL y ANULADA)
+    const agendaExistente = await prisma.agenda.findUnique({
+      where: { id: visitaId },
+      select: { comprobanteVisitaJSON: true }
+    })
+    if (agendaExistente?.comprobanteVisitaJSON && typeof agendaExistente.comprobanteVisitaJSON === 'object') {
+      updateData.comprobanteVisitaJSON = {
+        ...(agendaExistente.comprobanteVisitaJSON as Record<string, any>),
+        cargosHabilitadosParaMinuta: areChargesEnabledForMinuta(estado)
+      }
     }
 
     // Actualizar el estado de la visita (agenda)

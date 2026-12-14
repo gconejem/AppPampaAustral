@@ -26,6 +26,13 @@ import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 
 import { parseDateFromBackend } from '@/utils/dateUtils'
+import {
+  areChargesEnabledForMinuta,
+  hasChargesLinkedToMinutaOrFactura,
+  isBlockedCorrectionVisitState,
+  isPostReceptionConsultaState
+} from '@/lib/visit-reception-rules'
+import type { VisitModificationLogEntry } from '@/lib/visit-reception-rules'
 
 interface ServicioVisita {
   id?: number
@@ -70,6 +77,7 @@ interface VisitReceptionModalProps {
   open: boolean
   visit: any | null
   soloLectura: boolean
+  canEditPostReception: boolean
   onClose: () => void
   onDownloadPdf: (visit: any) => void
   onOpenChangeStatus: (visit: any) => void
@@ -172,10 +180,23 @@ const formatOtNumber = (ot: OrdenTrabajoModal): string => {
   return ot.clave || ot.id
 }
 
+const formatAuditDate = (isoDate: string): string => {
+  if (!isoDate) return '---'
+  const d = new Date(isoDate)
+  if (isNaN(d.getTime())) return isoDate
+  const dd = String(d.getDate()).padStart(2, '0')
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const yyyy = d.getFullYear()
+  const hh = String(d.getHours()).padStart(2, '0')
+  const min = String(d.getMinutes()).padStart(2, '0')
+  return `${dd}-${mm}-${yyyy} ${hh}:${min}`
+}
+
 const VisitReceptionModal = ({
   open,
   visit,
   soloLectura,
+  canEditPostReception,
   onClose,
   onDownloadPdf,
   onOpenChangeStatus,
@@ -198,6 +219,8 @@ const VisitReceptionModal = ({
   const [movilizacion, setMovilizacion] = useState<'si' | 'no'>('no')
   const [kmAdicionales, setKmAdicionales] = useState('0')
   const [observacionesRecepcion, setObservacionesRecepcion] = useState('')
+  const [isEditingPostReception, setIsEditingPostReception] = useState(false)
+  const [motivoModificacion, setMotivoModificacion] = useState('')
   const [productosServicios, setProductosServicios] = useState<ProductoServicioOption[]>([])
   const [loadingProductos, setLoadingProductos] = useState(false)
   const [addAnchorEl, setAddAnchorEl] = useState<HTMLElement | null>(null)
@@ -231,7 +254,11 @@ const VisitReceptionModal = ({
     const programados = allServices.filter(s => !s.esServicioAdicional)
     const adicionalesGuardados = allServices.filter(s => s.esServicioAdicional)
     setServiciosProgramados(programados)
-    const yaConfirmados = Boolean(comp.serviciosAdicionalesConfirmados) || adicionalesGuardados.length > 0
+    const yaConfirmados =
+      Boolean(comp.serviciosAdicionalesConfirmados) ||
+      adicionalesGuardados.length > 0 ||
+      isPostReceptionConsultaState(agendaData?.estado) ||
+      isBlockedCorrectionVisitState(agendaData?.estado)
     setServiciosConfirmados(yaConfirmados)
     if (adicionalesGuardados.length > 0) {
       setServiciosAdicionales(
@@ -244,7 +271,7 @@ const VisitReceptionModal = ({
           autoPrefilled: false
         }))
       )
-    } else if (!comp.serviciosAdicionalesConfirmados) {
+    } else if (!yaConfirmados) {
       const prefilled: AdditionalServiceDraft[] = []
       if (movVal === 'si') {
         prefilled.push({
@@ -276,6 +303,8 @@ const VisitReceptionModal = ({
   useEffect(() => {
     if (!open || !visit?.id) return
     let active = true
+    setIsEditingPostReception(false)
+    setMotivoModificacion('')
     setDetalle(visit)
     hydrateFromAgenda(visit)
     const loadDetail = async () => {
@@ -474,7 +503,7 @@ const VisitReceptionModal = ({
     }
   }
 
-  const persistReceptionFields = async () => {
+  const persistReceptionFields = async (motivo?: string) => {
     if (!currentVisit?.id) throw new Error('No hay visita seleccionada')
     const response = await fetch(`/api/agenda/${currentVisit.id}/actualizar-campos`, {
       method: 'PUT',
@@ -487,6 +516,7 @@ const VisitReceptionModal = ({
         movilizacion,
         kmAdicionales: kmAdicionales === '' ? '0' : String(Math.max(0, Number(kmAdicionales) || 0)),
         observacionComprobante: observacionesRecepcion,
+        ...(motivo !== undefined && { motivoModificacion: motivo }),
         serviciosAdicionales: serviciosAdicionales.map(item => ({
           codigo: item.codigo,
           servicio: item.servicio,
@@ -506,14 +536,47 @@ const VisitReceptionModal = ({
     try {
       setSaving(true)
       const updatedAgenda = await persistReceptionFields()
-      setDetalle((prev: any) => ({ ...(prev || {}), ...updatedAgenda, ordenesTrabajo: ots }))
+      const mergedAgenda = { ...(detalle || {}), ...updatedAgenda, ordenesTrabajo: ots }
+      setDetalle(mergedAgenda)
+      hydrateFromAgenda(mergedAgenda)
       setServiciosConfirmados(true)
-      onSaved({ ...updatedAgenda, ordenesTrabajo: ots }, 'Datos de recepción guardados correctamente')
+      onSaved(mergedAgenda, 'Datos de recepción guardados correctamente')
     } catch (error) {
       console.error('Error guardando recepción:', error)
       onNotify(error instanceof Error ? error.message : 'Error al guardar los cambios', 'error')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleSavePostReceptionEdit = async () => {
+    const trimmedReason = motivoModificacion.trim()
+    if (!trimmedReason) {
+      onNotify('Debe ingresar el motivo de la modificación', 'warning')
+      return
+    }
+    try {
+      setSaving(true)
+      const updatedAgenda = await persistReceptionFields(trimmedReason)
+      const mergedAgenda = { ...(detalle || {}), ...updatedAgenda, ordenesTrabajo: ots }
+      setDetalle(mergedAgenda)
+      hydrateFromAgenda(mergedAgenda)
+      setIsEditingPostReception(false)
+      setMotivoModificacion('')
+      onSaved(mergedAgenda, 'Corrección registrada correctamente')
+    } catch (error) {
+      console.error('Error guardando corrección posterior a recepción:', error)
+      onNotify(error instanceof Error ? error.message : 'Error al guardar la corrección', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleCancelPostReceptionEdit = () => {
+    setIsEditingPostReception(false)
+    setMotivoModificacion('')
+    if (detalle) {
+      hydrateFromAgenda(detalle)
     }
   }
 
@@ -617,8 +680,41 @@ const VisitReceptionModal = ({
   }, [ots])
 
   const visitEstado = currentVisit?.estado || ''
+  const isPostReception = isPostReceptionConsultaState(visitEstado)
+  const isVisitAnulada = isBlockedCorrectionVisitState(visitEstado)
+  const isConsultaState = isPostReception || isVisitAnulada
+  const isReadOnlyForm = isConsultaState && !isEditingPostReception
+  const cargosEnMinutaOFactura =
+    Boolean(currentVisit?.cargosEnMinutaOFactura) || hasChargesLinkedToMinutaOrFactura(currentVisit)
+  const cargosHabilitadosParaMinuta = areChargesEnabledForMinuta(visitEstado)
+  const showEditarButton = isPostReception && !isEditingPostReception && canEditPostReception
   const canRecepcionar = RECEPCIONABLE_ESTADOS.includes(visitEstado)
   const hasComprobantePdf = Boolean(currentVisit?.comprobanteVisitaJSON)
+  const historialModificaciones: VisitModificationLogEntry[] = Array.isArray(comp.historialModificaciones)
+    ? comp.historialModificaciones
+    : []
+
+  const serviciosAdicionalesSubtitle = useMemo(() => {
+    if (isVisitAnulada) return 'Visita anulada · correcciones no permitidas'
+    if (isPostReception) {
+      if (visitEstado === 'RECIBIDA_PARCIAL') return 'Confirmados · bloqueados para minuta'
+      if (cargosEnMinutaOFactura) return 'Confirmados · bloqueados (asociados a minuta o factura)'
+      return cargosHabilitadosParaMinuta ? 'Confirmados · habilitados para minuta' : 'Confirmados · bloqueados para minuta'
+    }
+    return serviciosConfirmados ? 'Confirmados' : 'Pendientes de confirmar'
+  }, [isVisitAnulada, isPostReception, visitEstado, cargosEnMinutaOFactura, cargosHabilitadosParaMinuta, serviciosConfirmados])
+
+  const readOnlyBoxSx = {
+    minHeight: 36,
+    px: 1.5,
+    py: 0.85,
+    borderRadius: '8px',
+    border: '1px solid',
+    borderColor: 'divider',
+    bgcolor: 'action.hover',
+    display: 'flex',
+    alignItems: 'center'
+  }
 
   const inputSx = {
     '& .MuiOutlinedInput-root': {
@@ -657,6 +753,25 @@ const VisitReceptionModal = ({
                   label={VISIT_ESTADO_LABELS[visitEstado] || visitEstado.replace(/_/g, ' ')}
                   sx={{ height: 22, fontSize: '0.72rem', fontWeight: 600 }}
                 />
+                {isReadOnlyForm && (
+                  <Chip
+                    size='small'
+                    variant='outlined'
+                    label='Consulta'
+                    data-testid='reception-consulta-badge'
+                    sx={{ height: 22, fontSize: '0.7rem', color: 'text.secondary', borderColor: 'divider' }}
+                  />
+                )}
+                {isEditingPostReception && (
+                  <Chip
+                    size='small'
+                    variant='tonal'
+                    color='warning'
+                    label='Editando corrección'
+                    data-testid='reception-editing-badge'
+                    sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600 }}
+                  />
+                )}
                 {loadingDetalle && <CircularProgress size={14} sx={{ ml: 0.5 }} />}
               </Box>
             )}
@@ -786,16 +901,24 @@ const VisitReceptionModal = ({
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: 0.5 }}>
                       Fecha visita validada
                     </Typography>
-                    <TextField
-                      fullWidth
-                      size='small'
-                      type='date'
-                      disabled={soloLectura}
-                      value={fechaVisitaValidada}
-                      onChange={e => setFechaVisitaValidada(e.target.value)}
-                      inputProps={{ 'aria-label': 'Fecha visita validada' }}
-                      sx={inputSx}
-                    />
+                    {isReadOnlyForm ? (
+                      <Box sx={readOnlyBoxSx}>
+                        <Typography variant='body2' color='text.primary' sx={{ fontSize: '0.84rem' }}>
+                          {formatIsoToDisplay(fechaVisitaValidada)}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <TextField
+                        fullWidth
+                        size='small'
+                        type='date'
+                        disabled={soloLectura}
+                        value={fechaVisitaValidada}
+                        onChange={e => setFechaVisitaValidada(e.target.value)}
+                        inputProps={{ 'aria-label': 'Fecha visita validada' }}
+                        sx={inputSx}
+                      />
+                    )}
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 0.4, fontSize: '0.7rem' }}>
                       Informada: {origFechaDisplay}
                     </Typography>
@@ -804,16 +927,24 @@ const VisitReceptionModal = ({
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: 0.5 }}>
                       Hora llegada validada
                     </Typography>
-                    <TextField
-                      fullWidth
-                      size='small'
-                      disabled={soloLectura}
-                      value={horaLlegadaValidada}
-                      onChange={e => setHoraLlegadaValidada(e.target.value)}
-                      placeholder='HH:MM'
-                      inputProps={{ 'aria-label': 'Hora llegada validada' }}
-                      sx={inputSx}
-                    />
+                    {isReadOnlyForm ? (
+                      <Box sx={readOnlyBoxSx}>
+                        <Typography variant='body2' color='text.primary' sx={{ fontSize: '0.84rem' }}>
+                          {horaLlegadaValidada || '---'}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <TextField
+                        fullWidth
+                        size='small'
+                        disabled={soloLectura}
+                        value={horaLlegadaValidada}
+                        onChange={e => setHoraLlegadaValidada(e.target.value)}
+                        placeholder='HH:MM'
+                        inputProps={{ 'aria-label': 'Hora llegada validada' }}
+                        sx={inputSx}
+                      />
+                    )}
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 0.4, fontSize: '0.7rem' }}>
                       Informada: {orig.hora_llegada || '---'}
                     </Typography>
@@ -822,16 +953,24 @@ const VisitReceptionModal = ({
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: 0.5 }}>
                       Hora salida validada
                     </Typography>
-                    <TextField
-                      fullWidth
-                      size='small'
-                      disabled={soloLectura}
-                      value={horaSalidaValidada}
-                      onChange={e => setHoraSalidaValidada(e.target.value)}
-                      placeholder='HH:MM'
-                      inputProps={{ 'aria-label': 'Hora salida validada' }}
-                      sx={inputSx}
-                    />
+                    {isReadOnlyForm ? (
+                      <Box sx={readOnlyBoxSx}>
+                        <Typography variant='body2' color='text.primary' sx={{ fontSize: '0.84rem' }}>
+                          {horaSalidaValidada || '---'}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <TextField
+                        fullWidth
+                        size='small'
+                        disabled={soloLectura}
+                        value={horaSalidaValidada}
+                        onChange={e => setHoraSalidaValidada(e.target.value)}
+                        placeholder='HH:MM'
+                        inputProps={{ 'aria-label': 'Hora salida validada' }}
+                        sx={inputSx}
+                      />
+                    )}
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 0.4, fontSize: '0.7rem' }}>
                       Informada: {orig.hora_salida || '---'}
                     </Typography>
@@ -840,16 +979,24 @@ const VisitReceptionModal = ({
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: 0.5 }}>
                       Recibido por (cliente)
                     </Typography>
-                    <TextField
-                      fullWidth
-                      size='small'
-                      disabled={soloLectura}
-                      value={recibidoPor}
-                      onChange={e => setRecibidoPor(e.target.value)}
-                      placeholder='Nombre de quien recibe'
-                      inputProps={{ 'aria-label': 'Recibido por (cliente)' }}
-                      sx={inputSx}
-                    />
+                    {isReadOnlyForm ? (
+                      <Box sx={readOnlyBoxSx}>
+                        <Typography variant='body2' color='text.primary' sx={{ fontSize: '0.84rem' }}>
+                          {recibidoPor || '---'}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <TextField
+                        fullWidth
+                        size='small'
+                        disabled={soloLectura}
+                        value={recibidoPor}
+                        onChange={e => setRecibidoPor(e.target.value)}
+                        placeholder='Nombre de quien recibe'
+                        inputProps={{ 'aria-label': 'Recibido por (cliente)' }}
+                        sx={inputSx}
+                      />
+                    )}
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 0.4, fontSize: '0.7rem' }}>
                       {orig.nombre_persona_recibe ? 'Informado por App Terreno' : 'Sin informar'}
                     </Typography>
@@ -858,18 +1005,26 @@ const VisitReceptionModal = ({
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: 0.5 }}>
                       Movilización
                     </Typography>
-                    <Select
-                      fullWidth
-                      size='small'
-                      disabled={soloLectura}
-                      value={movilizacion}
-                      onChange={e => handleMovilizacionChange(e.target.value as 'si' | 'no')}
-                      inputProps={{ 'aria-label': 'Movilización' }}
-                      sx={{ height: 36, borderRadius: '8px', fontSize: '0.84rem' }}
-                    >
-                      <MenuItem value='si'>Sí</MenuItem>
-                      <MenuItem value='no'>No</MenuItem>
-                    </Select>
+                    {isReadOnlyForm ? (
+                      <Box sx={readOnlyBoxSx}>
+                        <Typography variant='body2' color='text.primary' sx={{ fontSize: '0.84rem' }}>
+                          {movilizacion === 'si' ? 'Sí' : 'No'}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <Select
+                        fullWidth
+                        size='small'
+                        disabled={soloLectura}
+                        value={movilizacion}
+                        onChange={e => handleMovilizacionChange(e.target.value as 'si' | 'no')}
+                        inputProps={{ 'aria-label': 'Movilización' }}
+                        sx={{ height: 36, borderRadius: '8px', fontSize: '0.84rem' }}
+                      >
+                        <MenuItem value='si'>Sí</MenuItem>
+                        <MenuItem value='no'>No</MenuItem>
+                      </Select>
+                    )}
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 0.4, fontSize: '0.7rem' }}>
                       Informada: {origMovDisplay}
                     </Typography>
@@ -878,16 +1033,24 @@ const VisitReceptionModal = ({
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: 0.5 }}>
                       Km adicionales
                     </Typography>
-                    <TextField
-                      fullWidth
-                      size='small'
-                      type='number'
-                      disabled={soloLectura}
-                      value={kmAdicionales}
-                      onChange={e => handleKmChange(e.target.value)}
-                      inputProps={{ min: 0, 'aria-label': 'Km adicionales' }}
-                      sx={inputSx}
-                    />
+                    {isReadOnlyForm ? (
+                      <Box sx={readOnlyBoxSx}>
+                        <Typography variant='body2' color='text.primary' sx={{ fontSize: '0.84rem' }}>
+                          {kmAdicionales || '0'}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      <TextField
+                        fullWidth
+                        size='small'
+                        type='number'
+                        disabled={soloLectura}
+                        value={kmAdicionales}
+                        onChange={e => handleKmChange(e.target.value)}
+                        inputProps={{ min: 0, 'aria-label': 'Km adicionales' }}
+                        sx={inputSx}
+                      />
+                    )}
                     <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mt: 0.4, fontSize: '0.7rem' }}>
                       Informados: {origKmDisplay}
                     </Typography>
@@ -1051,7 +1214,7 @@ const VisitReceptionModal = ({
                                 <IconButton
                                   size='small'
                                   color='primary'
-                                  disabled={soloLectura}
+                                  disabled={soloLectura || isVisitAnulada}
                                   aria-label={`Cambiar estado OT ${formatOtNumber(ot)}`}
                                   data-testid='reception-ot-status-btn'
                                   onClick={() => handleOpenOtStatusDialog(ot)}
@@ -1083,27 +1246,56 @@ const VisitReceptionModal = ({
                     <Typography variant='subtitle2' sx={{ fontWeight: 700, color: 'text.primary' }}>
                       Servicios adicionales
                     </Typography>
-                    <Typography variant='caption' color='text.secondary'>
-                      {serviciosConfirmados ? 'Confirmados' : 'Pendientes de confirmar'}
+                    <Typography variant='caption' color='text.secondary' data-testid='reception-adicionales-subtitle'>
+                      {serviciosAdicionalesSubtitle}
                     </Typography>
                   </Box>
-                  <Button
-                    variant='outlined'
-                    color='primary'
-                    size='small'
-                    disabled={soloLectura}
-                    data-testid='reception-add-service-btn'
-                    onClick={e => handleOpenAddService(e.currentTarget)}
-                    sx={{ height: 34, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
-                  >
-                    + Agregar servicio
-                  </Button>
+                  {isReadOnlyForm ? (
+                    showEditarButton ? (
+                      <Tooltip
+                        title={
+                          cargosEnMinutaOFactura
+                            ? 'No se puede editar: existen cargos asociados a una minuta o factura'
+                            : 'Editar antecedentes de cierre, observaciones y servicios adicionales'
+                        }
+                      >
+                        <span>
+                          <Button
+                            variant='outlined'
+                            color='primary'
+                            size='small'
+                            disabled={cargosEnMinutaOFactura}
+                            data-testid='reception-edit-post-btn'
+                            onClick={() => {
+                              setMotivoModificacion('')
+                              setIsEditingPostReception(true)
+                            }}
+                            sx={{ height: 34, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
+                          >
+                            Editar
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    ) : null
+                  ) : (
+                    <Button
+                      variant='outlined'
+                      color='primary'
+                      size='small'
+                      disabled={soloLectura}
+                      data-testid='reception-add-service-btn'
+                      onClick={e => handleOpenAddService(e.currentTarget)}
+                      sx={{ height: 34, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
+                    >
+                      + Agregar servicio
+                    </Button>
+                  )}
                 </Box>
                 <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '8px', overflow: 'hidden' }}>
                   <Box
                     sx={{
                       display: 'grid',
-                      gridTemplateColumns: '1.2fr 120px 1.6fr 96px',
+                      gridTemplateColumns: isReadOnlyForm ? '1.3fr 140px 1.5fr' : '1.2fr 120px 1.6fr 96px',
                       px: 2,
                       py: 1,
                       gap: 1.5,
@@ -1121,9 +1313,11 @@ const VisitReceptionModal = ({
                     <Typography variant='caption' sx={{ fontWeight: 700, color: 'text.secondary' }}>
                       OBSERVACIÓN
                     </Typography>
-                    <Typography variant='caption' sx={{ fontWeight: 700, color: 'text.secondary', textAlign: 'right' }}>
-                      ACCIÓN
-                    </Typography>
+                    {!isReadOnlyForm && (
+                      <Typography variant='caption' sx={{ fontWeight: 700, color: 'text.secondary', textAlign: 'right' }}>
+                        ACCIÓN
+                      </Typography>
+                    )}
                   </Box>
                   {serviciosAdicionales.length > 0 ? (
                     serviciosAdicionales.map((item, idx) => (
@@ -1132,7 +1326,7 @@ const VisitReceptionModal = ({
                         data-testid='reception-additional-row'
                         sx={{
                           display: 'grid',
-                          gridTemplateColumns: '1.2fr 120px 1.6fr 96px',
+                          gridTemplateColumns: isReadOnlyForm ? '1.3fr 140px 1.5fr' : '1.2fr 120px 1.6fr 96px',
                           px: 2,
                           py: 1.1,
                           gap: 1.5,
@@ -1144,47 +1338,61 @@ const VisitReceptionModal = ({
                         <Typography variant='body2' color='text.primary' sx={{ fontSize: '0.84rem' }}>
                           {item.codigo} · {item.servicio}
                         </Typography>
-                        <TextField
-                          size='small'
-                          type='number'
-                          disabled={soloLectura}
-                          value={item.cantidad}
-                          onChange={e => {
-                            const val = Math.max(1, parseInt(e.target.value, 10) || 1)
-                            setServiciosAdicionales(prev =>
-                              prev.map(row => (row.key === item.key ? { ...row, cantidad: val, autoPrefilled: false } : row))
-                            )
-                          }}
-                          inputProps={{ min: 1, 'aria-label': `Cantidad ${item.codigo}` }}
-                          sx={{ width: 96, ...inputSx }}
-                        />
-                        <TextField
-                          size='small'
-                          fullWidth
-                          disabled={soloLectura}
-                          value={item.observacion}
-                          onChange={e => {
-                            const val = e.target.value
-                            setServiciosAdicionales(prev =>
-                              prev.map(row => (row.key === item.key ? { ...row, observacion: val } : row))
-                            )
-                          }}
-                          placeholder=''
-                          inputProps={{ 'aria-label': `Observación ${item.codigo}` }}
-                          sx={inputSx}
-                        />
-                        <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                          <Button
-                            variant='outlined'
-                            color='error'
+                        {isReadOnlyForm ? (
+                          <Typography variant='body2' color='text.primary' sx={{ fontSize: '0.84rem' }}>
+                            {item.cantidad}
+                          </Typography>
+                        ) : (
+                          <TextField
                             size='small'
+                            type='number'
                             disabled={soloLectura}
-                            onClick={() => setServiciosAdicionales(prev => prev.filter(row => row.key !== item.key))}
-                            sx={{ height: 32, borderRadius: '8px', textTransform: 'none', minWidth: 74 }}
-                          >
-                            Eliminar
-                          </Button>
-                        </Box>
+                            value={item.cantidad}
+                            onChange={e => {
+                              const val = Math.max(1, parseInt(e.target.value, 10) || 1)
+                              setServiciosAdicionales(prev =>
+                                prev.map(row => (row.key === item.key ? { ...row, cantidad: val, autoPrefilled: false } : row))
+                              )
+                            }}
+                            inputProps={{ min: 1, 'aria-label': `Cantidad ${item.codigo}` }}
+                            sx={{ width: 96, ...inputSx }}
+                          />
+                        )}
+                        {isReadOnlyForm ? (
+                          <Typography variant='body2' color='text.secondary' sx={{ fontSize: '0.84rem' }}>
+                            {item.observacion?.trim() ? item.observacion : '—'}
+                          </Typography>
+                        ) : (
+                          <TextField
+                            size='small'
+                            fullWidth
+                            disabled={soloLectura}
+                            value={item.observacion}
+                            onChange={e => {
+                              const val = e.target.value
+                              setServiciosAdicionales(prev =>
+                                prev.map(row => (row.key === item.key ? { ...row, observacion: val } : row))
+                              )
+                            }}
+                            placeholder=''
+                            inputProps={{ 'aria-label': `Observación ${item.codigo}` }}
+                            sx={inputSx}
+                          />
+                        )}
+                        {!isReadOnlyForm && (
+                          <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+                            <Button
+                              variant='outlined'
+                              color='error'
+                              size='small'
+                              disabled={soloLectura}
+                              onClick={() => setServiciosAdicionales(prev => prev.filter(row => row.key !== item.key))}
+                              sx={{ height: 32, borderRadius: '8px', textTransform: 'none', minWidth: 74 }}
+                            >
+                              Eliminar
+                            </Button>
+                          </Box>
+                        )}
                       </Box>
                     ))
                   ) : (
@@ -1197,39 +1405,153 @@ const VisitReceptionModal = ({
                 </Box>
               </Box>
 
-              {/* Observaciones de recepción + resumen */}
+              {/* Observaciones de recepción + motivo modificación / historial / resumen */}
               <Box>
                 <Typography variant='subtitle2' sx={{ fontWeight: 700, mb: 1, color: 'text.primary' }}>
                   Observaciones de recepción
                 </Typography>
-                <TextField
-                  fullWidth
-                  multiline
-                  minRows={2}
-                  maxRows={4}
-                  size='small'
-                  disabled={soloLectura}
-                  placeholder='Ingresar observación...'
-                  value={observacionesRecepcion}
-                  onChange={e => setObservacionesRecepcion(e.target.value)}
-                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '8px', fontSize: '0.84rem' } }}
-                />
-                <Box
-                  data-testid='reception-summary-banner'
-                  sx={{
-                    mt: 1.5,
-                    px: 2,
-                    py: 1.1,
-                    bgcolor: 'var(--mui-palette-customColors-tableHeaderBg)',
-                    borderLeft: '3px solid',
-                    borderColor: 'text.secondary',
-                    borderRadius: '4px'
-                  }}
-                >
-                  <Typography variant='caption' color='text.primary' sx={{ fontWeight: 500 }}>
-                    {receptionSummary}
-                  </Typography>
-                </Box>
+                {isReadOnlyForm ? (
+                  <Box
+                    data-testid='reception-obs-readonly'
+                    sx={{
+                      p: 1.5,
+                      minHeight: 54,
+                      borderRadius: '8px',
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      bgcolor: 'action.hover'
+                    }}
+                  >
+                    <Typography
+                      variant='body2'
+                      color={observacionesRecepcion?.trim() ? 'text.primary' : 'text.secondary'}
+                      sx={{ whiteSpace: 'pre-wrap', fontSize: '0.84rem' }}
+                    >
+                      {observacionesRecepcion?.trim() ? observacionesRecepcion : 'Sin observaciones'}
+                    </Typography>
+                  </Box>
+                ) : (
+                  <TextField
+                    fullWidth
+                    multiline
+                    minRows={2}
+                    maxRows={4}
+                    size='small'
+                    disabled={soloLectura}
+                    placeholder='Ingresar observación...'
+                    value={observacionesRecepcion}
+                    onChange={e => setObservacionesRecepcion(e.target.value)}
+                    sx={{ '& .MuiOutlinedInput-root': { borderRadius: '8px', fontSize: '0.84rem' } }}
+                  />
+                )}
+                {isEditingPostReception && (
+                  <Box sx={{ mt: 2 }}>
+                    <Typography variant='subtitle2' sx={{ fontWeight: 700, mb: 0.75, color: 'text.primary' }}>
+                      Motivo de la modificación *
+                    </Typography>
+                    <TextField
+                      fullWidth
+                      multiline
+                      minRows={2}
+                      maxRows={3}
+                      size='small'
+                      required
+                      data-testid='reception-edit-reason-input'
+                      placeholder='Indique el motivo de la corrección...'
+                      value={motivoModificacion}
+                      onChange={e => setMotivoModificacion(e.target.value)}
+                      helperText='Se conservará el motivo, usuario y fecha de la modificación.'
+                      sx={{ '& .MuiOutlinedInput-root': { borderRadius: '8px', fontSize: '0.84rem' } }}
+                    />
+                    {visitEstado === 'RECIBIDA_PARCIAL' && (
+                      <Box
+                        sx={{
+                          mt: 1.25,
+                          px: 2,
+                          py: 1,
+                          bgcolor: 'var(--mui-palette-customColors-tableHeaderBg)',
+                          borderLeft: '3px solid',
+                          borderColor: 'warning.main',
+                          borderRadius: '4px'
+                        }}
+                      >
+                        <Typography variant='caption' color='text.primary' sx={{ fontWeight: 500 }}>
+                          Los cargos de visitas Recibidas Parciales se mantienen bloqueados para minuta.
+                        </Typography>
+                      </Box>
+                    )}
+                  </Box>
+                )}
+                {!isConsultaState && (
+                  <Box
+                    data-testid='reception-summary-banner'
+                    sx={{
+                      mt: 1.5,
+                      px: 2,
+                      py: 1.1,
+                      bgcolor: 'var(--mui-palette-customColors-tableHeaderBg)',
+                      borderLeft: '3px solid',
+                      borderColor: 'text.secondary',
+                      borderRadius: '4px'
+                    }}
+                  >
+                    <Typography variant='caption' color='text.primary' sx={{ fontWeight: 500 }}>
+                      {receptionSummary}
+                    </Typography>
+                  </Box>
+                )}
+                {historialModificaciones.length > 0 && (
+                  <Box
+                    data-testid='reception-audit-history'
+                    sx={{
+                      mt: 2,
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      borderRadius: '8px',
+                      overflow: 'hidden'
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        px: 2,
+                        py: 0.85,
+                        bgcolor: 'var(--mui-palette-customColors-tableHeaderBg)',
+                        borderBottom: '1px solid',
+                        borderColor: 'divider'
+                      }}
+                    >
+                      <Typography variant='caption' sx={{ fontWeight: 700, color: 'text.secondary' }}>
+                        HISTORIAL DE MODIFICACIONES ({historialModificaciones.length})
+                      </Typography>
+                    </Box>
+                    {historialModificaciones
+                      .slice()
+                      .reverse()
+                      .map((entry, idx) => (
+                        <Box
+                          key={`${entry.fecha}-${idx}`}
+                          sx={{
+                            px: 2,
+                            py: 1,
+                            borderBottom: idx < historialModificaciones.length - 1 ? '1px solid' : 'none',
+                            borderColor: 'divider'
+                          }}
+                        >
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+                            <Typography variant='caption' sx={{ fontWeight: 600, color: 'text.primary' }}>
+                              {entry.usuario}
+                            </Typography>
+                            <Typography variant='caption' color='text.secondary'>
+                              {formatAuditDate(entry.fecha)}
+                            </Typography>
+                          </Box>
+                          <Typography variant='body2' color='text.secondary' sx={{ fontSize: '0.8rem', mt: 0.25 }}>
+                            {entry.motivo}
+                          </Typography>
+                        </Box>
+                      ))}
+                  </Box>
+                )}
               </Box>
             </Box>
           ) : (
@@ -1252,47 +1574,80 @@ const VisitReceptionModal = ({
             Comprobante PDF
           </Button>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <Button
-              variant='outlined'
-              color='secondary'
-              size='small'
-              disabled={soloLectura}
-              onClick={() => currentVisit && onOpenChangeStatus(currentVisit)}
-              sx={{ height: 36, borderRadius: '8px', textTransform: 'none', borderColor: 'divider' }}
-            >
-              Cambiar estado
-            </Button>
-            <Button
-              variant='outlined'
-              color='secondary'
-              size='small'
-              onClick={onClose}
-              sx={{ height: 36, borderRadius: '8px', textTransform: 'none', borderColor: 'divider' }}
-            >
-              Cerrar
-            </Button>
-            <Button
-              variant='outlined'
-              color='primary'
-              size='small'
-              disabled={soloLectura || saving}
-              data-testid='reception-save-btn'
-              onClick={handleSaveOnly}
-              sx={{ height: 36, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
-            >
-              Guardar
-            </Button>
-            <Button
-              variant='contained'
-              color='primary'
-              size='small'
-              disabled={soloLectura || saving || !canRecepcionar}
-              data-testid='reception-confirm-btn'
-              onClick={handleRecepcionarVisita}
-              sx={{ height: 36, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
-            >
-              Recepcionar visita
-            </Button>
+            {isEditingPostReception ? (
+              <>
+                <Button
+                  variant='outlined'
+                  color='secondary'
+                  size='small'
+                  disabled={saving}
+                  data-testid='reception-cancel-edit-btn'
+                  onClick={handleCancelPostReceptionEdit}
+                  sx={{ height: 36, borderRadius: '8px', textTransform: 'none', borderColor: 'divider' }}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  variant='contained'
+                  color='primary'
+                  size='small'
+                  disabled={soloLectura || saving || !motivoModificacion.trim()}
+                  data-testid='reception-save-correction-btn'
+                  onClick={handleSavePostReceptionEdit}
+                  sx={{ height: 36, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
+                >
+                  Guardar cambios
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant='outlined'
+                  color='secondary'
+                  size='small'
+                  disabled={soloLectura}
+                  onClick={() => currentVisit && onOpenChangeStatus(currentVisit)}
+                  sx={{ height: 36, borderRadius: '8px', textTransform: 'none', borderColor: 'divider' }}
+                >
+                  Cambiar estado
+                </Button>
+                <Button
+                  variant='outlined'
+                  color='secondary'
+                  size='small'
+                  onClick={onClose}
+                  sx={{ height: 36, borderRadius: '8px', textTransform: 'none', borderColor: 'divider' }}
+                >
+                  Cerrar
+                </Button>
+                {!isConsultaState && (
+                  <>
+                    <Button
+                      variant='outlined'
+                      color='primary'
+                      size='small'
+                      disabled={soloLectura || saving}
+                      data-testid='reception-save-btn'
+                      onClick={handleSaveOnly}
+                      sx={{ height: 36, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
+                    >
+                      Guardar
+                    </Button>
+                    <Button
+                      variant='contained'
+                      color='primary'
+                      size='small'
+                      disabled={soloLectura || saving || !canRecepcionar}
+                      data-testid='reception-confirm-btn'
+                      onClick={handleRecepcionarVisita}
+                      sx={{ height: 36, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
+                    >
+                      Recepcionar visita
+                    </Button>
+                  </>
+                )}
+              </>
+            )}
           </Box>
         </DialogActions>
       </Dialog>

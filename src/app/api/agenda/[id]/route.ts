@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import type { EstadoAgenda } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
+import { areChargesEnabledForMinuta, hasChargesLinkedToMinutaOrFactura } from '@/lib/visit-reception-rules'
 import { canEditAgendaVisita, getAgendaNoEditableMessage, resolveAgendaEstado } from '@/utils/agendaStatusUtils'
 
 export const dynamic = 'force-dynamic'
@@ -192,7 +193,13 @@ export async function GET(request: Request, { params }: { params: { id: string }
         },
         ordenesTrabajo: {
           include: {
-            tipoOT: true
+            tipoOT: true,
+            RCM: {
+              select: {
+                id: true,
+                estadoAdministrativo: true
+              }
+            }
           },
           orderBy: {
             createdAt: 'asc'
@@ -219,8 +226,12 @@ export async function GET(request: Request, { params }: { params: { id: string }
       }
     })
     const serviciosAreaSkus = new Set(productosServicios.map(p => String(p.sku || '').trim()).filter(Boolean))
+    const cargosEnMinutaOFactura = hasChargesLinkedToMinutaOrFactura(agenda)
+    const cargosHabilitadosParaMinuta = areChargesEnabledForMinuta(agenda.estado)
     const agendaEnriquecida = {
       ...agenda,
+      cargosEnMinutaOFactura,
+      cargosHabilitadosParaMinuta,
       servicios: (agenda.servicios || []).map(s => ({
         ...s,
         esServicioAdicional: serviciosAreaSkus.has(String(s.codigo || '').trim())
