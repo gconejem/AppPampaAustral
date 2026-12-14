@@ -22,6 +22,7 @@ import Select from '@mui/material/Select'
 import MenuItem from '@mui/material/MenuItem'
 import Popover from '@mui/material/Popover'
 import Tooltip from '@mui/material/Tooltip'
+import LinearProgress from '@mui/material/LinearProgress'
 import type { SelectChangeEvent } from '@mui/material/Select'
 
 // Third-party Imports
@@ -283,31 +284,37 @@ const OtListTable = ({
 
   // Cargar OTs basadas en visitas seleccionadas o filtros generales
   useEffect(() => {
+    const controller = new AbortController()
     const fetchOTs = async () => {
       try {
         setLoading(true)
 
         const url = buildOtQueryUrl()
         console.log('Fetching OTs from:', url)
-        const response = await fetch(url)
+        const response = await fetch(url, { signal: controller.signal })
 
         if (!response.ok) throw new Error('Error al cargar OTs')
         const data = await response.json()
 
+        if (controller.signal.aborted) return
         console.log('OTs cargadas:', data.length)
         setAllOTs(data)
         setFilteredData(data)
         setPageIndex(0)
-      } catch (error) {
+      } catch (error: any) {
+        if (error?.name === 'AbortError') return
         console.error('Error al cargar OTs:', error)
         setAllOTs([])
         setFilteredData([])
       } finally {
-        setLoading(false)
+        if (!controller.signal.aborted) {
+          setLoading(false)
+        }
       }
     }
 
     fetchOTs()
+    return () => controller.abort()
   }, [selectedVisits, fechaInicio, fechaFin, clienteId, obraId, laboratorista, sectorComercial, comuna, refreshTrigger])
 
   // Effect para manejar los filtros
@@ -889,23 +896,12 @@ const OtListTable = ({
       ? `Órdenes de Trabajo (${fechaInicio} - ${fechaFin}) - ${filteredData.length} OTs`
       : `Todas las Órdenes de Trabajo - ${filteredData.length} OTs`
 
-  // Mostramos mensaje de carga mientras se obtienen las OTs
-  if (loading) {
-    return (
-      <Card>
-        <CardHeader title='Cargando Órdenes de Trabajo...' />
-        <Box p={4} textAlign='center'>
-          <Typography>Cargando datos...</Typography>
-        </Box>
-      </Card>
-    )
-  }
-
   return (
     <>
       <Card>
         <CardHeader title={tableTitle} />
         <Divider />
+        <Box sx={{ height: 3 }}>{loading && <LinearProgress sx={{ height: 3 }} />}</Box>
 
         {/* Filtros */}
         <Box p={3}>
@@ -1000,7 +996,14 @@ const OtListTable = ({
         </Box>
 
         {/* Tabla */}
-        <Box className='overflow-x-auto'>
+        <Box
+          className='overflow-x-auto'
+          sx={{
+            minHeight: 360,
+            opacity: loading ? 0.55 : 1,
+            transition: 'opacity 0.15s ease'
+          }}
+        >
           <table className={tableStyles.table}>
             <thead>
               {table.getHeaderGroups().map(headerGroup => (
@@ -1023,7 +1026,7 @@ const OtListTable = ({
               ) : (
                 <tr>
                   <td colSpan={columns.length} style={{ textAlign: 'center', padding: '1rem' }}>
-                    No se encontraron órdenes de trabajo
+                    {loading ? 'Cargando órdenes de trabajo...' : 'No se encontraron órdenes de trabajo'}
                   </td>
                 </tr>
               )}
