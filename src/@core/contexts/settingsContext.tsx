@@ -74,10 +74,13 @@ export const SettingsProvider = (props: Props) => {
     JSON.stringify(props.settingsCookie) !== '{}' ? props.settingsCookie : updatedInitialSettings
   )
 
-  // State
-  const [_settingsState, _updateSettingsState] = useState<Settings>(
-    JSON.stringify(settingsCookie) !== '{}' ? settingsCookie : updatedInitialSettings
-  )
+  // State (los anchos de contenido siempre se toman de themeConfig para ignorar cookies antiguas en 'compact')
+  const [_settingsState, _updateSettingsState] = useState<Settings>({
+    ...(JSON.stringify(settingsCookie) !== '{}' ? settingsCookie : updatedInitialSettings),
+    navbarContentWidth: themeConfig.navbar.contentWidth,
+    contentWidth: themeConfig.contentWidth,
+    footerContentWidth: themeConfig.footer.contentWidth
+  })
 
   const updateSettings = (settings: Partial<Settings>, options?: UpdateSettingsOptions) => {
     const { updateCookie = true } = options || {}
