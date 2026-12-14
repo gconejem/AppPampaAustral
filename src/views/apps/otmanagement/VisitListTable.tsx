@@ -352,75 +352,8 @@ const VisitListTable = ({
   const [alertMessage, setAlertMessage] = useState('')
   const [alertSeverity, setAlertSeverity] = useState<'success' | 'error' | 'warning'>('success')
 
-  // Nuevo estado para manejar selección múltiple
+  // Estado para manejar selección múltiple
   const [selectedVisits, setSelectedVisits] = useState<Agenda[]>([])
-  const [isBulkEditOpen, setIsBulkEditOpen] = useState(false)
-  const [bulkNewStatus, setBulkNewStatus] = useState('')
-
-  // Estados para el modal de edición masiva (similar al modal especial)
-  const [bulkSpecialObservaciones, setBulkSpecialObservaciones] = useState('')
-  const [bulkMotivoSuspension, setBulkMotivoSuspension] = useState('')
-  const [bulkObservacionSuspendida, setBulkObservacionSuspendida] = useState('')
-
-  // Verificar si todas las visitas seleccionadas tienen el mismo estado
-  const allSelectedHaveSameStatus = useMemo(() => {
-    console.log('🔍 Verificando estados de visitas seleccionadas:', {
-      count: selectedVisits.length,
-      visitas: selectedVisits.map(v => ({ id: v.id, estado: v.estado }))
-    })
-
-    if (selectedVisits.length === 0) return false
-    if (selectedVisits.length === 1) return true
-
-    const firstStatus = selectedVisits[0].estado
-    const allSame = selectedVisits.every(visit => visit.estado === firstStatus)
-
-    console.log('🔍 Resultado validación estados:', {
-      firstStatus,
-      allSame,
-      estados: selectedVisits.map(v => v.estado)
-    })
-
-    return allSame
-  }, [selectedVisits])
-
-  // Obtener el estado común de las visitas seleccionadas
-  const commonSelectedStatus = useMemo(() => {
-    if (selectedVisits.length === 0) return ''
-    return selectedVisits[0].estado
-  }, [selectedVisits])
-
-  // Función específica para obtener estados disponibles en el modal de cambio masivo
-  const getAvailableStatesForBulkEdit = (currentStatus: string) => {
-    // Los tres estados que permiten cambio masivo entre sí
-    const bulkEditStates = ['EN_REVISION', 'ANULADA', 'RECIBIDA_OK']
-
-    if (bulkEditStates.includes(currentStatus)) {
-      // Retornar todos los estados del grupo excepto el actual
-      return bulkEditStates.filter(estado => estado !== currentStatus)
-    }
-
-    // Para otros estados, no hay cambios disponibles
-    return []
-  }
-
-  // Verificar si el estado común es uno de los permitidos para cambio masivo
-  const isAllowedStatusForBulkChange = useMemo(() => {
-    if (!commonSelectedStatus) return false
-
-    const allowedStatuses = ['EN_REVISION', 'ANULADA', 'RECIBIDA_OK']
-    return allowedStatuses.includes(commonSelectedStatus)
-  }, [commonSelectedStatus])
-
-  // Estados disponibles para el modal de bulk edit
-  const availableStatesForBulkEdit = useMemo(() => {
-    return getAvailableStatesForBulkEdit(commonSelectedStatus)
-  }, [commonSelectedStatus])
-
-  // Verificar si hay estados disponibles para cambiar
-  const hasAvailableStatesForBulkEdit = useMemo(() => {
-    return availableStatesForBulkEdit.length > 0
-  }, [availableStatesForBulkEdit])
 
   // Estado para el modal de cambio de estado especial (botón !)
   const [isSpecialStatusOpen, setIsSpecialStatusOpen] = useState(false)
@@ -1617,169 +1550,6 @@ const VisitListTable = ({
     setObservacionesRecepcion('')
   }
 
-  // Nueva función para manejar el cambio de estado en masa (con validaciones como el modal especial)
-  const handleBulkStatusChange = async () => {
-    try {
-      if (!selectedVisits.length || !bulkNewStatus) return
-
-      // Validaciones específicas por estado (mismas que el modal especial)
-      if (bulkNewStatus === 'ELIMINADA' && !bulkSpecialObservaciones) {
-        setAlertSeverity('error')
-        setAlertMessage('Debe ingresar observaciones para eliminación')
-        setAlertOpen(true)
-        return
-      }
-
-      if (bulkNewStatus === 'SUSPENDIDA' && !bulkMotivoSuspension) {
-        setAlertSeverity('error')
-        setAlertMessage('Debe seleccionar un motivo de suspensión')
-        setAlertOpen(true)
-        return
-      }
-
-      if (bulkNewStatus === 'SUSPENDIDA' && bulkMotivoSuspension === 'OTRO' && !bulkObservacionSuspendida) {
-        setAlertSeverity('error')
-        setAlertMessage('Debe especificar el motivo cuando selecciona "Otro"')
-        setAlertOpen(true)
-        return
-      }
-
-      if ((bulkNewStatus === 'EN_REVISION' || bulkNewStatus === 'ANULADA' || bulkNewStatus === 'RECIBIDA_OK') && !bulkSpecialObservaciones) {
-        setAlertSeverity('error')
-        setAlertMessage('Debe ingresar observaciones para este cambio de estado')
-        setAlertOpen(true)
-        return
-      }
-
-      console.log('Cambiando estado de visitas en masa:', {
-        count: selectedVisits.length,
-        newStatus: bulkNewStatus,
-        observaciones: bulkSpecialObservaciones,
-        motivoSuspension: bulkMotivoSuspension,
-        observacionSuspendida: bulkObservacionSuspendida
-      })
-
-      // Preparar el cuerpo de la solicitud según el estado
-      const requestBody: any = {
-        estado: bulkNewStatus
-      }
-
-      // Agregar observaciones específicas según el estado
-      switch (bulkNewStatus) {
-        case 'ELIMINADA':
-          requestBody.observacionEliminada = bulkSpecialObservaciones
-          break
-        case 'SUSPENDIDA':
-          requestBody.motivoSuspension = bulkMotivoSuspension
-          if (bulkMotivoSuspension === 'OTRO') {
-            requestBody.observacionSuspendida = bulkObservacionSuspendida
-          }
-          break
-        case 'EN_REVISION':
-          requestBody.observacionEnRevision = bulkSpecialObservaciones
-          break
-        case 'ANULADA':
-          requestBody.observacionAnulada = bulkSpecialObservaciones
-          break
-        case 'RECIBIDA_OK':
-          requestBody.observacionRecibidaOK = bulkSpecialObservaciones
-          break
-      }
-
-      // Usar Promise.all para hacer todas las solicitudes en paralelo
-      const results = await Promise.all(
-        selectedVisits.map(visit =>
-          fetch(`/api/gestionvisita/${visit.id}/cambiar-estado`, {
-            method: 'PUT',
-            headers: {
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(requestBody)
-          })
-        )
-      )
-
-      // Verificar si todas las solicitudes fueron exitosas
-      if (results.some(res => !res.ok)) {
-        throw new Error('Algunas visitas no pudieron ser actualizadas')
-      }
-
-      // Actualizar los datos localmente después de la respuesta de la API
-      const updatedData = data.map(item => {
-        if (selectedVisits.some(v => v.id === item.id)) {
-          // Si se cambió a RECIBIDA_OK, también actualizar las OTs a DISPONIBLE
-          if (bulkNewStatus === 'RECIBIDA_OK') {
-            return {
-              ...item,
-              estado: bulkNewStatus,
-              ordenesTrabajo: item.ordenesTrabajo?.map(ot => ({
-                ...ot,
-                estado: 'DISPONIBLE'
-              }))
-            }
-          }
-          return {
-            ...item,
-            estado: bulkNewStatus
-          }
-        }
-
-        return item
-      })
-
-      setData(updatedData)
-
-      // Si la visita seleccionada es una de las que se está editando, actualizarla
-      if (selectedVisit && selectedVisits.some(v => v.id === selectedVisit.id)) {
-        if (bulkNewStatus === 'RECIBIDA_OK') {
-          onVisitSelect({
-            ...selectedVisit,
-            estado: bulkNewStatus,
-            ordenesTrabajo: selectedVisit.ordenesTrabajo?.map(ot => ({
-              ...ot,
-              estado: 'DISPONIBLE'
-            }))
-          })
-        } else {
-          onVisitSelect({ ...selectedVisit, estado: bulkNewStatus })
-        }
-      }
-
-      // Cerrar el diálogo y limpiar estados
-      handleCloseBulkEditModal()
-
-      // Notificar al componente padre que se cambió el estado de visitas (para actualizar tabla de OTs)
-      if (onVisitStatusChange) {
-        onVisitStatusChange()
-      }
-
-      // Mostrar alerta de éxito
-      setAlertSeverity('success')
-      setAlertMessage(
-        bulkNewStatus === 'RECIBIDA_OK'
-          ? `${selectedVisits.length} visitas actualizadas correctamente a estado ${bulkNewStatus} y OTs actualizadas a DISPONIBLE`
-          : `${selectedVisits.length} visitas actualizadas correctamente a estado ${bulkNewStatus}`
-      )
-      setAlertOpen(true)
-    } catch (error) {
-      console.error('Error al cambiar el estado de las visitas:', error)
-
-      // Mostrar alerta de error
-      setAlertSeverity('error')
-      setAlertMessage('Error al cambiar el estado: ' + (error instanceof Error ? error.message : 'Error desconocido'))
-      setAlertOpen(true)
-    }
-  }
-
-  // Función para cerrar el modal de edición masiva y limpiar estados
-  const handleCloseBulkEditModal = () => {
-    setIsBulkEditOpen(false)
-    setBulkNewStatus('')
-    setBulkSpecialObservaciones('')
-    setBulkMotivoSuspension('')
-    setBulkObservacionSuspendida('')
-  }
-
   // Función para manejar el cambio de estado especial (botón !)
   const handleSpecialStatusChange = async () => {
     try {
@@ -2260,17 +2030,16 @@ const VisitListTable = ({
 
   // Función para exportar a Excel
   const handleExportToExcel = () => {
-    const visitsToExport = selectedVisits.length > 0 ? selectedVisits : filteredData
-    if (visitsToExport.length === 0) {
+    if (selectedVisits.length === 0) {
       setAlertSeverity('warning')
-      setAlertMessage('No hay visitas disponibles para exportar')
+      setAlertMessage('No hay visitas seleccionadas para exportar')
       setAlertOpen(true)
       return
     }
 
     try {
       // Preparar los datos para el Excel
-      const excelData = visitsToExport.map(visit => {
+      const excelData = selectedVisits.map(visit => {
         const fechaInicio = parseDateFromBackend(visit.fechaInicio.toString())
         const fecha = fechaInicio.toLocaleDateString('es-ES')
         const hora = `${fechaInicio.getHours().toString().padStart(2, '0')}:${fechaInicio.getMinutes().toString().padStart(2, '0')}`
@@ -2343,7 +2112,7 @@ const VisitListTable = ({
 
       // Mostrar mensaje de éxito
       setAlertSeverity('success')
-      setAlertMessage(`Se exportaron ${visitsToExport.length} visitas a Excel correctamente`)
+      setAlertMessage(`Se exportaron ${selectedVisits.length} visitas a Excel correctamente`)
       setAlertOpen(true)
 
     } catch (error) {
@@ -2360,25 +2129,41 @@ const VisitListTable = ({
     () => [
       {
         id: 'select',
-        header: () => (
-          <Checkbox
-            size='small'
-            checked={filteredData.length > 0 && selectedVisits.length === filteredData.length}
-            indeterminate={selectedVisits.length > 0 && selectedVisits.length < filteredData.length}
-            onChange={() => {
-              if (selectedVisits.length === filteredData.length) {
-                setSelectedVisits([])
-                onVisitSelect(null)
-              } else {
-                setSelectedVisits(filteredData)
-                if (filteredData.length > 0) {
-                  onVisitSelect(filteredData[0])
+        enableSorting: false,
+        header: ({ table: tbl }: { table: any }) => {
+          const visibleVisits = tbl.getFilteredRowModel().rows.map((r: any) => r.original as Agenda)
+          const visibleIds = new Set(visibleVisits.map(v => v.id))
+          const selectedVisibleCount = selectedVisits.filter(v => visibleIds.has(v.id)).length
+          const allSelected = visibleVisits.length > 0 && selectedVisibleCount === visibleVisits.length
+          const someSelected = selectedVisibleCount > 0 && selectedVisibleCount < visibleVisits.length
+
+          return (
+            <Checkbox
+              size='small'
+              checked={allSelected}
+              indeterminate={someSelected}
+              onClick={e => e.stopPropagation()}
+              onChange={() => {
+                if (allSelected) {
+                  setSelectedVisits(prev => prev.filter(v => !visibleIds.has(v.id)))
+                  if (selectedVisit && visibleIds.has(selectedVisit.id)) {
+                    onVisitSelect(null)
+                  }
+                } else {
+                  setSelectedVisits(prev => {
+                    const existingIds = new Set(prev.map(v => v.id))
+                    const toAdd = visibleVisits.filter(v => !existingIds.has(v.id))
+                    return [...prev, ...toAdd]
+                  })
+                  if (visibleVisits.length > 0) {
+                    onVisitSelect(visibleVisits[0])
+                  }
                 }
-              }
-            }}
-            inputProps={{ 'aria-label': 'Seleccionar todo' }}
-          />
-        ),
+              }}
+              inputProps={{ 'aria-label': 'Seleccionar todo' }}
+            />
+          )
+        },
         cell: ({ row }: { row: any }) => (
           <Checkbox
             size='small'
@@ -3243,42 +3028,17 @@ const VisitListTable = ({
               gap: 1.5
             }}
           >
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+            <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25, flexWrap: 'wrap' }}>
               <Typography variant='subtitle1' sx={{ fontWeight: 700, color: 'text.primary' }}>
                 Visitas
               </Typography>
               <Typography variant='caption' color='text.secondary' data-testid='visitas-count-label'>
                 {table.getFilteredRowModel().rows.length} {table.getFilteredRowModel().rows.length === 1 ? 'registro' : 'registros'}
               </Typography>
-              {selectedVisits.length > 0 && (
-                <Tooltip
-                  title={
-                    !allSelectedHaveSameStatus
-                      ? 'Todas las visitas seleccionadas deben tener el mismo estado'
-                      : !isAllowedStatusForBulkChange
-                        ? 'Solo se pueden cambiar visitas que estén en estado: En Revisión, Anulada o Recibida OK'
-                        : !hasAvailableStatesForBulkEdit
-                          ? 'No hay estados disponibles para cambiar desde el estado actual'
-                          : 'Editar estado de las visitas seleccionadas'
-                  }
-                >
-                  <span>
-                    <Button
-                      variant='contained'
-                      color='warning'
-                      size='small'
-                      onClick={() => setIsBulkEditOpen(true)}
-                      disabled={soloLectura || !allSelectedHaveSameStatus || !isAllowedStatusForBulkChange || !hasAvailableStatesForBulkEdit}
-                      sx={{ height: 34, borderRadius: '8px', textTransform: 'none', fontSize: '0.8rem' }}
-                    >
-                      Editar Seleccionadas ({selectedVisits.length})
-                    </Button>
-                  </span>
-                </Tooltip>
-              )}
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
               <TextField
+                data-testid='visitas-search-input'
                 size='small'
                 placeholder='Buscar visitas...'
                 value={globalFilterValue}
@@ -3307,6 +3067,7 @@ const VisitListTable = ({
                 }}
               />
               <Button
+                data-testid='visitas-clear-selection'
                 variant='outlined'
                 color='secondary'
                 size='small'
@@ -3327,11 +3088,12 @@ const VisitListTable = ({
                 Limpiar selección
               </Button>
               <Button
+                data-testid='visitas-export-excel'
                 variant='outlined'
                 color='primary'
                 size='small'
                 onClick={handleExportToExcel}
-                disabled={soloLectura || (selectedVisits.length === 0 && filteredData.length === 0)}
+                disabled={soloLectura || selectedVisits.length === 0}
                 sx={{
                   height: 36,
                   borderRadius: '8px',
@@ -3341,7 +3103,7 @@ const VisitListTable = ({
                   whiteSpace: 'nowrap'
                 }}
               >
-                {selectedVisits.length > 0 ? `Exportar CSV (Excel) (${selectedVisits.length})` : 'Exportar CSV (Excel)'}
+                {selectedVisits.length > 0 ? `Exportar Excel (${selectedVisits.length})` : 'Exportar Excel'}
               </Button>
             </Box>
           </Box>
@@ -3980,145 +3742,6 @@ const VisitListTable = ({
             disabled={!newStatus || newStatus === selectedVisitForStatus?.estado || soloLectura}
           >
             Guardar
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Modal de Cambio de Estado Masivo */}
-      <Dialog
-        open={isBulkEditOpen}
-        onClose={handleCloseBulkEditModal}
-        maxWidth='sm'
-        fullWidth
-      >
-        <DialogTitle>Cambiar Estado de {selectedVisits.length} Visitas</DialogTitle>
-        <DialogContent>
-          <Box sx={{ mt: 2 }}>
-            {/* Información del estado actual */}
-            {selectedVisits.length > 0 && commonSelectedStatus && (
-              <Box sx={{
-                p: 2,
-                backgroundColor: '#f5f5f5',
-                borderRadius: 1,
-                border: '1px solid #e0e0e0',
-                mb: 3
-              }}>
-                <Typography variant='body2' color='text.secondary'>
-                  Estado actual de las {selectedVisits.length} visitas: <strong>{commonSelectedStatus.replace(/_/g, ' ')}</strong>
-                </Typography>
-              </Box>
-            )}
-
-            {/* Selector de Estado */}
-            <FormControl fullWidth sx={{ mb: 3 }}>
-              <InputLabel id='bulk-estado-select-label'>Estado</InputLabel>
-              <Select
-                labelId='bulk-estado-select-label'
-                value={bulkNewStatus}
-                label='Estado'
-                onChange={e => setBulkNewStatus(e.target.value)}
-                size='small'
-              >
-                {selectedVisits.length > 0 && commonSelectedStatus && availableStatesForBulkEdit.map(estado => (
-                  <MenuItem key={estado} value={estado}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Chip
-                        label={estado.replace(/_/g, ' ')}
-                        size='small'
-                        color={
-                          estado === 'ELIMINADA' ? 'error' :
-                            estado === 'AGENDADA' ? 'info' :
-                              estado === 'SUSPENDIDA' ? 'warning' :
-                                estado === 'EN_REVISION' ? 'warning' :
-                                  estado === 'ANULADA' ? 'error' :
-                                    estado === 'RECIBIDA_OK' ? 'success' :
-                                      'primary'
-                        }
-                      />
-                    </Box>
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
-            {/* Campo de Observaciones Principal (para estados que lo requieren) */}
-            {(bulkNewStatus === 'ELIMINADA' || bulkNewStatus === 'EN_REVISION' || bulkNewStatus === 'ANULADA' || bulkNewStatus === 'RECIBIDA_OK') && (
-              <TextField
-                fullWidth
-                multiline
-                rows={3}
-                label={
-                  bulkNewStatus === 'ELIMINADA' ? 'Observaciones de Eliminación' :
-                    bulkNewStatus === 'EN_REVISION' ? 'Observaciones de Revisión' :
-                      bulkNewStatus === 'ANULADA' ? 'Observaciones de Anulación' :
-                        bulkNewStatus === 'RECIBIDA_OK' ? 'Observaciones de Recepción' :
-                          'Observaciones'
-                }
-                value={bulkSpecialObservaciones}
-                onChange={e => setBulkSpecialObservaciones(e.target.value)}
-                placeholder="Ingrese las observaciones..."
-                sx={{ mb: 3 }}
-                required
-              />
-            )}
-
-            {/* Motivo de Suspensión (solo para Suspendida) */}
-            {bulkNewStatus === 'SUSPENDIDA' && (
-              <>
-                <FormControl fullWidth sx={{ mb: 3 }}>
-                  <InputLabel id='bulk-motivo-suspension-label'>Motivo de Suspensión</InputLabel>
-                  <Select
-                    labelId='bulk-motivo-suspension-label'
-                    value={bulkMotivoSuspension}
-                    label='Motivo de Suspensión'
-                    onChange={e => setBulkMotivoSuspension(e.target.value)}
-                    size='small'
-                    required
-                  >
-                    <MenuItem value='CLIMA'>Clima</MenuItem>
-                    <MenuItem value='TERRENO_NO_PREPARADO'>Terreno no preparado</MenuItem>
-                    <MenuItem value='PROBLEMA_PLANTA'>Problema Planta</MenuItem>
-                    <MenuItem value='PROBLEMA_INTERNO_PA'>Problema Interno PA</MenuItem>
-                    <MenuItem value='ACREDITACION_PERSONAL'>Acreditación Personal</MenuItem>
-                    <MenuItem value='OTRO'>Otro (especificar)</MenuItem>
-                  </Select>
-                </FormControl>
-
-                {/* Campo adicional cuando se selecciona "Otro" */}
-                {bulkMotivoSuspension === 'OTRO' && (
-                  <TextField
-                    fullWidth
-                    multiline
-                    rows={2}
-                    label='Especificar Motivo'
-                    value={bulkObservacionSuspendida}
-                    onChange={e => setBulkObservacionSuspendida(e.target.value)}
-                    placeholder="Especifique el motivo..."
-                    sx={{ mb: 3 }}
-                    required
-                  />
-                )}
-              </>
-            )}
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleCloseBulkEditModal} disabled={soloLectura}>
-            Cancelar
-          </Button>
-          <Button
-            variant='contained'
-            onClick={handleBulkStatusChange}
-            disabled={
-              !bulkNewStatus ||
-              (bulkNewStatus === 'ELIMINADA' && !bulkSpecialObservaciones) ||
-              (bulkNewStatus === 'SUSPENDIDA' && !bulkMotivoSuspension) ||
-              (bulkNewStatus === 'SUSPENDIDA' && bulkMotivoSuspension === 'OTRO' && !bulkObservacionSuspendida) ||
-              ((bulkNewStatus === 'EN_REVISION' || bulkNewStatus === 'ANULADA' || bulkNewStatus === 'RECIBIDA_OK') && !bulkSpecialObservaciones)
-              || soloLectura
-            }
-          >
-            Cambiar Estado
           </Button>
         </DialogActions>
       </Dialog>
