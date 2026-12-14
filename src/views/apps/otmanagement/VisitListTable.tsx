@@ -72,6 +72,8 @@ import OptionMenu from '@core/components/option-menu'
 import CustomAvatar from '@core/components/mui/Avatar'
 import PDFModal from './components/PDFModal'
 import AceptacionVisitaPDF from './pdfs/AceptacionVisitaPDF'
+import VisitSummaryCards, { calculateVisitSummaryStats, matchesVisitKpiFilter } from './VisitSummaryCards'
+import type { VisitKpiFilter } from './VisitSummaryCards'
 import type { OrdenTrabajo } from '@/types/otTypes'
 
 // Util Imports
@@ -277,6 +279,7 @@ const VisitListTable = ({
   const [selectedLaboratorista, setSelectedLaboratorista] = useState('')
   const [selectedEstado, setSelectedEstado] = useState<string[]>([]) // Sin estados preseleccionados por defecto
   const [porRecibir, setPorRecibir] = useState(true)
+  const [activeKpiFilter, setActiveKpiFilter] = useState<VisitKpiFilter>(null)
   const [fechaInicio, setFechaInicio] = useState('')
   const [fechaFin, setFechaFin] = useState('')
   const [pdfModalOpen, setPdfModalOpen] = useState(false)
@@ -606,13 +609,11 @@ const VisitListTable = ({
     }
   }
 
-  // Función para cargar datos desde el backend con filtros
+  // Función para cargar datos desde el backend con filtros generales (independiente de filtros de estado)
   const fetchVisitasWithFilters = async (filters: {
     fechaInicio?: string
     fechaFin?: string
-    estado?: string
     laboratorista?: string
-    porRecibir?: boolean
     clienteId?: string
     obraId?: string
   }) => {
@@ -623,10 +624,7 @@ const VisitListTable = ({
       const params = new URLSearchParams()
       if (filters.fechaInicio) params.append('fechaInicio', filters.fechaInicio)
       if (filters.fechaFin) params.append('fechaFin', filters.fechaFin)
-      if (filters.estado) params.append('estado', filters.estado)
       if (filters.laboratorista) params.append('laboratorista', filters.laboratorista)
-      if (filters.porRecibir) params.append('porRecibir', 'true')
-
       if (filters.clienteId) params.append('clienteId', filters.clienteId)
       if (filters.obraId) params.append('obraId', filters.obraId)
 
@@ -653,19 +651,6 @@ const VisitListTable = ({
         setSelectedVisits([])
         onVisitSelect(null)
         setShouldClearSelection(false) // Resetear la bandera
-      } else {
-        // Preservar visitas seleccionadas después de recargar datos
-        if (selectedVisits.length > 0) {
-          const selectedIds = selectedVisits.map((v: Agenda) => v.id)
-          const updatedSelectedVisits = visitasOrdenadas.filter((v: Agenda) => selectedIds.includes(v.id))
-          if (updatedSelectedVisits.length !== selectedVisits.length) {
-            console.log('📋 Actualizando visitas seleccionadas después de recargar datos:', {
-              antes: selectedVisits.length,
-              después: updatedSelectedVisits.length
-            })
-            setSelectedVisits(updatedSelectedVisits)
-          }
-        }
       }
     } catch (error) {
       console.error('Error al cargar visitas:', error)
@@ -694,7 +679,7 @@ const VisitListTable = ({
     }
   }
 
-  // Efecto para inicializar fechas con los últimos 7 días y cargar datos
+  // Efecto para inicializar fechas con los últimos 7 días y cargar catálogos
   useEffect(() => {
     console.log('Inicializando VisitListTable...')
     const { fechaInicio: defaultFechaInicio, fechaFin: defaultFechaFin } = getDefaultDateRange()
@@ -702,35 +687,54 @@ const VisitListTable = ({
     setFechaInicio(defaultFechaInicio)
     setFechaFin(defaultFechaFin)
 
-    // Cargar datos iniciales con los últimos 7 días, sin filtro de estado y por recibir activado
-    fetchVisitasWithFilters({
-      fechaInicio: defaultFechaInicio,
-      fechaFin: defaultFechaFin,
-      estado: '', // Sin filtro de estado por defecto
-      porRecibir: true
-    })
-
     // Cargar lista de laboratoristas y clientes
     console.log('Cargando laboratoristas y clientes...')
     fetchLaboratoristas()
     fetchClientes()
   }, [])
 
-  // Efecto para cargar datos cuando cambian los filtros (excepto globalFilterValue)
+  // Efecto para cargar datos cuando cambian período o filtros generales (independiente del filtro de estados)
   useEffect(() => {
     if (fechaInicio || fechaFin) { // Solo hacer llamada si hay al menos una fecha
       fetchVisitasWithFilters({
         fechaInicio,
         fechaFin,
-        estado: selectedEstado.length > 0 ? selectedEstado.join(',') : '',
         laboratorista: selectedLaboratorista,
-        porRecibir,
-
         clienteId: selectedCliente?.clienteId.toString(),
         obraId: selectedObra?.obraId.toString()
       })
     }
-  }, [fechaInicio, fechaFin, selectedEstado, selectedLaboratorista, porRecibir, selectedCliente, selectedObra])
+  }, [fechaInicio, fechaFin, selectedLaboratorista, selectedCliente, selectedObra])
+
+  // KPIs calculados según período y filtros generales, independientemente del filtro de estados
+  const summaryStats = useMemo(() => calculateVisitSummaryStats(data), [data])
+
+  // Aplicar filtro de KPI o filtros de estado/porRecibir sobre los datos del período y filtros generales
+  const filteredData = useMemo(() => {
+    if (activeKpiFilter !== null) {
+      return data.filter(visit => matchesVisitKpiFilter(visit.estado, activeKpiFilter))
+    }
+
+    let result = data
+    if (selectedEstado.length > 0) {
+      result = result.filter(visit => selectedEstado.includes(visit.estado))
+    }
+    if (porRecibir) {
+      result = result.filter(visit => visit.estado === 'COMPLETADA' || visit.estado === 'EN_REVISION')
+    }
+    return result
+  }, [data, activeKpiFilter, selectedEstado, porRecibir])
+
+  // Mantener la selección sincronizada con las visitas visibles tras cambiar filtros o estados
+  useEffect(() => {
+    setSelectedVisits(prev => {
+      if (prev.length === 0) return prev
+      const visibleById = new Map(filteredData.map(v => [v.id, v]))
+      const next = prev.map(v => visibleById.get(v.id)).filter((v): v is Agenda => Boolean(v))
+      const unchanged = next.length === prev.length && next.every((v, index) => v === prev[index])
+      return unchanged ? prev : next
+    })
+  }, [filteredData])
 
   // Nota: La búsqueda global ahora se maneja solo en el frontend con react-table
 
@@ -885,9 +889,14 @@ const VisitListTable = ({
 
 
 
+  const handleToggleKpiFilter = (filter: Exclude<VisitKpiFilter, null>) => {
+    setActiveKpiFilter(prev => (prev === filter ? null : filter))
+  }
+
   const handleEstadoChange = (event: SelectChangeEvent<string[]>) => {
     const value = event.target.value
     const newValue = typeof value === 'string' ? value.split(',') : value
+    setActiveKpiFilter(null)
 
     // Si se selecciona "TODOS", seleccionar todos los estados
     if (newValue.includes('TODOS')) {
@@ -911,6 +920,7 @@ const VisitListTable = ({
 
   const handlePorRecibirChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const isChecked = event.target.checked
+    setActiveKpiFilter(null)
     setPorRecibir(isChecked)
 
     // Si se activa "Por Recibir", limpiar el filtro de estados para que solo busque por COMPLETADA o EN_REVISION
@@ -2529,7 +2539,7 @@ const VisitListTable = ({
   )
 
   const table = useReactTable({
-    data: data,
+    data: filteredData,
     columns,
     filterFns: {
       fuzzy: fuzzyFilter,
@@ -2588,8 +2598,15 @@ const VisitListTable = ({
           <CardHeader title='Gestión de Visitas' />
           <Divider />
 
-          {/* Filtros y Botón Editar */}
+          {/* Tarjetas KPI, Filtros y Botón Editar */}
           <Box className='p-4'>
+            <Box sx={{ mb: 3.5 }}>
+              <VisitSummaryCards
+                stats={summaryStats}
+                activeFilter={activeKpiFilter}
+                onToggleFilter={handleToggleKpiFilter}
+              />
+            </Box>
             <Grid container spacing={2} alignItems='center'>
               {/* Primera Fila */}
               <Grid item xs={12} sm={2}>
@@ -2625,7 +2642,7 @@ const VisitListTable = ({
               <Grid item xs={12} sm={2}>
                 <Select
                   multiple
-                  value={selectedEstado}
+                  value={activeKpiFilter === null ? selectedEstado : []}
                   onChange={handleEstadoChange}
                   displayEmpty
                   fullWidth
@@ -2645,49 +2662,49 @@ const VisitListTable = ({
                 >
                   <MenuItem value='TODOS'>
                     <Checkbox
-                      checked={selectedEstado.length === todosLosEstados.length}
-                      indeterminate={selectedEstado.length > 0 && selectedEstado.length < todosLosEstados.length}
+                      checked={activeKpiFilter === null && selectedEstado.length === todosLosEstados.length}
+                      indeterminate={activeKpiFilter === null && selectedEstado.length > 0 && selectedEstado.length < todosLosEstados.length}
                     />
                     Seleccionar todos
                   </MenuItem>
                   <MenuItem value='CREADA'>
-                    <Checkbox checked={selectedEstado.indexOf('CREADA') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('CREADA') > -1} />
                     Creada
                   </MenuItem>
                   <MenuItem value='ELIMINADA'>
-                    <Checkbox checked={selectedEstado.indexOf('ELIMINADA') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('ELIMINADA') > -1} />
                     Eliminada
                   </MenuItem>
                   <MenuItem value='AGENDADA'>
-                    <Checkbox checked={selectedEstado.indexOf('AGENDADA') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('AGENDADA') > -1} />
                     Agendada
                   </MenuItem>
                   <MenuItem value='SUSPENDIDA'>
-                    <Checkbox checked={selectedEstado.indexOf('SUSPENDIDA') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('SUSPENDIDA') > -1} />
                     Suspendida
                   </MenuItem>
                   <MenuItem value='SUSPENDIDA_TERRENO'>
-                    <Checkbox checked={selectedEstado.indexOf('SUSPENDIDA_TERRENO') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('SUSPENDIDA_TERRENO') > -1} />
                     Suspendida Terreno
                   </MenuItem>
                   <MenuItem value='COMPLETADA'>
-                    <Checkbox checked={selectedEstado.indexOf('COMPLETADA') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('COMPLETADA') > -1} />
                     Completada
                   </MenuItem>
                   <MenuItem value='EN_REVISION'>
-                    <Checkbox checked={selectedEstado.indexOf('EN_REVISION') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('EN_REVISION') > -1} />
                     En Revisión
                   </MenuItem>
                   <MenuItem value='ANULADA'>
-                    <Checkbox checked={selectedEstado.indexOf('ANULADA') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('ANULADA') > -1} />
                     Anulada
                   </MenuItem>
                   <MenuItem value='RECIBIDA_OK'>
-                    <Checkbox checked={selectedEstado.indexOf('RECIBIDA_OK') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('RECIBIDA_OK') > -1} />
                     Recibida OK
                   </MenuItem>
                   <MenuItem value='CODIFICADA'>
-                    <Checkbox checked={selectedEstado.indexOf('CODIFICADA') > -1} />
+                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('CODIFICADA') > -1} />
                     Codificada
                   </MenuItem>
                 </Select>
@@ -2836,7 +2853,7 @@ const VisitListTable = ({
 
               <Grid item xs={12} sm={2}>
                 <FormControlLabel
-                  control={<Checkbox checked={porRecibir} onChange={handlePorRecibirChange} />}
+                  control={<Checkbox checked={activeKpiFilter === null && porRecibir} onChange={handlePorRecibirChange} />}
                   label='Por Recibir'
                 />
               </Grid>
@@ -2883,6 +2900,7 @@ const VisitListTable = ({
                     setSelectedLaboratorista('')
                     setSelectedEstado([])
                     setPorRecibir(true)
+                    setActiveKpiFilter(null)
                     setGlobalFilterValue('')
                     setSelectedCliente(null)
                     setSelectedObra(null)
@@ -2929,20 +2947,20 @@ const VisitListTable = ({
                   <FormControlLabel
                     control={
                       <Checkbox
-                        checked={data.length > 0 && selectedVisits.length === data.length}
-                        indeterminate={selectedVisits.length > 0 && selectedVisits.length < data.length}
+                        checked={filteredData.length > 0 && selectedVisits.length === filteredData.length}
+                        indeterminate={selectedVisits.length > 0 && selectedVisits.length < filteredData.length}
                         onChange={() => {
-                          if (selectedVisits.length === data.length) {
+                          if (selectedVisits.length === filteredData.length) {
                             // Deseleccionar todas
                             console.log('🧹 Limpiando selección de visitas (desde seleccionar todo)')
                             setSelectedVisits([])
                             onVisitSelect(null)
                           } else {
                             // Seleccionar todas las visibles
-                            console.log('✅ Seleccionando todas las visitas:', data.length)
-                            setSelectedVisits(data)
-                            if (data.length > 0) {
-                              onVisitSelect(data[0])
+                            console.log('✅ Seleccionando todas las visitas:', filteredData.length)
+                            setSelectedVisits(filteredData)
+                            if (filteredData.length > 0) {
+                              onVisitSelect(filteredData[0])
                             }
                           }
                         }}
@@ -3055,7 +3073,7 @@ const VisitListTable = ({
                 <TablePagination
                   rowsPerPageOptions={[6, 10, 25, 50]}
                   component='div'
-                  count={data.length}
+                  count={table.getFilteredRowModel().rows.length}
                   rowsPerPage={table.getState().pagination.pageSize}
                   page={table.getState().pagination.pageIndex}
                   onPageChange={(_, page) => table.setPageIndex(page)}
