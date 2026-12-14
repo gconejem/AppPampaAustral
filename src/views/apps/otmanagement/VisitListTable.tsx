@@ -71,6 +71,7 @@ import AddUserDrawer from './AddUserDrawer'
 import OptionMenu from '@core/components/option-menu'
 import CustomAvatar from '@core/components/mui/Avatar'
 import PDFModal from './components/PDFModal'
+import VisitReceptionModal from './components/VisitReceptionModal'
 import AceptacionVisitaPDF from './pdfs/AceptacionVisitaPDF'
 import VisitSummaryCards, { calculateVisitSummaryStats, matchesVisitKpiFilter } from './VisitSummaryCards'
 import type { VisitKpiFilter } from './VisitSummaryCards'
@@ -352,6 +353,7 @@ const VisitListTable = ({
   const [selectedOT, setSelectedOT] = useState<OrdenTrabajo | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [detallesModalOpen, setDetallesModalOpen] = useState(false)
+  const [receptionVisit, setReceptionVisit] = useState<Agenda | null>(null)
   const [editedVisit, setEditedVisit] = useState<Partial<Agenda>>({})
   const [isChangeStatusOpen, setIsChangeStatusOpen] = useState(false)
   const [selectedVisitForStatus, setSelectedVisitForStatus] = useState<Agenda | null>(null)
@@ -1166,23 +1168,9 @@ const VisitListTable = ({
   const handleVerComprobante = async (visit?: Agenda) => {
     const targetVisit = visit || selectedVisit
     if (!targetVisit) return
-
     onVisitSelect(targetVisit)
+    setReceptionVisit(targetVisit)
     setDetallesModalOpen(true)
-
-    // Cargar servicios actualizados desde el backend
-    try {
-      const serviciosFiltrados = await fetchVisitaServicios(targetVisit.id)
-
-      // Actualizar solo el estado local de servicios filtrados para el modal
-      setServiciosFiltradosModal(serviciosFiltrados)
-
-      console.log('Servicios actualizados en el modal:', serviciosFiltrados.length)
-    } catch (error) {
-      console.error('Error al cargar servicios actualizados:', error)
-      // Si hay error, usar los servicios existentes de la visita
-      setServiciosFiltradosModal(targetVisit.servicios || [])
-    }
   }
 
   const handleOpenSpecialStatusForVisit = (visit: Agenda) => {
@@ -1200,11 +1188,50 @@ const VisitListTable = ({
 
   const handleCloseComprobante = () => {
     setDetallesModalOpen(false)
-    // Limpiar estado de edición de servicios al cerrar el modal
+    setReceptionVisit(null)
     setEditingServiceId(null)
     setEditedServiceData({ cantidad: 0, observacion: '' })
-    // Limpiar servicios filtrados del modal
     setServiciosFiltradosModal([])
+  }
+
+  const handleReceptionSaved = (updatedAgenda: any, message: string) => {
+    setData(prev => prev.map(item => (item.id === updatedAgenda.id ? { ...item, ...updatedAgenda } : item)))
+    setReceptionVisit(prev => (prev && prev.id === updatedAgenda.id ? { ...prev, ...updatedAgenda } : prev))
+    if (selectedVisit?.id === updatedAgenda.id) {
+      onVisitSelect({ ...selectedVisit, ...updatedAgenda })
+    }
+    setAlertSeverity('success')
+    setAlertMessage(message)
+    setAlertOpen(true)
+  }
+
+  const handleReceptionCompleted = (updatedAgenda: any, message: string) => {
+    setData(prev => prev.map(item => (item.id === updatedAgenda.id ? { ...item, ...updatedAgenda } : item)))
+    setReceptionVisit(null)
+    if (selectedVisit?.id === updatedAgenda.id) {
+      onVisitSelect({ ...selectedVisit, ...updatedAgenda })
+    }
+    if (onVisitStatusChange) {
+      onVisitStatusChange()
+    }
+    setAlertSeverity('success')
+    setAlertMessage(message)
+    setAlertOpen(true)
+  }
+
+  const handleReceptionOtUpdated = (agendaId: number, updatedOt: any) => {
+    setData(prev =>
+      prev.map(item => {
+        if (item.id !== agendaId) return item
+        return {
+          ...item,
+          ordenesTrabajo: item.ordenesTrabajo?.map(ot => (ot.id === updatedOt.id ? { ...ot, estado: updatedOt.estado } : ot))
+        }
+      })
+    )
+    if (onVisitStatusChange) {
+      onVisitStatusChange()
+    }
   }
 
   // Función para manejar los cambios en los campos editables
@@ -3323,455 +3350,23 @@ const VisitListTable = ({
         {selectedOT && <AceptacionVisitaPDF ot={selectedOT} />}
       </PDFModal>
 
-      {/* Modal de Comprobante de Visita */}
-      <Dialog
+      {/* Modal de Recepción de Visita */}
+      <VisitReceptionModal
         open={detallesModalOpen}
+        visit={receptionVisit || selectedVisit}
+        soloLectura={soloLectura}
         onClose={handleCloseComprobante}
-        maxWidth='md'
-        fullWidth
-      >
-        <DialogTitle>
-          Comprobante de Visita
-          <IconButton
-            disabled={soloLectura}
-            aria-label="close"
-            onClick={handleCloseComprobante}
-            sx={{
-              position: 'absolute',
-              right: 8,
-              top: 8,
-              color: (theme) => theme.palette.grey[500],
-            }}
-          >
-            <i className='ri-close-line' />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent>
-          {selectedVisit ? (
-            <Box sx={{ mt: 2 }}>
-              {/* Encabezado con botones */}
-              <Grid container spacing={1} sx={{ mb: 2 }}>
-                {isEditing ? (
-                  <>
-                    <Grid item xs={6} />
-                    <Grid item xs={3}>
-                      <Button
-                        disabled={soloLectura}
-                        variant='contained'
-                        color='success'
-                        size='small'
-                        fullWidth
-                        onClick={handleSaveChanges}
-                      >
-                        Guardar
-                      </Button>
-                    </Grid>
-                    <Grid item xs={3}>
-                      <Button
-                        disabled={soloLectura}
-                        variant='contained'
-                        color='error'
-                        size='small'
-                        fullWidth
-                        onClick={() => {
-                          setIsEditing(false)
-                          setEditedVisit({})
-                        }}
-                      >
-                        Cancelar
-                      </Button>
-                    </Grid>
-                  </>
-                ) : (
-                  <>
-                    <Grid item xs={9} />
-                    <Grid item xs={3} sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
-                      <Button
-                        disabled={soloLectura}
-                        variant='outlined'
-                        color='primary'
-                        size='small'
-                        onClick={handleStartEditing}
-                      >
-                        Editar
-                      </Button>
-                    </Grid>
-                  </>
-                )}
-              </Grid>
-
-              <Divider sx={{ my: 2 }} />
-
-              {/* Información de la visita - Layout similar a la captura */}
-              <Grid container spacing={3}>
-                {/* Columna izquierda - Información de la visita */}
-                <Grid item xs={6}>
-                  <Box>
-                    <Typography variant='body2' sx={{ mb: 1 }}>
-                      Cliente - N° Obra: <strong>{selectedVisit.cliente?.nombreCliente || '---'} - {selectedVisit.obra?.numeroObra || '---'}</strong>
-                    </Typography>
-                    <Typography variant='body2' sx={{ mb: 1 }}>
-                      Fecha Visita: <strong>{selectedVisit.fechaInicio ? (() => {
-                        const fechaInicio = parseDateFromBackend(selectedVisit.fechaInicio.toString())
-                        const fechaFin = selectedVisit.fechaFin ? parseDateFromBackend(selectedVisit.fechaFin.toString()) : null
-                        const fecha = fechaInicio.toLocaleDateString('es-ES')
-                        const horaInicio = `${fechaInicio.getHours().toString().padStart(2, '0')}:${fechaInicio.getMinutes().toString().padStart(2, '0')}`
-                        const horaFin = fechaFin ? `${fechaFin.getHours().toString().padStart(2, '0')}:${fechaFin.getMinutes().toString().padStart(2, '0')}` : '---'
-                        return `${fecha} - ${horaInicio} ${horaFin}`
-                      })() : '---'}</strong>
-                    </Typography>
-                    <Typography variant='body2' sx={{ mb: 1 }}>
-                      Laboratorista: <strong>{selectedVisit.asignados?.[0]?.user?.name || '---'}</strong>
-                    </Typography>
-                  </Box>
-                </Grid>
-
-                {/* Columna derecha - Estado */}
-                <Grid item xs={6}>
-                  <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <Chip
-                      label={selectedVisit.estado.replace(/_/g, ' ')}
-                      color={
-                        selectedVisit.estado === 'COMPLETADA' ? 'success' :
-                          selectedVisit.estado === 'EN_REVISION' ? 'warning' :
-                            selectedVisit.estado === 'AGENDADA' ? 'info' :
-                              'primary'
-                      }
-                      variant='outlined'
-                    />
-                  </Box>
-                </Grid>
-
-                {/* Información de horarios */}
-                <Grid item xs={6}>
-                  <Box>
-                    {isEditing ? (
-                      <>
-                        <Box sx={{ mb: 2 }}>
-                          <Typography variant='body2' sx={{ mb: 1 }}>
-                            Hora Llegada:
-                          </Typography>
-                          <TextField
-                            fullWidth
-                            size='small'
-                            value={editedVisit.horaLlegada || ''}
-                            onChange={(e) => handleFieldChange('horaLlegada', e.target.value)}
-                            placeholder='HH:MM'
-                          />
-                        </Box>
-                        <Box sx={{ mb: 2 }}>
-                          <Typography variant='body2' sx={{ mb: 1 }}>
-                            Hora Salida:
-                          </Typography>
-                          <TextField
-                            fullWidth
-                            size='small'
-                            value={editedVisit.horaSalida || ''}
-                            onChange={(e) => handleFieldChange('horaSalida', e.target.value)}
-                            placeholder='HH:MM'
-                          />
-                        </Box>
-                      </>
-                    ) : (
-                      <>
-                        <Typography variant='body2' sx={{ mb: 1 }}>
-                          Hora Llegada: <strong>{selectedVisit.horaLlegada || '---'}</strong>
-                        </Typography>
-                        <Typography variant='body2' sx={{ mb: 1 }}>
-                          Hora Salida: <strong>{selectedVisit.horaSalida || '---'}</strong>
-                        </Typography>
-                      </>
-                    )}
-                  </Box>
-                </Grid>
-
-                {/* Información de movilización */}
-                <Grid item xs={6}>
-                  <Box>
-                    {isEditing ? (
-                      <>
-                        <Box sx={{ mb: 2 }}>
-                          <Typography variant='body2' sx={{ mb: 1 }}>
-                            Movilización:
-                          </Typography>
-                          <TextField
-                            fullWidth
-                            size='small'
-                            value={editedVisit.movilizacion || ''}
-                            onChange={(e) => handleFieldChange('movilizacion', e.target.value)}
-                            placeholder='Ingrese movilización'
-                          />
-                        </Box>
-                        <Box sx={{ mb: 2 }}>
-                          <Typography variant='body2' sx={{ mb: 1 }}>
-                            Km. Adic:
-                          </Typography>
-                          <TextField
-                            fullWidth
-                            size='small'
-                            value={editedVisit.kmAdicionales || ''}
-                            onChange={(e) => handleFieldChange('kmAdicionales', e.target.value)}
-                            placeholder='Ingrese km adicionales'
-                          />
-                        </Box>
-                      </>
-                    ) : (
-                      <>
-                        <Typography variant='body2' sx={{ mb: 1 }}>
-                          Movilización: <strong>{selectedVisit.movilizacion || '---'}</strong>
-                        </Typography>
-                        <Typography variant='body2'>
-                          Km. Adic: <strong>{selectedVisit.kmAdicionales || '---'}</strong>
-                        </Typography>
-                      </>
-                    )}
-                  </Box>
-                </Grid>
-              </Grid>
-
-              <Divider sx={{ my: 3 }} />
-
-              {/* Tabla de servicios */}
-              <Box sx={{ mb: 3 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-                  <Button
-                    disabled={soloLectura}
-                    variant='contained'
-                    size='small'
-                    onClick={(e) => handleOpenServiciosBuscador(e.currentTarget)}
-                  >
-                    +
-                  </Button>
-                </Box>
-
-                <Box sx={{
-                  border: '1px solid #e0e0e0',
-                  borderRadius: 1,
-                  overflow: 'hidden'
-                }}>
-                  <Grid container sx={{
-                    backgroundColor: '#f5f5f5',
-                    borderBottom: '1px solid #e0e0e0',
-                    fontWeight: 'bold'
-                  }}>
-                    <Grid item xs={2} sx={{ p: 1, borderRight: '1px solid #e0e0e0' }}>
-                      <Typography variant='body2'>SKU</Typography>
-                    </Grid>
-                    <Grid item xs={4} sx={{ p: 1, borderRight: '1px solid #e0e0e0' }}>
-                      <Typography variant='body2'>Servicio</Typography>
-                    </Grid>
-                    <Grid item xs={2} sx={{ p: 1, borderRight: '1px solid #e0e0e0' }}>
-                      <Typography variant='body2'>Cantidad</Typography>
-                    </Grid>
-                    <Grid item xs={2} sx={{ p: 1, borderRight: '1px solid #e0e0e0' }}>
-                      <Typography variant='body2'>Obs</Typography>
-                    </Grid>
-                    <Grid item xs={2} sx={{ p: 1 }}>
-                      <Typography variant='body2'>Acciones</Typography>
-                    </Grid>
-                  </Grid>
-
-                  {serviciosFiltradosModal && serviciosFiltradosModal.length > 0 ? (
-                    serviciosFiltradosModal.map((servicio, index) => (
-                      <Grid container key={index} sx={{ borderBottom: '1px solid #e0e0e0' }}>
-                        <Grid item xs={2} sx={{ p: 1, borderRight: '1px solid #e0e0e0' }}>
-                          <Typography variant='body2'>{servicio.codigo}</Typography>
-                        </Grid>
-                        <Grid item xs={4} sx={{ p: 1, borderRight: '1px solid #e0e0e0' }}>
-                          <Typography variant='body2'>{servicio.servicio}</Typography>
-                        </Grid>
-                        <Grid item xs={2} sx={{ p: 1, borderRight: '1px solid #e0e0e0' }}>
-                          {editingServiceId === servicio.id ? (
-                            <TextField
-                              fullWidth
-                              size='small'
-                              type='number'
-                              value={editedServiceData.cantidad}
-                              onChange={(e) => setEditedServiceData(prev => ({
-                                ...prev,
-                                cantidad: parseInt(e.target.value) || 0
-                              }))}
-                              inputProps={{ min: 0 }}
-                            />
-                          ) : (
-                            <Typography variant='body2'>{servicio.cantidad}</Typography>
-                          )}
-                        </Grid>
-                        <Grid item xs={2} sx={{ p: 1, borderRight: '1px solid #e0e0e0' }}>
-                          {editingServiceId === servicio.id ? (
-                            <TextField
-                              fullWidth
-                              size='small'
-                              multiline
-                              minRows={2}
-                              maxRows={6}
-                              value={editedServiceData.observacion}
-                              onChange={(e) => setEditedServiceData(prev => ({
-                                ...prev,
-                                observacion: e.target.value
-                              }))}
-                              placeholder='Observaciones...'
-                              sx={{
-                                '& .MuiInputBase-input': {
-                                  whiteSpace: 'pre-wrap'
-                                }
-                              }}
-                            />
-                          ) : (
-                            <Typography
-                              variant='body2'
-                              color='text.secondary'
-                              sx={{
-                                whiteSpace: 'pre-wrap',
-                                wordBreak: 'break-word'
-                              }}
-                            >
-                              {servicio.observacion || '---'}
-                            </Typography>
-                          )}
-                        </Grid>
-                        <Grid item xs={2} sx={{ p: 1 }}>
-                          <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center', alignItems: 'center' }}>
-                            {editingServiceId === servicio.id ? (
-                              <>
-                                <Tooltip title="Guardar cambios">
-                                  <IconButton
-                                    disabled={soloLectura}
-                                    size='small'
-                                    color='success'
-                                    onClick={handleSaveServiceChanges}
-                                  >
-                                    <i className='ri-check-line' style={{ fontSize: '16px' }} />
-                                  </IconButton>
-                                </Tooltip>
-                                <Tooltip title="Cancelar edición">
-                                  <IconButton
-                                    disabled={soloLectura}
-                                    size='small'
-                                    color='error'
-                                    onClick={handleCancelEditingService}
-                                  >
-                                    <i className='ri-close-line' style={{ fontSize: '16px' }} />
-                                  </IconButton>
-                                </Tooltip>
-                              </>
-                            ) : (
-                              <>
-                                <Tooltip title="Editar servicio">
-                                  <IconButton
-                                    disabled={soloLectura}
-                                    size='small'
-                                    color='primary'
-                                    onClick={() => handleStartEditingService(servicio)}
-                                  >
-                                    <i className='ri-edit-line' style={{ fontSize: '16px' }} />
-                                  </IconButton>
-                                </Tooltip>
-                                <Tooltip title="Eliminar servicio">
-                                  <IconButton
-                                    disabled={soloLectura}
-                                    size='small'
-                                    color='error'
-                                    onClick={() => handleDeleteService(servicio.id)}
-                                  >
-                                    <i className='ri-delete-bin-line' style={{ fontSize: '16px' }} />
-                                  </IconButton>
-                                </Tooltip>
-                              </>
-                            )}
-                          </Box>
-                        </Grid>
-                      </Grid>
-                    ))
-                  ) : (
-                    <Grid container sx={{ p: 2 }}>
-                      <Grid item xs={12}>
-                      </Grid>
-                    </Grid>
-                  )}
-                </Box>
-              </Box>
-
-              {/* Observaciones */}
-              <Box sx={{ mb: 3 }}>
-                <Typography variant='subtitle1' fontWeight='bold' sx={{ mb: 1 }}>
-                  Observaciones
-                </Typography>
-                <TextField
-                  fullWidth
-                  multiline
-                  rows={3}
-                  placeholder='Campo texto abierto'
-                  variant='outlined'
-                  size='small'
-                />
-              </Box>
-
-              {/* Botones de acción */}
-              <Grid container spacing={2}>
-                <Grid item xs={2}>
-                  <Button
-                    variant='outlined'
-                    color='primary'
-                    fullWidth
-                    size='small'
-                    onClick={() => handlePDFClick()}
-                    startIcon={<i className='ri-file-pdf-line' />}
-                    disabled={!selectedVisit?.comprobanteVisitaJSON || soloLectura}
-                  >
-                    PDF
-                  </Button>
-                </Grid>
-                <Grid item xs={7} />
-                <Grid item xs={2}>
-                  <Button
-                    variant='contained'
-                    color='success'
-                    fullWidth
-                    size='small'
-                    onClick={handleRecepcionarClick}
-                    disabled={!selectedVisit || selectedVisit.estado !== 'EN_REVISION' || soloLectura}
-                  >
-                    Recepcionar
-                  </Button>
-                </Grid>
-                {/* <Grid item xs={3}>
-                  <Button
-                    variant='outlined'
-                    color='warning'
-                    fullWidth
-                    size='small'
-                    onClick={handleRevisionClick}
-                    disabled={!selectedVisit?.ordenesTrabajo?.length}
-                  >
-                    Revisión
-                  </Button>
-                </Grid> */}
-
-                <Grid item xs={1}>
-                  <Button
-                  disabled={soloLectura}
-                    variant='outlined'
-                    color='info'
-                    fullWidth
-                    size='small'
-                    onClick={() => {
-                      handleCloseSpecialStatusModal() // Limpiar primero
-                      setIsSpecialStatusOpen(true)
-                    }}
-                  >
-                    !
-                  </Button>
-                </Grid>
-              </Grid>
-            </Box>
-          ) : (
-            <Typography variant='body2' color='text.secondary' textAlign='center'>
-              No hay visita seleccionada
-            </Typography>
-          )}
-        </DialogContent>
-      </Dialog>
+        onDownloadPdf={v => handlePDFClick(v)}
+        onOpenChangeStatus={v => handleOpenSpecialStatusForVisit(v)}
+        onSaved={handleReceptionSaved}
+        onRecepcionada={handleReceptionCompleted}
+        onOtUpdated={handleReceptionOtUpdated}
+        onNotify={(message, severity) => {
+          setAlertSeverity(severity)
+          setAlertMessage(message)
+          setAlertOpen(true)
+        }}
+      />
 
       {/* Modal de Cambio de Estado */}
       <Dialog

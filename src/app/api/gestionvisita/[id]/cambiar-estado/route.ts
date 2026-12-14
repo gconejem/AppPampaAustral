@@ -51,8 +51,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Debe especificar el motivo de suspensión' }, { status: 400 })
     }
 
-    if ((estado === 'EN_REVISION' || estado === 'ANULADA' || estado === 'RECIBIDA_OK') &&
-      !observacionEnRevision?.trim() && !observacionAnulada?.trim() && !observacionRecibidaOK?.trim()) {
+    if ((estado === 'EN_REVISION' || estado === 'ANULADA') &&
+      !observacionEnRevision?.trim() && !observacionAnulada?.trim()) {
       return NextResponse.json({ error: 'Debe proporcionar observaciones para este estado' }, { status: 400 })
     }
 

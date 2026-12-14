@@ -20,29 +20,86 @@ export async function PUT(request: Request, { params }: { params: { id: string }
         }
 
         // Obtener el comprobanteVisitaJSON actual para actualizarlo
-        const comprobanteActual = existeAgenda.comprobanteVisitaJSON as any || {}
+        const comprobanteActual = (existeAgenda.comprobanteVisitaJSON as Record<string, any>) || {}
+        const acepActual = (comprobanteActual.ACEPVISITA as Record<string, any>) || {}
+
+        // Preservar valores originales informados por App Terreno la primera vez que se edita
+        const appTerrenoOriginal = comprobanteActual.appTerrenoOriginal || {
+            fecha: comprobanteActual.ESTFEC || null,
+            hora_llegada: acepActual.hora_llegada ?? existeAgenda.horaLlegada ?? null,
+            hora_salida: acepActual.hora_salida ?? existeAgenda.horaSalida ?? null,
+            nombre_persona_recibe: acepActual.nombre_persona_recibe ?? null,
+            movilizacion: acepActual.movilizacion ?? existeAgenda.movilizacion ?? null,
+            kms_adicionales: acepActual.kms_adicionales ?? acepActual.km_adicionales ?? existeAgenda.kmAdicionales ?? null
+        }
+
+        const kmValor = data.kmAdicionales !== undefined ? data.kmAdicionales : existeAgenda.kmAdicionales
 
         // Actualizar el JSON con los nuevos valores
-        const comprobanteActualizado = {
+        const comprobanteActualizado: Record<string, any> = {
             ...comprobanteActual,
+            appTerrenoOriginal,
+            ...(Array.isArray(data.serviciosAdicionales) && { serviciosAdicionalesConfirmados: true }),
             ACEPVISITA: {
-                ...comprobanteActual.ACEPVISITA,
-                hora_llegada: data.horaLlegada,
-                hora_salida: data.horaSalida,
-                movilizacion: data.movilizacion,
-                // Agregar kmAdicionales si existe en el JSON original o si se está actualizando
-                ...(data.kmAdicionales !== undefined && { km_adicionales: data.kmAdicionales })
+                ...acepActual,
+                hora_llegada: data.horaLlegada !== undefined ? data.horaLlegada : acepActual.hora_llegada,
+                hora_salida: data.horaSalida !== undefined ? data.horaSalida : acepActual.hora_salida,
+                movilizacion: data.movilizacion !== undefined ? data.movilizacion : acepActual.movilizacion,
+                ...(data.nombrePersonaRecibe !== undefined && { nombre_persona_recibe: data.nombrePersonaRecibe }),
+                ...(data.fechaVisitaValidada !== undefined && { fecha_visita_validada: data.fechaVisitaValidada }),
+                ...(data.kmAdicionales !== undefined && {
+                    km_adicionales: kmValor,
+                    kms_adicionales: kmValor === null || kmValor === '' ? 0 : Number(kmValor)
+                })
             }
         }
 
-        // Actualizar solo los campos específicos
+        // Si vienen servicios adicionales, reemplazar únicamente los del área "Servicios"
+        if (Array.isArray(data.serviciosAdicionales)) {
+            const productosServicios = await prisma.producto.findMany({
+                where: { area: 'Servicios' },
+                select: { sku: true }
+            })
+            const serviciosAreaSkus = productosServicios.map(p => String(p.sku || '').trim()).filter(Boolean)
+            const validAdditional = data.serviciosAdicionales
+                .filter((s: any) => s && s.codigo && s.servicio && Number(s.cantidad) > 0)
+                .map((s: any) => ({
+                    agendaId: id,
+                    codigo: String(s.codigo).trim(),
+                    servicio: String(s.servicio).trim(),
+                    cantidad: Number(s.cantidad) || 1,
+                    observacion: s.observacion ? String(s.observacion) : '',
+                    esSegundaVisita: Boolean(s.esSegundaVisita)
+                }))
+
+            await prisma.$transaction(async tx => {
+                if (serviciosAreaSkus.length > 0) {
+                    await tx.agendaServicio.deleteMany({
+                        where: {
+                            agendaId: id,
+                            codigo: { in: serviciosAreaSkus }
+                        }
+                    })
+                }
+                if (validAdditional.length > 0) {
+                    await tx.agendaServicio.createMany({
+                        data: validAdditional
+                    })
+                }
+            })
+        }
+
+        // Actualizar los campos de la visita
         const agendaActualizada = await prisma.agenda.update({
             where: { id },
             data: {
-                horaLlegada: data.horaLlegada,
-                horaSalida: data.horaSalida,
-                movilizacion: data.movilizacion,
-                kmAdicionales: data.kmAdicionales,
+                ...(data.horaLlegada !== undefined && { horaLlegada: data.horaLlegada }),
+                ...(data.horaSalida !== undefined && { horaSalida: data.horaSalida }),
+                ...(data.movilizacion !== undefined && { movilizacion: data.movilizacion }),
+                ...(data.kmAdicionales !== undefined && {
+                    kmAdicionales: data.kmAdicionales === null || data.kmAdicionales === '' ? null : String(data.kmAdicionales)
+                }),
+                ...(data.observacionComprobante !== undefined && { observacionComprobante: data.observacionComprobante }),
                 comprobanteVisitaJSON: comprobanteActualizado
             },
             include: {
@@ -59,7 +116,14 @@ export async function PUT(request: Request, { params }: { params: { id: string }
                     }
                 },
                 obra: true,
-                contactos: true
+                contactos: true,
+                ordenesTrabajo: {
+                    select: {
+                        id: true,
+                        clave: true,
+                        estado: true
+                    }
+                }
             }
         })
 

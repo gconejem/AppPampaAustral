@@ -189,6 +189,14 @@ export async function GET(request: Request, { params }: { params: { id: string }
             cliente: true,
             obra: true
           }
+        },
+        ordenesTrabajo: {
+          include: {
+            tipoOT: true
+          },
+          orderBy: {
+            createdAt: 'asc'
+          }
         }
       }
     })
@@ -197,7 +205,34 @@ export async function GET(request: Request, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Agenda no encontrada' }, { status: 404 })
     }
 
-    return NextResponse.json(agenda)
+    const [estadosOT, productosServicios] = await Promise.all([
+      prisma.estadoOT.findMany(),
+      prisma.producto.findMany({
+        where: { area: 'Servicios' },
+        select: { sku: true }
+      })
+    ])
+    const estadoMap = new Map<string, string>()
+    estadosOT.forEach(estado => {
+      if (estado.tipoJSON) {
+        estadoMap.set(estado.tipoJSON, estado.estado)
+      }
+    })
+    const serviciosAreaSkus = new Set(productosServicios.map(p => String(p.sku || '').trim()).filter(Boolean))
+    const agendaEnriquecida = {
+      ...agenda,
+      servicios: (agenda.servicios || []).map(s => ({
+        ...s,
+        esServicioAdicional: serviciosAreaSkus.has(String(s.codigo || '').trim())
+      })),
+      ordenesTrabajo: (agenda.ordenesTrabajo || []).map(ot => ({
+        ...ot,
+        estadoOriginal: ot.estado,
+        estado: estadoMap.get(ot.estado) || ot.estado
+      }))
+    }
+
+    return NextResponse.json(agendaEnriquecida)
   } catch (error) {
     console.error('Error al obtener agenda:', error)
 

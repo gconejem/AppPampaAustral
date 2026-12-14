@@ -231,7 +231,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   try {
     const data = await request.json()
-    const numeroTarjeta = normalizeOrdenTrabajoTarjetas(data.numeroTarjeta)
+    const hasNumeroTarjeta = Object.prototype.hasOwnProperty.call(data, 'numeroTarjeta')
+    const numeroTarjeta = hasNumeroTarjeta ? normalizeOrdenTrabajoTarjetas(data.numeroTarjeta) : undefined
 
     // Verificar que la OT existe
     const existingOT = await prisma.ordenTrabajo.findUnique({
@@ -247,8 +248,11 @@ export async function PATCH(request: Request, { params }: { params: { id: string
       where: { id: params.id },
       data: {
         ...data,
-        numeroTarjeta,
+        ...(hasNumeroTarjeta ? { numeroTarjeta } : {}),
         updatedAt: new Date()
+      },
+      include: {
+        tipoOT: true
       }
     })
 
