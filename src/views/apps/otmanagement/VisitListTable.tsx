@@ -1205,10 +1205,23 @@ const VisitListTable = ({
     setAlertOpen(true)
   }
 
+  const isVisitVisibleInCurrentFilter = (estado: string): boolean => {
+    if (activeKpiFilter !== null) {
+      return matchesVisitKpiFilter(estado, activeKpiFilter)
+    }
+    return selectedEstado.includes(estado)
+  }
+
   const handleReceptionCompleted = (updatedAgenda: any, message: string) => {
     setData(prev => prev.map(item => (item.id === updatedAgenda.id ? { ...item, ...updatedAgenda } : item)))
     setReceptionVisit(null)
-    if (selectedVisit?.id === updatedAgenda.id) {
+    const sigueVisible = isVisitVisibleInCurrentFilter(updatedAgenda.estado)
+    if (!sigueVisible) {
+      setSelectedVisits(prev => prev.filter(v => v.id !== updatedAgenda.id))
+      if (selectedVisit?.id === updatedAgenda.id) {
+        onVisitSelect(null)
+      }
+    } else if (selectedVisit?.id === updatedAgenda.id) {
       onVisitSelect({ ...selectedVisit, ...updatedAgenda })
     }
     if (onVisitStatusChange) {
@@ -1708,8 +1721,12 @@ const VisitListTable = ({
 
       setData(updatedData)
 
-      // Actualizar la visita seleccionada
-      if (specialStatus === 'RECIBIDA_OK') {
+      // Actualizar la visita seleccionada respetando la visibilidad en el filtro activo (ej. retirar RECIBIDA_OK de "Por recibir")
+      const sigueVisible = isVisitVisibleInCurrentFilter(specialStatus)
+      if (!sigueVisible) {
+        setSelectedVisits(prev => prev.filter(v => v.id !== selectedVisit.id))
+        onVisitSelect(null)
+      } else if (specialStatus === 'RECIBIDA_OK') {
         onVisitSelect({
           ...selectedVisit,
           estado: specialStatus,
@@ -1769,8 +1786,12 @@ const VisitListTable = ({
         return ['SUSPENDIDA']
       case 'COMPLETADA':
         return ['EN_REVISION', 'ANULADA']
+      case 'SUSPENDIDA_TERRENO':
+        return ['EN_REVISION', 'ANULADA', 'RECIBIDA_OK']
       case 'EN_REVISION':
         return ['ANULADA', 'RECIBIDA_OK']
+      case 'RECIBIDA_PARCIAL':
+        return ['EN_REVISION', 'ANULADA', 'RECIBIDA_OK']
       case 'ANULADA':
         return ['EN_REVISION', 'RECIBIDA_OK']
       case 'RECIBIDA_OK':
@@ -2491,6 +2512,9 @@ const VisitListTable = ({
               color = 'success'
               break
             case 'EN_REVISION':
+              color = 'warning'
+              break
+            case 'RECIBIDA_PARCIAL':
               color = 'warning'
               break
             case 'ANULADA':

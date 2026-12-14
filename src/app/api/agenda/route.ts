@@ -339,13 +339,10 @@ export async function GET(request: Request) {
       })
     }
 
-    // Filtrar por "Por Recibir" (visitas con estado COMPLETADA o EN_REVISION)
+    // Filtrar por "Por Recibir" (Completadas, Suspendidas en Terreno, En Revisión y Recibidas Parciales; excluye Recibidas OK)
     if (porRecibir === 'true') {
-      console.log('Filtrando por visitas por recibir (COMPLETADA o EN_REVISION)')
-      filteredAgendas = filteredAgendas.filter(agenda => {
-        // Verificar si la agenda tiene estado COMPLETADA o EN_REVISION
-        return agenda.estado === 'COMPLETADA' || agenda.estado === 'EN_REVISION'
-      })
+      const estadosPorRecibir = ['COMPLETADA', 'SUSPENDIDA_TERRENO', 'EN_REVISION', 'RECIBIDA_PARCIAL']
+      filteredAgendas = filteredAgendas.filter(agenda => estadosPorRecibir.includes(agenda.estado))
     }
 
     return NextResponse.json(filteredAgendas)

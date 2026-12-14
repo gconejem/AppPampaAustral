@@ -88,8 +88,8 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       updateData.observacionSuspendida = null
       updateData.observacionEnRevision = null
       updateData.observacionRecibidaOK = null
-    } else if (estado === 'RECIBIDA_OK') {
-      updateData.observacionRecibidaOK = observacionRecibidaOK
+    } else if (estado === 'RECIBIDA_OK' || estado === 'RECIBIDA_PARCIAL') {
+      updateData.observacionRecibidaOK = observacionRecibidaOK || null
       updateData.observacionEliminada = null
       updateData.motivoSuspension = null
       updateData.observacionSuspendida = null
@@ -126,17 +126,20 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       }
     })
 
-    // Si se cambió el estado a RECIBIDA_OK, automáticamente actualizar todas las OTs a DISPONIBLE
-    if (estado === 'RECIBIDA_OK' && visita.ordenesTrabajo && visita.ordenesTrabajo.length > 0) {
-      console.log(`Actualizando ${visita.ordenesTrabajo.length} OTs a DISPONIBLE para visita ${visitaId}`)
+    // Al recepcionar (total o parcial), liberar a DISPONIBLE solo las OTs elegibles (no anuladas, canceladas, codificadas ni en revisión)
+    if ((estado === 'RECIBIDA_OK' || estado === 'RECIBIDA_PARCIAL') && visita.ordenesTrabajo && visita.ordenesTrabajo.length > 0) {
+      const estadosBloqueadosOT = ['ANULADA', 'CANCELADA', 'CODIFICADA', 'EN_REVISION']
+      const otIdsALiberar = visita.ordenesTrabajo
+        .filter(ot => !estadosBloqueadosOT.includes(ot.estado))
+        .map(ot => ot.id)
 
-      // Actualizar todas las órdenes de trabajo asociadas a esta visita a DISPONIBLE
-      await prisma.ordenTrabajo.updateMany({
-        where: { agendaId: visitaId },
-        data: { estado: 'DISPONIBLE' }
-      })
+      if (otIdsALiberar.length > 0) {
+        await prisma.ordenTrabajo.updateMany({
+          where: { id: { in: otIdsALiberar } },
+          data: { estado: 'DISPONIBLE' }
+        })
+      }
 
-      // Obtener las órdenes de trabajo actualizadas
       const ordenesTrabajo = await prisma.ordenTrabajo.findMany({
         where: { agendaId: visitaId }
       })
@@ -144,7 +147,10 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       return NextResponse.json({
         visita,
         ordenesTrabajo,
-        message: `Visita actualizada a RECIBIDA_OK y ${ordenesTrabajo.length} OTs actualizadas a DISPONIBLE`
+        message:
+          estado === 'RECIBIDA_PARCIAL'
+            ? `Visita actualizada a RECIBIDA_PARCIAL y ${otIdsALiberar.length} OTs liberadas a DISPONIBLE`
+            : `Visita actualizada a RECIBIDA_OK y ${otIdsALiberar.length} OTs actualizadas a DISPONIBLE`
       })
     }
 

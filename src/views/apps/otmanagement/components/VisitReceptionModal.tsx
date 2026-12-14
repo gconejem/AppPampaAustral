@@ -584,12 +584,14 @@ const VisitReceptionModal = ({
     if (!currentVisit?.id) return
     try {
       setSaving(true)
+      const esRecepcionParcial = ots.some(ot => ot.estado === 'EN_REVISION')
+      const targetEstado = esRecepcionParcial ? 'RECIBIDA_PARCIAL' : 'RECIBIDA_OK'
       const updatedAgenda = await persistReceptionFields()
       const statusRes = await fetch(`/api/gestionvisita/${currentVisit.id}/cambiar-estado`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          estado: 'RECIBIDA_OK',
+          estado: targetEstado,
           observacionRecibidaOK: observacionesRecepcion.trim() || null
         })
       })
@@ -598,16 +600,22 @@ const VisitReceptionModal = ({
         throw new Error(err.error || 'Error al recepcionar la visita')
       }
       const nextOts = ots.map(ot =>
-        ['ANULADA', 'CANCELADA', 'CODIFICADA'].includes(ot.estado) ? ot : { ...ot, estado: 'DISPONIBLE' }
+        ['ANULADA', 'CANCELADA', 'CODIFICADA', 'EN_REVISION'].includes(ot.estado) ? ot : { ...ot, estado: 'DISPONIBLE' }
       )
       setOts(nextOts)
       setServiciosConfirmados(true)
       const finalAgenda = {
         ...updatedAgenda,
-        estado: 'RECIBIDA_OK',
+        estado: targetEstado,
+        cargosHabilitadosParaMinuta: !esRecepcionParcial,
         ordenesTrabajo: nextOts
       }
-      onRecepcionada(finalAgenda, 'Visita recepcionada correctamente y OTs liberadas para codificación')
+      onRecepcionada(
+        finalAgenda,
+        esRecepcionParcial
+          ? 'Visita recepcionada parcialmente (permanece en Por recibir) y OTs elegibles liberadas'
+          : 'Visita recepcionada correctamente y OTs liberadas para codificación'
+      )
       onClose()
     } catch (error) {
       console.error('Error recepcionando visita:', error)
