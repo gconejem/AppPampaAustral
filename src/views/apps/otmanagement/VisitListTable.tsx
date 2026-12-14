@@ -17,7 +17,7 @@ import Chip from '@mui/material/Chip'
 import Checkbox from '@mui/material/Checkbox'
 import IconButton from '@mui/material/IconButton'
 import Grid from '@mui/material/Grid'
-import { styled } from '@mui/material/styles'
+import { alpha, styled } from '@mui/material/styles'
 import TablePagination from '@mui/material/TablePagination'
 import Box from '@mui/material/Box'
 import MenuItem from '@mui/material/MenuItem'
@@ -79,6 +79,9 @@ import type { OrdenTrabajo } from '@/types/otTypes'
 // Util Imports
 import { getInitials } from '@/utils/getInitials'
 import { parseDateFromBackend } from '@/utils/dateUtils'
+import { normalizarRut } from '@/utils/rut-utils'
+import { SECTORES_COMERCIALES } from '@/constants/sectoresComerciales'
+import { REGIONES_CHILE } from '@/data/clientData'
 
 // Style Imports
 import tableStyles from '@core/styles/table.module.css'
@@ -147,9 +150,11 @@ const globalFilter: FilterFn<any> = (row, columnId, value, addMeta) => {
     // Número de obra
     rowData.obra?.numeroObra || '',
     // Comuna
-    rowData.obra?.comuna || '',
+    rowData.comuna || rowData.obra?.comuna || '',
     // Región
     rowData.obra?.region || '',
+    // Sector comercial
+    rowData.sectorComercial || '',
     // Estado
     rowData.estado || '',
     // Servicios
@@ -191,6 +196,70 @@ const userStatusObj: UserStatusType = {
   inactive: 'secondary'
 }
 
+const REGIONES_MAP = REGIONES_CHILE as Record<string, { comunas: string[] }>
+const TODAS_LAS_COMUNAS = Array.from(
+  new Set(Object.values(REGIONES_MAP).flatMap(region => region.comunas || []))
+).sort((a, b) => a.localeCompare(b, 'es'))
+
+const OPCIONES_SECTORES_COMERCIALES = SECTORES_COMERCIALES.map(sector => sector.label)
+
+// Universo P2: desde Agendada en adelante, excluyendo Creada, Eliminada y Suspendida desde oficina
+const ESTADOS_UNIVERSO_P2 = [
+  'AGENDADA',
+  'SUSPENDIDA_TERRENO',
+  'COMPLETADA',
+  'EN_REVISION',
+  'RECIBIDA_PARCIAL',
+  'RECIBIDA_OK',
+  'CODIFICADA',
+  'ANULADA'
+] as const
+
+// Filtro rápido "Por recibir": Completadas, Suspendidas en Terreno, En Revisión y Recibidas Parciales
+const ESTADOS_POR_RECIBIR = [
+  'COMPLETADA',
+  'SUSPENDIDA_TERRENO',
+  'EN_REVISION',
+  'RECIBIDA_PARCIAL'
+] as const
+
+const ESTADO_LABELS: Record<string, string> = {
+  AGENDADA: 'Agendada',
+  SUSPENDIDA_TERRENO: 'Suspendida en Terreno',
+  COMPLETADA: 'Completada',
+  EN_REVISION: 'En Revisión',
+  RECIBIDA_PARCIAL: 'Recibida Parcial',
+  RECIBIDA_OK: 'Recibida OK',
+  CODIFICADA: 'Codificada',
+  ANULADA: 'Anulada'
+}
+
+export interface VisitGeneralFilters {
+  fechaInicio: string
+  fechaFin: string
+  clienteId?: string
+  obraId?: string
+  laboratorista?: string
+  sectorComercial?: string
+  comuna?: string
+}
+
+interface ClienteFilterOption {
+  clienteId: number
+  nombreCliente: string
+  razonSocial?: string
+  rut: string
+}
+
+interface ObraFilterOption {
+  obraId: number
+  nombreObra: string
+  numeroObra: string
+  rut?: string
+  nombreCliente?: string
+  comuna?: string
+}
+
 // Types
 interface Agenda {
   id: number
@@ -199,6 +268,8 @@ interface Agenda {
   fechaInicio: Date
   fechaFin: Date
   estado: string
+  comuna?: string | null
+  sectorComercial?: string | null
   horaLlegada?: string
   horaSalida?: string
   movilizacion?: string
@@ -242,24 +313,10 @@ const VisitListTable = ({
   tableData: Agenda[]
   onVisitSelect: (visit: Agenda | null) => void
   selectedVisit: Agenda | null
-  onFiltersChange?: (filters: { fechaInicio: string, fechaFin: string }) => void
+  onFiltersChange?: (filters: VisitGeneralFilters) => void
   onSelectedVisitsChange?: (visits: Agenda[]) => void
   onVisitStatusChange?: () => void
 }) => {
-  // Definir todos los estados disponibles
-  const todosLosEstados = [
-    'CREADA',
-    'ELIMINADA',
-    'AGENDADA',
-    'SUSPENDIDA',
-    'SUSPENDIDA_TERRENO',
-    'COMPLETADA',
-    'EN_REVISION',
-    'ANULADA',
-    'RECIBIDA_OK',
-    'CODIFICADA'
-  ]
-
   // Hook de permisos
   const { hasPermission } = usePermissions()
   
@@ -277,8 +334,9 @@ const VisitListTable = ({
   const [loading, setLoading] = useState(false)
   const [globalFilterValue, setGlobalFilterValue] = useState('')
   const [selectedLaboratorista, setSelectedLaboratorista] = useState('')
-  const [selectedEstado, setSelectedEstado] = useState<string[]>([]) // Sin estados preseleccionados por defecto
-  const [porRecibir, setPorRecibir] = useState(true)
+  const [selectedSectorComercial, setSelectedSectorComercial] = useState('')
+  const [selectedComuna, setSelectedComuna] = useState('')
+  const [selectedEstado, setSelectedEstado] = useState<string[]>([...ESTADOS_POR_RECIBIR])
   const [activeKpiFilter, setActiveKpiFilter] = useState<VisitKpiFilter>(null)
   const [fechaInicio, setFechaInicio] = useState('')
   const [fechaFin, setFechaFin] = useState('')
@@ -401,13 +459,16 @@ const VisitListTable = ({
   const [productsPage, setProductsPage] = useState(0)
   const ITEMS_PER_PAGE = 10
 
-  // Estados para filtros de cliente y obra
-  const [selectedCliente, setSelectedCliente] = useState<{ clienteId: number, nombreCliente: string, rut: string } | null>(null)
-  const [selectedObra, setSelectedObra] = useState<{ obraId: number, nombreObra: string, numeroObra: string } | null>(null)
-  const [clientes, setClientes] = useState<Array<{ clienteId: number, nombreCliente: string, rut: string }>>([])
-  const [obras, setObras] = useState<Array<{ obraId: number, nombreObra: string, numeroObra: string }>>([])
+  // Estados para filtros de cliente y obra (búsqueda ligera en backend y prellenado bidireccional)
+  const [selectedCliente, setSelectedCliente] = useState<ClienteFilterOption | null>(null)
+  const [selectedObra, setSelectedObra] = useState<ObraFilterOption | null>(null)
+  const [clienteFiltroManual, setClienteFiltroManual] = useState(false)
+  const [clientes, setClientes] = useState<ClienteFilterOption[]>([])
+  const [obras, setObras] = useState<ObraFilterOption[]>([])
   const [loadingClientes, setLoadingClientes] = useState(false)
   const [loadingObras, setLoadingObras] = useState(false)
+  const [clienteAutocompleteOpen, setClienteAutocompleteOpen] = useState(false)
+  const [obraAutocompleteOpen, setObraAutocompleteOpen] = useState(false)
 
   // Estado para controlar si se debe limpiar la selección después de cargar datos
   const [shouldClearSelection, setShouldClearSelection] = useState(false)
@@ -415,7 +476,6 @@ const VisitListTable = ({
   // Estados para búsqueda por texto
   const [clienteSearchValue, setClienteSearchValue] = useState('')
   const [obraSearchValue, setObraSearchValue] = useState('')
-  const [laboratoristaSearchValue, setLaboratoristaSearchValue] = useState('')
 
   // Estados para el modal de recepcionar
   const [isRecepcionarModalOpen, setIsRecepcionarModalOpen] = useState(false)
@@ -481,90 +541,164 @@ const VisitListTable = ({
     }
   }
 
-  // Función para cargar clientes desde el backend
-  const fetchClientes = async () => {
-    try {
-      setLoadingClientes(true)
-      console.log('Intentando cargar clientes...')
-      const response = await fetch('/api/clientes')
+  // Búsqueda remota ligera de clientes (debounce)
+  useEffect(() => {
+    const trimmedSearch = clienteSearchValue.trim()
+    if (!clienteAutocompleteOpen && !trimmedSearch) return
 
-      if (!response.ok) {
-        throw new Error(`Error al cargar clientes: ${response.status}`)
-      }
+    const controller = new AbortController()
+    const delayMs = trimmedSearch ? 250 : 0
 
-      const data = await response.json()
-      console.log('Datos de clientes recibidos:', data)
-
-      if (!Array.isArray(data)) {
-        throw new Error('Los datos de clientes no son un array')
-      }
-
-      // Ordenar clientes por nombre y incluir RUT para la búsqueda de obras
-      const sortedClientes = data
-        .filter((cliente: any) => cliente.clienteId && cliente.nombreCliente && cliente.rut) // Filtrar datos válidos
-        .map((cliente: any) => ({
-          clienteId: cliente.clienteId,
-          nombreCliente: cliente.nombreCliente,
-          rut: cliente.rut // Incluir RUT para buscar obras
-        }))
-        .sort((a: any, b: any) => a.nombreCliente.localeCompare(b.nombreCliente))
-
-      setClientes(sortedClientes)
-      console.log('Clientes guardados en el estado:', sortedClientes.length, 'clientes válidos')
-    } catch (error) {
-      console.error('Error al cargar clientes:', error)
-      setAlertSeverity('error')
-      setAlertMessage('Error al cargar la lista de clientes')
-      setAlertOpen(true)
-    } finally {
-      setLoadingClientes(false)
-    }
-  }
-
-  // Función para cargar obras de un cliente específico
-  const fetchObras = async (cliente: { clienteId: number, nombreCliente: string, rut: string }) => {
-    try {
-      setLoadingObras(true)
-
-      console.log('Cargando obras para cliente RUT:', cliente.rut)
-      const response = await fetch(`/api/obras?rut=${encodeURIComponent(cliente.rut)}`)
-
-      if (!response.ok) {
-        throw new Error(`Error al cargar obras: ${response.status}`)
-      }
-
-      const data = await response.json()
-      console.log('Obras cargadas:', data)
-
-      if (!Array.isArray(data)) {
-        throw new Error('Los datos de obras no son un array')
-      }
-
-      // Filtrar solo obras activas y ordenar por número de obra descendente
-      const obrasActivas = data
-        .filter((obra: any) => obra.estadoObra === 'activa' && obra.obraId && obra.nombreObra)
-        .map((obra: any) => ({
-          obraId: obra.obraId,
-          nombreObra: obra.nombreObra,
-          numeroObra: obra.numeroObra || 'S/N'
-        }))
-        .sort((a: any, b: any) => {
-          const numeroA = parseInt(a.numeroObra) || 0
-          const numeroB = parseInt(b.numeroObra) || 0
-          return numeroB - numeroA // Orden descendente (más reciente primero)
+    const timer = setTimeout(async () => {
+      try {
+        setLoadingClientes(true)
+        const params = new URLSearchParams({
+          lite: 'true',
+          limit: '30'
         })
+        if (trimmedSearch) {
+          params.set('search', trimmedSearch)
+        }
+        const response = await fetch(`/api/clientes?${params.toString()}`, { signal: controller.signal })
+        if (!response.ok) {
+          setClientes([])
+          return
+        }
+        const data = await response.json()
+        const normalized: ClienteFilterOption[] = (Array.isArray(data) ? data : [])
+          .filter((cliente: any) => cliente.clienteId && (cliente.nombreCliente || cliente.razonSocial))
+          .map((cliente: any) => ({
+            clienteId: cliente.clienteId,
+            nombreCliente: cliente.nombreCliente || cliente.razonSocial,
+            razonSocial: cliente.razonSocial,
+            rut: cliente.rut || ''
+          }))
+        setClientes(normalized)
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') {
+          console.error('Error al buscar clientes:', error)
+          setClientes([])
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingClientes(false)
+        }
+      }
+    }, delayMs)
 
-      setObras(obrasActivas)
-      console.log('Obras activas establecidas:', obrasActivas.length, 'obras válidas')
-    } catch (error) {
-      console.error('Error al cargar obras:', error)
-      setAlertSeverity('error')
-      setAlertMessage('Error al cargar la lista de obras')
-      setAlertOpen(true)
-    } finally {
-      setLoadingObras(false)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
     }
-  }
+  }, [clienteAutocompleteOpen, clienteSearchValue])
+
+  // Asegurar que el cliente seleccionado siempre esté presente en las opciones
+  const clientesOptions = useMemo(() => {
+    if (selectedCliente && !clientes.some(c => c.clienteId === selectedCliente.clienteId)) {
+      return [selectedCliente, ...clientes]
+    }
+    return clientes
+  }, [clientes, selectedCliente])
+
+  // Búsqueda remota ligera de obras activas (filtra por cliente solo si el cliente se eligió manualmente)
+  useEffect(() => {
+    const trimmedSearch = obraSearchValue.trim()
+    if (!obraAutocompleteOpen && !clienteFiltroManual && !trimmedSearch) return
+
+    const controller = new AbortController()
+    const delayMs = trimmedSearch ? 250 : 0
+
+    const timer = setTimeout(async () => {
+      try {
+        setLoadingObras(true)
+        const params = new URLSearchParams({
+          lite: 'true',
+          estadoObra: 'activa',
+          limit: '30'
+        })
+        if (clienteFiltroManual && selectedCliente) {
+          if (selectedCliente.rut) {
+            params.set('rut', selectedCliente.rut)
+          } else {
+            params.set('clienteId', String(selectedCliente.clienteId))
+          }
+        }
+        if (trimmedSearch) {
+          params.set('search', trimmedSearch)
+        }
+        const response = await fetch(`/api/obras?${params.toString()}`, { signal: controller.signal })
+        if (!response.ok) {
+          setObras([])
+          return
+        }
+        const data = await response.json()
+        const normalized: ObraFilterOption[] = (Array.isArray(data) ? data : [])
+          .filter((obra: any) => obra.obraId && (obra.numeroObra || obra.nombreObra))
+          .map((obra: any) => ({
+            obraId: obra.obraId,
+            nombreObra: obra.nombreObra || '',
+            numeroObra: obra.numeroObra || 'S/N',
+            rut: obra.rut || '',
+            nombreCliente: obra.nombreCliente || obra.razonSocial || '',
+            comuna: obra.comuna || ''
+          }))
+          .sort((a, b) => (parseInt(b.numeroObra, 10) || 0) - (parseInt(a.numeroObra, 10) || 0))
+        setObras(normalized)
+      } catch (error: any) {
+        if (error?.name !== 'AbortError') {
+          console.error('Error al buscar obras:', error)
+          setObras([])
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingObras(false)
+        }
+      }
+    }, delayMs)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [obraAutocompleteOpen, obraSearchValue, clienteFiltroManual, selectedCliente])
+
+  // Asegurar que la obra seleccionada siempre esté presente en las opciones
+  const obrasOptions = useMemo(() => {
+    if (selectedObra && !obras.some(o => o.obraId === selectedObra.obraId)) {
+      return [selectedObra, ...obras]
+    }
+    return obras
+  }, [obras, selectedObra])
+
+  // Buscar cliente correspondiente a una obra cuando se filtra directamente por obra
+  const buscarClientePorObra = useCallback(
+    async (obra: ObraFilterOption): Promise<ClienteFilterOption | null> => {
+      if (!obra.rut) return null
+      const rutNorm = normalizarRut(obra.rut)
+      const localMatch = clientesOptions.find(c => c.rut && normalizarRut(c.rut) === rutNorm)
+      if (localMatch) return localMatch
+
+      try {
+        const res = await fetch(`/api/clientes?lite=true&rut=${encodeURIComponent(obra.rut)}&limit=1`)
+        if (res.ok) {
+          const data = await res.json()
+          if (Array.isArray(data) && data.length > 0) {
+            const c = data[0]
+            return {
+              clienteId: c.clienteId,
+              nombreCliente: c.nombreCliente || c.razonSocial,
+              razonSocial: c.razonSocial,
+              rut: c.rut || ''
+            }
+          }
+        }
+      } catch (error) {
+        console.error('Error al buscar cliente de la obra:', error)
+      }
+      return null
+    },
+    [clientesOptions]
+  )
 
   // Función para obtener los servicios de una visita específica desde el backend
   const fetchVisitaServicios = async (visitaId: number) => {
@@ -610,13 +744,7 @@ const VisitListTable = ({
   }
 
   // Función para cargar datos desde el backend con filtros generales (independiente de filtros de estado)
-  const fetchVisitasWithFilters = async (filters: {
-    fechaInicio?: string
-    fechaFin?: string
-    laboratorista?: string
-    clienteId?: string
-    obraId?: string
-  }) => {
+  const fetchVisitasWithFilters = async (filters: VisitGeneralFilters) => {
     try {
       setLoading(true)
 
@@ -627,6 +755,8 @@ const VisitListTable = ({
       if (filters.laboratorista) params.append('laboratorista', filters.laboratorista)
       if (filters.clienteId) params.append('clienteId', filters.clienteId)
       if (filters.obraId) params.append('obraId', filters.obraId)
+      if (filters.sectorComercial) params.append('sectoresComerciales', filters.sectorComercial)
+      if (filters.comuna) params.append('comunas', filters.comuna)
 
       const response = await fetch(`/api/agenda?${params.toString()}`)
 
@@ -679,7 +809,7 @@ const VisitListTable = ({
     }
   }
 
-  // Efecto para inicializar fechas con los últimos 7 días y cargar catálogos
+  // Efecto para inicializar fechas con los últimos 7 días y cargar laboratoristas
   useEffect(() => {
     console.log('Inicializando VisitListTable...')
     const { fechaInicio: defaultFechaInicio, fechaFin: defaultFechaFin } = getDefaultDateRange()
@@ -687,43 +817,55 @@ const VisitListTable = ({
     setFechaInicio(defaultFechaInicio)
     setFechaFin(defaultFechaFin)
 
-    // Cargar lista de laboratoristas y clientes
-    console.log('Cargando laboratoristas y clientes...')
     fetchLaboratoristas()
-    fetchClientes()
   }, [])
 
   // Efecto para cargar datos cuando cambian período o filtros generales (independiente del filtro de estados)
   useEffect(() => {
-    if (fechaInicio || fechaFin) { // Solo hacer llamada si hay al menos una fecha
+    if (fechaInicio || fechaFin) {
       fetchVisitasWithFilters({
         fechaInicio,
         fechaFin,
-        laboratorista: selectedLaboratorista,
-        clienteId: selectedCliente?.clienteId.toString(),
-        obraId: selectedObra?.obraId.toString()
+        laboratorista: selectedLaboratorista || undefined,
+        clienteId: selectedCliente ? String(selectedCliente.clienteId) : undefined,
+        obraId: selectedObra ? String(selectedObra.obraId) : undefined,
+        sectorComercial: selectedSectorComercial || undefined,
+        comuna: selectedComuna || undefined
       })
     }
-  }, [fechaInicio, fechaFin, selectedLaboratorista, selectedCliente, selectedObra])
+  }, [fechaInicio, fechaFin, selectedLaboratorista, selectedCliente, selectedObra, selectedSectorComercial, selectedComuna])
 
   // KPIs calculados según período y filtros generales, independientemente del filtro de estados
   const summaryStats = useMemo(() => calculateVisitSummaryStats(data), [data])
 
-  // Aplicar filtro de KPI o filtros de estado/porRecibir sobre los datos del período y filtros generales
+  const isTodosActive = useMemo(
+    () =>
+      activeKpiFilter === null &&
+      selectedEstado.length === ESTADOS_UNIVERSO_P2.length &&
+      ESTADOS_UNIVERSO_P2.every(estado => selectedEstado.includes(estado)),
+    [activeKpiFilter, selectedEstado]
+  )
+
+  const isPorRecibirActive = useMemo(
+    () =>
+      activeKpiFilter === null &&
+      selectedEstado.length === ESTADOS_POR_RECIBIR.length &&
+      ESTADOS_POR_RECIBIR.every(estado => selectedEstado.includes(estado)),
+    [activeKpiFilter, selectedEstado]
+  )
+
+  // Aplicar filtro de KPI o filtros de estado del universo P2 sobre los datos del período y filtros generales
   const filteredData = useMemo(() => {
     if (activeKpiFilter !== null) {
       return data.filter(visit => matchesVisitKpiFilter(visit.estado, activeKpiFilter))
     }
 
-    let result = data
-    if (selectedEstado.length > 0) {
-      result = result.filter(visit => selectedEstado.includes(visit.estado))
+    if (selectedEstado.length === 0) {
+      return []
     }
-    if (porRecibir) {
-      result = result.filter(visit => visit.estado === 'COMPLETADA' || visit.estado === 'EN_REVISION')
-    }
-    return result
-  }, [data, activeKpiFilter, selectedEstado, porRecibir])
+
+    return data.filter(visit => selectedEstado.includes(visit.estado))
+  }, [data, activeKpiFilter, selectedEstado])
 
   // Mantener la selección sincronizada con las visitas visibles tras cambiar filtros o estados
   useEffect(() => {
@@ -736,14 +878,20 @@ const VisitListTable = ({
     })
   }, [filteredData])
 
-  // Nota: La búsqueda global ahora se maneja solo en el frontend con react-table
-
-  // Efecto para notificar cambios de filtros de fecha al componente padre
+  // Efecto para notificar cambios de filtros generales al componente padre (sincronizados con tabla de OTs)
   useEffect(() => {
-    if (onFiltersChange && fechaInicio && fechaFin) {
-      onFiltersChange({ fechaInicio, fechaFin })
+    if (onFiltersChange && (fechaInicio || fechaFin)) {
+      onFiltersChange({
+        fechaInicio,
+        fechaFin,
+        clienteId: selectedCliente ? String(selectedCliente.clienteId) : undefined,
+        obraId: selectedObra ? String(selectedObra.obraId) : undefined,
+        laboratorista: selectedLaboratorista || undefined,
+        sectorComercial: selectedSectorComercial || undefined,
+        comuna: selectedComuna || undefined
+      })
     }
-  }, [fechaInicio, fechaFin, onFiltersChange])
+  }, [fechaInicio, fechaFin, selectedCliente, selectedObra, selectedLaboratorista, selectedSectorComercial, selectedComuna, onFiltersChange])
 
   // Efecto para notificar cambios en las visitas seleccionadas al componente padre
   useEffect(() => {
@@ -897,53 +1045,74 @@ const VisitListTable = ({
     const value = event.target.value
     const newValue = typeof value === 'string' ? value.split(',') : value
     setActiveKpiFilter(null)
-
-    // Si se selecciona "TODOS", seleccionar todos los estados
-    if (newValue.includes('TODOS')) {
-      if (selectedEstado.length === todosLosEstados.length) {
-        // Si ya están todos seleccionados, deseleccionar todos
-        setSelectedEstado([])
-      } else {
-        // Si no están todos seleccionados, seleccionar todos
-        setSelectedEstado(todosLosEstados)
-        // Al seleccionar todos los estados, desactivar "Por Recibir"
-        setPorRecibir(false)
-      }
-    } else {
-      setSelectedEstado(newValue)
-      // Si se selecciona algún estado específico, desactivar "Por Recibir"
-      if (newValue.length > 0) {
-        setPorRecibir(false)
-      }
-    }
+    setSelectedEstado(newValue.filter(estado => (ESTADOS_UNIVERSO_P2 as readonly string[]).includes(estado)))
   }
 
-  const handlePorRecibirChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const isChecked = event.target.checked
+  const handleSelectTodos = () => {
     setActiveKpiFilter(null)
-    setPorRecibir(isChecked)
-
-    // Si se activa "Por Recibir", limpiar el filtro de estados para que solo busque por COMPLETADA o EN_REVISION
-    if (isChecked) {
-      setSelectedEstado([])
-    }
+    setSelectedEstado([...ESTADOS_UNIVERSO_P2])
   }
 
-  const handleClienteChange = (cliente: { clienteId: number, nombreCliente: string, rut: string } | null) => {
+  const handleSelectPorRecibir = () => {
+    setActiveKpiFilter(null)
+    setSelectedEstado([...ESTADOS_POR_RECIBIR])
+  }
+
+  const handleClienteChange = (cliente: ClienteFilterOption | null) => {
     setSelectedCliente(cliente)
+    setClienteFiltroManual(Boolean(cliente))
 
-    // Limpiar obra seleccionada cuando cambia el cliente
-    setSelectedObra(null)
-    setObras([])
+    if (!cliente) {
+      setSelectedObra(null)
+      setObraSearchValue('')
+      return
+    }
 
-    // Cargar obras del cliente seleccionado
-    if (cliente) {
-      fetchObras(cliente)
+    // Si hay una obra seleccionada de otro cliente, limpiarla
+    if (selectedObra && (!selectedObra.rut || normalizarRut(selectedObra.rut) !== normalizarRut(cliente.rut))) {
+      setSelectedObra(null)
+      setObraSearchValue('')
     }
   }
 
-  const handleObraChange = (obra: { obraId: number, nombreObra: string, numeroObra: string } | null) => {
+  const handleObraChange = async (obra: ObraFilterOption | null) => {
     setSelectedObra(obra)
+
+    if (!obra) {
+      if (!clienteFiltroManual) {
+        setSelectedCliente(null)
+        setClienteSearchValue('')
+      }
+      return
+    }
+
+    // Si no se eligió cliente manualmente (o no había cliente), prellenar el cliente de la obra
+    if (!clienteFiltroManual || !selectedCliente) {
+      const clienteObra = await buscarClientePorObra(obra)
+      if (clienteObra) {
+        setSelectedCliente(clienteObra)
+      }
+    }
+  }
+
+  const handleLimpiarFiltros = () => {
+    const { fechaInicio: defaultFechaInicio, fechaFin: defaultFechaFin } = getDefaultDateRange()
+    setShouldClearSelection(true)
+    setFechaInicio(defaultFechaInicio)
+    setFechaFin(defaultFechaFin)
+    setSelectedCliente(null)
+    setClienteFiltroManual(false)
+    setClienteSearchValue('')
+    setSelectedObra(null)
+    setObraSearchValue('')
+    setSelectedLaboratorista('')
+    setSelectedSectorComercial('')
+    setSelectedComuna('')
+    setSelectedEstado([...ESTADOS_POR_RECIBIR])
+    setActiveKpiFilter(null)
+    setGlobalFilterValue('')
+    setSelectedVisits([])
+    onVisitSelect(null)
   }
 
   const handleRowSelection = (row: Agenda) => {
@@ -2126,16 +2295,17 @@ const VisitListTable = ({
 
   // Función para exportar a Excel
   const handleExportToExcel = () => {
-    if (selectedVisits.length === 0) {
+    const visitsToExport = selectedVisits.length > 0 ? selectedVisits : filteredData
+    if (visitsToExport.length === 0) {
       setAlertSeverity('warning')
-      setAlertMessage('No hay visitas seleccionadas para exportar')
+      setAlertMessage('No hay visitas disponibles para exportar')
       setAlertOpen(true)
       return
     }
 
     try {
       // Preparar los datos para el Excel
-      const excelData = selectedVisits.map(visit => {
+      const excelData = visitsToExport.map(visit => {
         const fechaInicio = parseDateFromBackend(visit.fechaInicio.toString())
         const fecha = fechaInicio.toLocaleDateString('es-ES')
         const hora = `${fechaInicio.getHours().toString().padStart(2, '0')}:${fechaInicio.getMinutes().toString().padStart(2, '0')}`
@@ -2157,7 +2327,7 @@ const VisitListTable = ({
           'RUT Cliente': visit.cliente?.rut || 'Sin RUT',
           'Número Obra': visit.obra?.numeroObra || 'Sin Obra',
           'Nombre Obra': visit.obra?.nombreObra || 'Sin Obra',
-          'Comuna': visit.obra?.comuna || 'Sin Comuna',
+          'Comuna': visit.comuna || visit.obra?.comuna || 'Sin Comuna',
           'Región': visit.obra?.region || 'Sin Región',
           'Estado': visit.estado.replace(/_/g, ' '), // Reemplazar guiones bajos por espacios
           'Hora Llegada': visit.horaLlegada || '---',
@@ -2208,7 +2378,7 @@ const VisitListTable = ({
 
       // Mostrar mensaje de éxito
       setAlertSeverity('success')
-      setAlertMessage(`Se exportaron ${selectedVisits.length} visitas a Excel correctamente`)
+      setAlertMessage(`Se exportaron ${visitsToExport.length} visitas a Excel correctamente`)
       setAlertOpen(true)
 
     } catch (error) {
@@ -2225,9 +2395,28 @@ const VisitListTable = ({
     () => [
       {
         id: 'select',
-        header: () => <div></div>,
+        header: () => (
+          <Checkbox
+            size='small'
+            checked={filteredData.length > 0 && selectedVisits.length === filteredData.length}
+            indeterminate={selectedVisits.length > 0 && selectedVisits.length < filteredData.length}
+            onChange={() => {
+              if (selectedVisits.length === filteredData.length) {
+                setSelectedVisits([])
+                onVisitSelect(null)
+              } else {
+                setSelectedVisits(filteredData)
+                if (filteredData.length > 0) {
+                  onVisitSelect(filteredData[0])
+                }
+              }
+            }}
+            inputProps={{ 'aria-label': 'Seleccionar todo' }}
+          />
+        ),
         cell: ({ row }: { row: any }) => (
           <Checkbox
+            size='small'
             checked={selectedVisits.some(v => v.id === row.original.id)}
             onChange={() => handleRowSelection(row.original)}
             inputProps={{ 'aria-label': 'select row' }}
@@ -2325,7 +2514,7 @@ const VisitListTable = ({
         }
       ),
       columnHelper.accessor(
-        row => row.obra?.comuna || 'Sin Comuna',
+        row => row.comuna || row.obra?.comuna || 'Sin Comuna',
         {
           id: 'comuna',
           header: 'Comuna',
@@ -2535,7 +2724,7 @@ const VisitListTable = ({
         )
       })
     ],
-    [selectedVisit, selectedVisits]
+    [selectedVisit, selectedVisits, filteredData]
   )
 
   const table = useReactTable({
@@ -2598,144 +2787,152 @@ const VisitListTable = ({
           <CardHeader title='Gestión de Visitas' />
           <Divider />
 
-          {/* Tarjetas KPI, Filtros y Botón Editar */}
+          {/* Tarjetas KPI y Filtros en una fila */}
           <Box className='p-4'>
-            <Box sx={{ mb: 3.5 }}>
+            <Box sx={{ mb: 2.5 }}>
               <VisitSummaryCards
                 stats={summaryStats}
                 activeFilter={activeKpiFilter}
                 onToggleFilter={handleToggleKpiFilter}
               />
             </Box>
-            <Grid container spacing={2} alignItems='center'>
-              {/* Primera Fila */}
-              <Grid item xs={12} sm={2}>
+            <Box
+              data-testid='visitas-filters-row'
+              sx={{
+                display: 'flex',
+                alignItems: 'flex-end',
+                gap: 0.85,
+                flexWrap: { xs: 'wrap', lg: 'nowrap' }
+              }}
+            >
+              {/* Desde */}
+              <Box sx={{ flex: '0 0 136px', minWidth: 132 }}>
+                <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                  Desde
+                </Typography>
                 <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={es}>
                   <DatePicker
-                    label="Fecha Inicio"
                     value={fechaInicio ? new Date(fechaInicio + 'T00:00:00') : null}
                     onChange={handleFechaChange}
                     slotProps={{
                       textField: {
                         fullWidth: true,
-                        size: 'small'
+                        size: 'small',
+                        inputProps: { 'aria-label': 'Desde' },
+                        sx: {
+                          '& .MuiOutlinedInput-root': {
+                            height: 36,
+                            borderRadius: '8px',
+                            fontSize: '0.8125rem',
+                            pr: 1
+                          },
+                          '& .MuiOutlinedInput-input': {
+                            py: 0.5,
+                            pl: 1,
+                            pr: 0.25
+                          },
+                          '& .MuiInputAdornment-root': {
+                            ml: 0
+                          },
+                          '& .MuiIconButton-root': {
+                            p: 0.35,
+                            mr: 0
+                          },
+                          '& .MuiSvgIcon-root': {
+                            fontSize: '1.05rem'
+                          }
+                        }
                       }
                     }}
                   />
                 </LocalizationProvider>
-              </Grid>
-              <Grid item xs={12} sm={2}>
+              </Box>
+              {/* Hasta */}
+              <Box sx={{ flex: '0 0 136px', minWidth: 132 }}>
+                <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                  Hasta
+                </Typography>
                 <LocalizationProvider dateAdapter={AdapterDateFns} adapterLocale={es}>
                   <DatePicker
-                    label="Fecha Fin"
                     value={fechaFin ? new Date(fechaFin + 'T00:00:00') : null}
                     onChange={handleFechaFinChange}
                     slotProps={{
                       textField: {
                         fullWidth: true,
-                        size: 'small'
+                        size: 'small',
+                        inputProps: { 'aria-label': 'Hasta' },
+                        sx: {
+                          '& .MuiOutlinedInput-root': {
+                            height: 36,
+                            borderRadius: '8px',
+                            fontSize: '0.8125rem',
+                            pr: 1
+                          },
+                          '& .MuiOutlinedInput-input': {
+                            py: 0.5,
+                            pl: 1,
+                            pr: 0.25
+                          },
+                          '& .MuiInputAdornment-root': {
+                            ml: 0
+                          },
+                          '& .MuiIconButton-root': {
+                            p: 0.35,
+                            mr: 0
+                          },
+                          '& .MuiSvgIcon-root': {
+                            fontSize: '1.05rem'
+                          }
+                        }
                       }
                     }}
                   />
                 </LocalizationProvider>
-              </Grid>
-              <Grid item xs={12} sm={2}>
-                <Select
-                  multiple
-                  value={activeKpiFilter === null ? selectedEstado : []}
-                  onChange={handleEstadoChange}
-                  displayEmpty
-                  fullWidth
-                  size='small'
-                  renderValue={(selected) => {
-                    if (selected.length === 0) {
-                      return 'Ningún estado seleccionado'
-                    }
-                    if (selected.length === todosLosEstados.length) {
-                      return 'Todos los Estados'
-                    }
-                    if (selected.length === 1) {
-                      return selected[0]
-                    }
-                    return `${selected.length} estados seleccionados`
-                  }}
-                >
-                  <MenuItem value='TODOS'>
-                    <Checkbox
-                      checked={activeKpiFilter === null && selectedEstado.length === todosLosEstados.length}
-                      indeterminate={activeKpiFilter === null && selectedEstado.length > 0 && selectedEstado.length < todosLosEstados.length}
-                    />
-                    Seleccionar todos
-                  </MenuItem>
-                  <MenuItem value='CREADA'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('CREADA') > -1} />
-                    Creada
-                  </MenuItem>
-                  <MenuItem value='ELIMINADA'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('ELIMINADA') > -1} />
-                    Eliminada
-                  </MenuItem>
-                  <MenuItem value='AGENDADA'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('AGENDADA') > -1} />
-                    Agendada
-                  </MenuItem>
-                  <MenuItem value='SUSPENDIDA'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('SUSPENDIDA') > -1} />
-                    Suspendida
-                  </MenuItem>
-                  <MenuItem value='SUSPENDIDA_TERRENO'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('SUSPENDIDA_TERRENO') > -1} />
-                    Suspendida Terreno
-                  </MenuItem>
-                  <MenuItem value='COMPLETADA'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('COMPLETADA') > -1} />
-                    Completada
-                  </MenuItem>
-                  <MenuItem value='EN_REVISION'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('EN_REVISION') > -1} />
-                    En Revisión
-                  </MenuItem>
-                  <MenuItem value='ANULADA'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('ANULADA') > -1} />
-                    Anulada
-                  </MenuItem>
-                  <MenuItem value='RECIBIDA_OK'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('RECIBIDA_OK') > -1} />
-                    Recibida OK
-                  </MenuItem>
-                  <MenuItem value='CODIFICADA'>
-                    <Checkbox checked={activeKpiFilter === null && selectedEstado.indexOf('CODIFICADA') > -1} />
-                    Codificada
-                  </MenuItem>
-                </Select>
-              </Grid>
-              <Grid item xs={12} sm={3}>
+              </Box>
+              {/* Cliente */}
+              <Box sx={{ flex: '1 1 110px', minWidth: 96 }}>
+                <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                  Cliente
+                </Typography>
                 <Autocomplete
                   fullWidth
                   size='small'
-                  options={clientes}
-                  getOptionLabel={(option) => `${option.nombreCliente} (${option.rut})`}
+                  open={clienteAutocompleteOpen}
+                  onOpen={() => setClienteAutocompleteOpen(true)}
+                  onClose={() => setClienteAutocompleteOpen(false)}
+                  options={clientesOptions}
+                  getOptionLabel={option => option.nombreCliente || ''}
+                  isOptionEqualToValue={(option, value) => option.clienteId === value.clienteId}
                   value={selectedCliente}
                   onChange={(_, newValue) => handleClienteChange(newValue)}
-                  onInputChange={(_, newInputValue) => setClienteSearchValue(newInputValue)}
-                  loading={loadingClientes}
-                  filterOptions={(options, { inputValue }) => {
-                    const searchTerm = inputValue.toLowerCase()
-                    return options.filter(option =>
-                      option.nombreCliente.toLowerCase().includes(searchTerm) ||
-                      option.rut.toLowerCase().includes(searchTerm)
-                    )
+                  onInputChange={(_, newInputValue, reason) => {
+                    if (reason === 'input') setClienteSearchValue(newInputValue)
+                    if (reason === 'clear') setClienteSearchValue('')
                   }}
-                  noOptionsText={clienteSearchValue.length < 2 ? 'Ingrese al menos 2 caracteres para buscar' : 'No se encontraron clientes'}
-                  renderInput={(params) => (
+                  loading={loadingClientes}
+                  filterOptions={x => x}
+                  noOptionsText='Sin clientes'
+                  renderInput={params => (
                     <TextField
                       {...params}
-                      placeholder={loadingClientes ? 'Cargando...' : 'Buscar cliente por nombre o RUT'}
+                      placeholder='Todos'
+                      inputProps={{
+                        ...params.inputProps,
+                        'aria-label': 'Cliente'
+                      }}
+                      sx={{
+                        '& .MuiOutlinedInput-root': {
+                          height: 36,
+                          borderRadius: '8px',
+                          fontSize: '0.8125rem',
+                          py: '0 !important'
+                        }
+                      }}
                       InputProps={{
                         ...params.InputProps,
                         endAdornment: (
                           <>
-                            {loadingClientes ? <CircularProgress color='inherit' size={20} /> : null}
+                            {loadingClientes ? <CircularProgress color='inherit' size={14} /> : null}
                             {params.InputProps.endAdornment}
                           </>
                         )
@@ -2745,51 +2942,65 @@ const VisitListTable = ({
                   renderOption={(props, option) => (
                     <Box component='li' {...props} key={option.clienteId}>
                       <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                        <Typography variant='body1'>
+                        <Typography variant='body2' sx={{ fontWeight: 500, lineHeight: 1.25 }}>
                           {option.nombreCliente}
                         </Typography>
-                        <Typography variant='caption' color='text.secondary'>
-                          RUT: {option.rut}
-                        </Typography>
+                        {option.rut && (
+                          <Typography variant='caption' color='text.secondary'>
+                            {option.rut}
+                          </Typography>
+                        )}
                       </Box>
                     </Box>
                   )}
                 />
-              </Grid>
-              <Grid item xs={12} sm={3}>
+              </Box>
+              {/* Obra */}
+              <Box sx={{ flex: '1 1 105px', minWidth: 92 }}>
+                <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                  Obra
+                </Typography>
                 <Autocomplete
                   fullWidth
                   size='small'
-                  options={obras}
-                  getOptionLabel={(option) => `${option.numeroObra} - ${option.nombreObra}`}
+                  open={obraAutocompleteOpen}
+                  onOpen={() => setObraAutocompleteOpen(true)}
+                  onClose={() => setObraAutocompleteOpen(false)}
+                  options={obrasOptions}
+                  getOptionLabel={option => (option.numeroObra ? `${option.numeroObra} - ${option.nombreObra}` : option.nombreObra)}
+                  isOptionEqualToValue={(option, value) => option.obraId === value.obraId}
                   value={selectedObra}
-                  onChange={(_, newValue) => handleObraChange(newValue)}
-                  onInputChange={(_, newInputValue) => setObraSearchValue(newInputValue)}
-                  loading={loadingObras}
-                  disabled={!selectedCliente}
-                  filterOptions={(options, { inputValue }) => {
-                    const searchTerm = inputValue.toLowerCase()
-                    return options.filter(option =>
-                      option.nombreObra.toLowerCase().includes(searchTerm) ||
-                      option.numeroObra.toLowerCase().includes(searchTerm)
-                    )
+                  onChange={(_, newValue) => {
+                    void handleObraChange(newValue)
                   }}
-                  noOptionsText={
-                    !selectedCliente ? 'Seleccione un cliente primero' :
-                      obraSearchValue.length < 2 ? 'Ingrese al menos 2 caracteres para buscar' : 'No se encontraron obras'
-                  }
-                  renderInput={(params) => (
+                  onInputChange={(_, newInputValue, reason) => {
+                    if (reason === 'input') setObraSearchValue(newInputValue)
+                    if (reason === 'clear') setObraSearchValue('')
+                  }}
+                  loading={loadingObras}
+                  filterOptions={x => x}
+                  noOptionsText='Sin obras activas'
+                  renderInput={params => (
                     <TextField
                       {...params}
-                      placeholder={
-                        !selectedCliente ? 'Seleccione un cliente primero' :
-                          loadingObras ? 'Cargando...' : 'Buscar obra por nombre o número'
-                      }
+                      placeholder='Todos'
+                      inputProps={{
+                        ...params.inputProps,
+                        'aria-label': 'Obra'
+                      }}
+                      sx={{
+                        '& .MuiOutlinedInput-root': {
+                          height: 36,
+                          borderRadius: '8px',
+                          fontSize: '0.8125rem',
+                          py: '0 !important'
+                        }
+                      }}
                       InputProps={{
                         ...params.InputProps,
                         endAdornment: (
                           <>
-                            {loadingObras ? <CircularProgress color='inherit' size={20} /> : null}
+                            {loadingObras ? <CircularProgress color='inherit' size={14} /> : null}
                             {params.InputProps.endAdornment}
                           </>
                         )
@@ -2799,42 +3010,55 @@ const VisitListTable = ({
                   renderOption={(props, option) => (
                     <Box component='li' {...props} key={option.obraId}>
                       <Box sx={{ display: 'flex', flexDirection: 'column' }}>
-                        <Typography variant='body1'>
+                        <Typography variant='body2' sx={{ fontWeight: 500, lineHeight: 1.25 }}>
                           {option.numeroObra} - {option.nombreObra}
                         </Typography>
+                        {option.nombreCliente && (
+                          <Typography variant='caption' color='text.secondary'>
+                            {option.nombreCliente}
+                          </Typography>
+                        )}
                       </Box>
                     </Box>
                   )}
                 />
-              </Grid>
-
-              {/* Segunda fila: Laboratorista, Estados, etc. */}
-              <Grid item xs={12} sm={3}>
+              </Box>
+              {/* Laboratorista */}
+              <Box sx={{ flex: '1 1 110px', minWidth: 96 }}>
+                <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                  Laboratorista
+                </Typography>
                 <Autocomplete
                   fullWidth
                   size='small'
                   options={laboratoristas}
-                  getOptionLabel={(option) => option.name}
+                  getOptionLabel={option => option.name}
+                  isOptionEqualToValue={(option, value) => option.id === value.id}
                   value={laboratoristas.find(lab => lab.name === selectedLaboratorista) || null}
                   onChange={(_, newValue) => setSelectedLaboratorista(newValue?.name || '')}
-                  onInputChange={(_, newInputValue) => setLaboratoristaSearchValue(newInputValue)}
                   loading={loadingLaboratoristas}
-                  filterOptions={(options, { inputValue }) => {
-                    const searchTerm = inputValue.toLowerCase()
-                    return options.filter(option =>
-                      option.name.toLowerCase().includes(searchTerm)
-                    )
-                  }}
-                  noOptionsText={laboratoristaSearchValue.length < 2 ? 'Ingrese al menos 2 caracteres para buscar' : 'No se encontraron laboratoristas'}
-                  renderInput={(params) => (
+                  noOptionsText='Sin laboratoristas'
+                  renderInput={params => (
                     <TextField
                       {...params}
-                      placeholder={loadingLaboratoristas ? 'Cargando...' : 'Buscar laboratorista por nombre'}
+                      placeholder='Todos'
+                      inputProps={{
+                        ...params.inputProps,
+                        'aria-label': 'Laboratorista'
+                      }}
+                      sx={{
+                        '& .MuiOutlinedInput-root': {
+                          height: 36,
+                          borderRadius: '8px',
+                          fontSize: '0.8125rem',
+                          py: '0 !important'
+                        }
+                      }}
                       InputProps={{
                         ...params.InputProps,
                         endAdornment: (
                           <>
-                            {loadingLaboratoristas ? <CircularProgress color='inherit' size={20} /> : null}
+                            {loadingLaboratoristas ? <CircularProgress color='inherit' size={14} /> : null}
                             {params.InputProps.endAdornment}
                           </>
                         )
@@ -2843,167 +3067,318 @@ const VisitListTable = ({
                   )}
                   renderOption={(props, option) => (
                     <Box component='li' {...props} key={option.id}>
-                      <Typography variant='body1'>
-                        {option.name}
-                      </Typography>
+                      <Typography variant='body2'>{option.name}</Typography>
                     </Box>
                   )}
                 />
-              </Grid>
-
-              <Grid item xs={12} sm={2}>
-                <FormControlLabel
-                  control={<Checkbox checked={activeKpiFilter === null && porRecibir} onChange={handlePorRecibirChange} />}
-                  label='Por Recibir'
-                />
-              </Grid>
-
-              {/* Segunda Fila */}
-              <Grid item xs={3}>
-                <TextField
+              </Box>
+              {/* Sector comercial */}
+              <Box sx={{ flex: '1 1 115px', minWidth: 100 }}>
+                <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                  Sector comercial
+                </Typography>
+                <Autocomplete
                   fullWidth
                   size='small'
-                  placeholder='Buscar en todas las columnas...'
-                  value={globalFilterValue}
-                  onChange={e => setGlobalFilterValue(e.target.value)}
-                  InputProps={{
-                    startAdornment: <i className='ri-search-line' style={{ marginRight: '8px', color: '#aaa' }}></i>,
-                    endAdornment: globalFilterValue && (
-                      <InputAdornment position="end">
-                        <IconButton
-                          disabled={soloLectura}
-                          size="small"
-                          onClick={() => setGlobalFilterValue('')}
-                          edge="end"
-                        >
-                          <i className='ri-close-line' style={{ fontSize: '16px' }}></i>
-                        </IconButton>
-                      </InputAdornment>
-                    )
-                  }}
+                  options={OPCIONES_SECTORES_COMERCIALES}
+                  value={selectedSectorComercial || null}
+                  onChange={(_, newValue) => setSelectedSectorComercial(newValue || '')}
+                  noOptionsText='Sin sectores'
+                  renderInput={params => (
+                    <TextField
+                      {...params}
+                      placeholder='Todos'
+                      inputProps={{
+                        ...params.inputProps,
+                        'aria-label': 'Sector comercial'
+                      }}
+                      sx={{
+                        '& .MuiOutlinedInput-root': {
+                          height: 36,
+                          borderRadius: '8px',
+                          fontSize: '0.8125rem',
+                          py: '0 !important'
+                        }
+                      }}
+                    />
+                  )}
                 />
-              </Grid>
-              <Grid item xs={12} sm={2}>
-                <Button
-                  disabled={soloLectura}
-                  variant='contained'
+              </Box>
+              {/* Comuna */}
+              <Box sx={{ flex: '1 1 105px', minWidth: 92 }}>
+                <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                  Comuna
+                </Typography>
+                <Autocomplete
                   fullWidth
-                  onClick={() => {
-                    // Limpiar filtros y establecer los últimos 7 días
-                    const { fechaInicio: defaultFechaInicio, fechaFin: defaultFechaFin } = getDefaultDateRange()
-
-                    // Activar la bandera para limpiar selección después de cargar datos
-                    setShouldClearSelection(true)
-
-                    setFechaInicio(defaultFechaInicio)
-                    setFechaFin(defaultFechaFin)
-                    setSelectedLaboratorista('')
-                    setSelectedEstado([])
-                    setPorRecibir(true)
-                    setActiveKpiFilter(null)
-                    setGlobalFilterValue('')
-                    setSelectedCliente(null)
-                    setSelectedObra(null)
-                    setObras([])
-                    // Limpiar selección inmediatamente también
-                    setSelectedVisits([])
-                    onVisitSelect(null)
+                  size='small'
+                  options={TODAS_LAS_COMUNAS}
+                  value={selectedComuna || null}
+                  onChange={(_, newValue) => setSelectedComuna(newValue || '')}
+                  noOptionsText='Sin comunas'
+                  renderInput={params => (
+                    <TextField
+                      {...params}
+                      placeholder='Todos'
+                      inputProps={{
+                        ...params.inputProps,
+                        'aria-label': 'Comuna'
+                      }}
+                      sx={{
+                        '& .MuiOutlinedInput-root': {
+                          height: 36,
+                          borderRadius: '8px',
+                          fontSize: '0.8125rem',
+                          py: '0 !important'
+                        }
+                      }}
+                    />
+                  )}
+                />
+              </Box>
+              {/* Estado visita */}
+              <Box sx={{ flex: '0 0 162px', minWidth: 156 }}>
+                <Select
+                  multiple
+                  value={activeKpiFilter === null ? selectedEstado : []}
+                  onChange={handleEstadoChange}
+                  displayEmpty
+                  fullWidth
+                  size='small'
+                  inputProps={{ 'aria-label': 'Estado visita' }}
+                  sx={{
+                    height: 36,
+                    borderRadius: '8px',
+                    fontSize: '0.8125rem',
+                    '& .MuiSelect-select': {
+                      py: 0.75,
+                      pl: 1,
+                      pr: '30px !important'
+                    }
+                  }}
+                  renderValue={selected => {
+                    if (activeKpiFilter !== null) {
+                      return 'Estado visita'
+                    }
+                    if (selected.length === 0) {
+                      return 'Estado visita: Ninguno'
+                    }
+                    if (isTodosActive) {
+                      return 'Estado visita: Todos'
+                    }
+                    if (selected.length === 1) {
+                      return `Estado: ${ESTADO_LABELS[selected[0]] || selected[0]}`
+                    }
+                    return `Estado visita: ${selected.length} sel.`
                   }}
                 >
-                  Limpiar Filtros
-                </Button>
-              </Grid>
-              <Grid item xs={12} sm={2}>
+                  {ESTADOS_UNIVERSO_P2.map(estado => (
+                    <MenuItem key={estado} value={estado} dense>
+                      <Checkbox size='small' checked={activeKpiFilter === null && selectedEstado.indexOf(estado) > -1} />
+                      <Typography variant='body2'>{ESTADO_LABELS[estado] || estado}</Typography>
+                    </MenuItem>
+                  ))}
+                </Select>
+              </Box>
+              {/* Filtro rápido: Todos */}
+              <Button
+                data-testid='visitas-quick-todos'
+                variant='outlined'
+                size='small'
+                onClick={handleSelectTodos}
+                sx={theme => ({
+                  height: 36,
+                  minWidth: 'auto',
+                  px: 1.5,
+                  borderRadius: '8px',
+                  fontSize: '0.8rem',
+                  fontWeight: isTodosActive ? 600 : 500,
+                  textTransform: 'none',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  borderColor: isTodosActive ? theme.palette.primary.main : theme.palette.divider,
+                  color: isTodosActive ? theme.palette.primary.main : theme.palette.text.secondary,
+                  bgcolor: isTodosActive ? alpha(theme.palette.primary.main, 0.08) : 'transparent',
+                  '&:hover': {
+                    borderColor: theme.palette.primary.main,
+                    bgcolor: alpha(theme.palette.primary.main, 0.12)
+                  }
+                })}
+              >
+                Todos
+              </Button>
+              {/* Filtro rápido: Por recibir */}
+              <Button
+                data-testid='visitas-quick-por-recibir'
+                variant='outlined'
+                size='small'
+                onClick={handleSelectPorRecibir}
+                sx={theme => ({
+                  height: 36,
+                  minWidth: 'auto',
+                  px: 1.5,
+                  borderRadius: '8px',
+                  fontSize: '0.8rem',
+                  fontWeight: isPorRecibirActive ? 600 : 500,
+                  textTransform: 'none',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  borderColor: isPorRecibirActive ? theme.palette.primary.main : theme.palette.divider,
+                  color: isPorRecibirActive ? theme.palette.primary.main : theme.palette.text.secondary,
+                  bgcolor: isPorRecibirActive ? alpha(theme.palette.primary.main, 0.08) : 'transparent',
+                  '&:hover': {
+                    borderColor: theme.palette.primary.main,
+                    bgcolor: alpha(theme.palette.primary.main, 0.12)
+                  }
+                })}
+              >
+                Por recibir
+              </Button>
+              {/* Limpiar */}
+              <Button
+                data-testid='visitas-clear-filters'
+                disabled={soloLectura}
+                variant='text'
+                size='small'
+                onClick={handleLimpiarFiltros}
+                sx={{
+                  height: 36,
+                  minWidth: 'auto',
+                  px: 1.25,
+                  borderRadius: '8px',
+                  fontSize: '0.8rem',
+                  fontWeight: 500,
+                  textTransform: 'none',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  color: 'text.secondary',
+                  '&:hover': {
+                    color: 'text.primary'
+                  }
+                }}
+              >
+                Limpiar
+              </Button>
+            </Box>
+          </Box>
+
+          <Divider />
+
+          {/* Barra superior de la tabla: título + contador a la izquierda, buscador + acciones a la derecha */}
+          <Box
+            data-testid='visitas-table-toolbar'
+            sx={{
+              px: 4,
+              py: 2,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 1.5
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+              <Typography variant='subtitle1' sx={{ fontWeight: 700, color: 'text.primary' }}>
+                Visitas
+              </Typography>
+              <Typography variant='caption' color='text.secondary' data-testid='visitas-count-label'>
+                {table.getFilteredRowModel().rows.length} {table.getFilteredRowModel().rows.length === 1 ? 'registro' : 'registros'}
+              </Typography>
+              {selectedVisits.length > 0 && (
                 <Tooltip
                   title={
-                    selectedVisits.length === 0
-                      ? 'Seleccione al menos una visita'
-                      : !allSelectedHaveSameStatus
-                        ? 'Todas las visitas seleccionadas deben tener el mismo estado'
-                        : !isAllowedStatusForBulkChange
-                          ? 'Solo se pueden cambiar visitas que estén en estado: En Revisión, Anulada o Recibida OK'
-                          : !hasAvailableStatesForBulkEdit
-                            ? 'No hay estados disponibles para cambiar desde el estado actual'
-                            : 'Editar estado de las visitas seleccionadas'
+                    !allSelectedHaveSameStatus
+                      ? 'Todas las visitas seleccionadas deben tener el mismo estado'
+                      : !isAllowedStatusForBulkChange
+                        ? 'Solo se pueden cambiar visitas que estén en estado: En Revisión, Anulada o Recibida OK'
+                        : !hasAvailableStatesForBulkEdit
+                          ? 'No hay estados disponibles para cambiar desde el estado actual'
+                          : 'Editar estado de las visitas seleccionadas'
                   }
                 >
                   <span>
                     <Button
                       variant='contained'
                       color='warning'
-                      fullWidth
-                      onClick={() => {
-                        setIsBulkEditOpen(true)
-                      }}
-                      disabled={soloLectura || selectedVisits.length === 0 || !allSelectedHaveSameStatus || !isAllowedStatusForBulkChange || !hasAvailableStatesForBulkEdit}
+                      size='small'
+                      onClick={() => setIsBulkEditOpen(true)}
+                      disabled={soloLectura || !allSelectedHaveSameStatus || !isAllowedStatusForBulkChange || !hasAvailableStatesForBulkEdit}
+                      sx={{ height: 34, borderRadius: '8px', textTransform: 'none', fontSize: '0.8rem' }}
                     >
                       Editar Seleccionadas ({selectedVisits.length})
                     </Button>
                   </span>
                 </Tooltip>
-              </Grid>
-              <Grid item xs={12} sm={2}>
-                <Box sx={{ display: 'flex', alignItems: 'center', height: '100%' }}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={filteredData.length > 0 && selectedVisits.length === filteredData.length}
-                        indeterminate={selectedVisits.length > 0 && selectedVisits.length < filteredData.length}
-                        onChange={() => {
-                          if (selectedVisits.length === filteredData.length) {
-                            // Deseleccionar todas
-                            console.log('🧹 Limpiando selección de visitas (desde seleccionar todo)')
-                            setSelectedVisits([])
-                            onVisitSelect(null)
-                          } else {
-                            // Seleccionar todas las visibles
-                            console.log('✅ Seleccionando todas las visitas:', filteredData.length)
-                            setSelectedVisits(filteredData)
-                            if (filteredData.length > 0) {
-                              onVisitSelect(filteredData[0])
-                            }
-                          }
-                        }}
-                      />
-                    }
-                    label="Seleccionar todo"
-                    sx={{ mr: 1 }}
-                  />
-                </Box>
-              </Grid>
-              <Grid item xs={12} sm={2}>
-                <Button
-                  variant='outlined'
-                  color='secondary'
-                  fullWidth
-                  onClick={() => {
-                    console.log('🧹 Limpiando selección de visitas')
-                    setSelectedVisits([])
-                    onVisitSelect(null)
-                  }}
-                  disabled={soloLectura || selectedVisits.length === 0}
-                >
-                  Limpiar Selección
-                </Button>
-              </Grid>
-              <Grid item xs={12} sm={2}>
-                <Button
-                  variant='contained'
-                  color='success'
-                  fullWidth
-                  onClick={handleExportToExcel}
-                  disabled={selectedVisits.length === 0 || soloLectura}
-                  startIcon={<i className='ri-file-excel-2-line' />}
-                >
-                  Exportar a Excel ({selectedVisits.length})
-                </Button>
-              </Grid>
-              <Grid item xs={12} sm={2} />
-
-            </Grid>
+              )}
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              <TextField
+                size='small'
+                placeholder='Buscar visitas...'
+                value={globalFilterValue}
+                onChange={e => setGlobalFilterValue(e.target.value)}
+                sx={{
+                  width: { xs: '100%', sm: 220 },
+                  '& .MuiOutlinedInput-root': {
+                    height: 36,
+                    borderRadius: '8px',
+                    fontSize: '0.8125rem'
+                  }
+                }}
+                InputProps={{
+                  endAdornment: globalFilterValue ? (
+                    <InputAdornment position='end'>
+                      <IconButton
+                        disabled={soloLectura}
+                        size='small'
+                        onClick={() => setGlobalFilterValue('')}
+                        edge='end'
+                      >
+                        <i className='ri-close-line' style={{ fontSize: '16px' }} />
+                      </IconButton>
+                    </InputAdornment>
+                  ) : undefined
+                }}
+              />
+              <Button
+                variant='outlined'
+                color='secondary'
+                size='small'
+                onClick={() => {
+                  setSelectedVisits([])
+                  onVisitSelect(null)
+                }}
+                disabled={soloLectura || selectedVisits.length === 0}
+                sx={{
+                  height: 36,
+                  borderRadius: '8px',
+                  textTransform: 'none',
+                  fontSize: '0.8rem',
+                  whiteSpace: 'nowrap',
+                  borderColor: 'divider'
+                }}
+              >
+                Limpiar selección
+              </Button>
+              <Button
+                variant='outlined'
+                color='primary'
+                size='small'
+                onClick={handleExportToExcel}
+                disabled={soloLectura || (selectedVisits.length === 0 && filteredData.length === 0)}
+                sx={{
+                  height: 36,
+                  borderRadius: '8px',
+                  textTransform: 'none',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                {selectedVisits.length > 0 ? `Exportar CSV (Excel) (${selectedVisits.length})` : 'Exportar CSV (Excel)'}
+              </Button>
+            </Box>
           </Box>
-
-          <Divider />
 
           {/* Contenedor Principal */}
           <Box sx={{ height: '500px', overflowY: 'auto' }}>

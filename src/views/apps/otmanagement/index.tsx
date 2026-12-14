@@ -10,6 +10,7 @@ import Grid from '@mui/material/Grid'
 
 // Component Imports
 import VisitListTable from './VisitListTable'
+import type { VisitGeneralFilters } from './VisitListTable'
 import OtListTable from './OtListTable'
 import UserListCards from './UserListCards'
 
@@ -44,7 +45,7 @@ interface Agenda {
 const UserList = ({ data }: { data: Agenda[] }) => {
   const [selectedVisit, setSelectedVisit] = useState<Agenda | null>(null)
   const [selectedVisits, setSelectedVisits] = useState<Agenda[]>([])
-  const [dateFilters, setDateFilters] = useState<{ fechaInicio: string, fechaFin: string }>({
+  const [generalFilters, setGeneralFilters] = useState<VisitGeneralFilters>({
     fechaInicio: '',
     fechaFin: ''
   })
@@ -58,8 +59,8 @@ const UserList = ({ data }: { data: Agenda[] }) => {
     setSelectedVisits(visits)
   }, [])
 
-  const handleFiltersChange = useCallback((filters: { fechaInicio: string, fechaFin: string }) => {
-    setDateFilters(filters)
+  const handleFiltersChange = useCallback((filters: VisitGeneralFilters) => {
+    setGeneralFilters(filters)
   }, [])
 
   const handleVisitStatusChange = useCallback(() => {
@@ -86,8 +87,13 @@ const UserList = ({ data }: { data: Agenda[] }) => {
         <OtListTable
           selectedVisit={selectedVisit}
           selectedVisits={selectedVisits}
-          fechaInicio={dateFilters.fechaInicio}
-          fechaFin={dateFilters.fechaFin}
+          fechaInicio={generalFilters.fechaInicio}
+          fechaFin={generalFilters.fechaFin}
+          clienteId={generalFilters.clienteId}
+          obraId={generalFilters.obraId}
+          laboratorista={generalFilters.laboratorista}
+          sectorComercial={generalFilters.sectorComercial}
+          comuna={generalFilters.comuna}
           refreshTrigger={refreshTrigger}
         />
       </Grid>

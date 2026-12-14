@@ -122,12 +122,22 @@ const OtListTable = ({
   selectedVisits,
   fechaInicio,
   fechaFin,
+  clienteId,
+  obraId,
+  laboratorista,
+  sectorComercial,
+  comuna,
   refreshTrigger
 }: {
   selectedVisit: Agenda | null
   selectedVisits: Agenda[]
   fechaInicio?: string
   fechaFin?: string
+  clienteId?: string
+  obraId?: string
+  laboratorista?: string
+  sectorComercial?: string
+  comuna?: string
   refreshTrigger?: number
 }) => {
   // States
@@ -248,27 +258,36 @@ const OtListTable = ({
     fetchAgendas()
   }, [])
 
-  // Cargar OTs basadas en visitas seleccionadas o rango de fechas
+  // Construir URL de consulta para OTs respetando selección de visitas o filtros generales
+  const buildOtQueryUrl = () => {
+    const params = new URLSearchParams()
+
+    // Si hay visitas seleccionadas, restringir el universo de OTs a las visitas seleccionadas
+    if (selectedVisits && selectedVisits.length > 0) {
+      const agendaIds = selectedVisits.map(visit => visit.id.toString())
+      params.append('agendaIds', agendaIds.join(','))
+      console.log('Cargando OTs para visitas:', agendaIds)
+    } else {
+      // Si no hay visitas seleccionadas, aplicar todos los filtros generales
+      if (fechaInicio) params.append('fechaInicio', fechaInicio)
+      if (fechaFin) params.append('fechaFin', fechaFin)
+      if (clienteId) params.append('clienteId', clienteId)
+      if (obraId) params.append('obraId', obraId)
+      if (laboratorista) params.append('laboratorista', laboratorista)
+      if (sectorComercial) params.append('sectorComercial', sectorComercial)
+      if (comuna) params.append('comuna', comuna)
+    }
+
+    return params.toString() ? `/api/ot?${params.toString()}` : '/api/ot'
+  }
+
+  // Cargar OTs basadas en visitas seleccionadas o filtros generales
   useEffect(() => {
     const fetchOTs = async () => {
       try {
         setLoading(true)
 
-        // Construir parámetros de consulta
-        const params = new URLSearchParams()
-
-        // Si hay visitas seleccionadas, filtrar por sus IDs
-        if (selectedVisits && selectedVisits.length > 0) {
-          const agendaIds = selectedVisits.map(visit => visit.id.toString())
-          params.append('agendaIds', agendaIds.join(','))
-          console.log('Cargando OTs para visitas:', agendaIds)
-        } else {
-          // Si no hay visitas seleccionadas, usar rango de fechas
-          if (fechaInicio) params.append('fechaInicio', fechaInicio)
-          if (fechaFin) params.append('fechaFin', fechaFin)
-        }
-
-        const url = params.toString() ? `/api/ot?${params.toString()}` : '/api/ot'
+        const url = buildOtQueryUrl()
         console.log('Fetching OTs from:', url)
         const response = await fetch(url)
 
@@ -278,6 +297,7 @@ const OtListTable = ({
         console.log('OTs cargadas:', data.length)
         setAllOTs(data)
         setFilteredData(data)
+        setPageIndex(0)
       } catch (error) {
         console.error('Error al cargar OTs:', error)
         setAllOTs([])
@@ -288,7 +308,7 @@ const OtListTable = ({
     }
 
     fetchOTs()
-  }, [selectedVisits, fechaInicio, fechaFin, refreshTrigger])
+  }, [selectedVisits, fechaInicio, fechaFin, clienteId, obraId, laboratorista, sectorComercial, comuna, refreshTrigger])
 
   // Effect para manejar los filtros
   useEffect(() => {
@@ -519,20 +539,7 @@ const OtListTable = ({
     try {
       setLoading(true)
 
-      // Construir parámetros de consulta (misma lógica que en el useEffect)
-      const params = new URLSearchParams()
-
-      // Si hay visitas seleccionadas, filtrar por sus IDs
-      if (selectedVisits && selectedVisits.length > 0) {
-        const agendaIds = selectedVisits.map(visit => visit.id.toString())
-        params.append('agendaIds', agendaIds.join(','))
-      } else {
-        // Si no hay visitas seleccionadas, usar rango de fechas
-        if (fechaInicio) params.append('fechaInicio', fechaInicio)
-        if (fechaFin) params.append('fechaFin', fechaFin)
-      }
-
-      const url = params.toString() ? `/api/ot?${params.toString()}` : '/api/ot'
+      const url = buildOtQueryUrl()
       const response = await fetch(url)
 
       if (!response.ok) throw new Error('Error al cargar OTs')

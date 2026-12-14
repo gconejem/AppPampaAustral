@@ -62,11 +62,16 @@ export async function GET(request: Request) {
     const fechaInicio = searchParams.get('fechaInicio')
     const fechaFin = searchParams.get('fechaFin')
     const agendaIds = searchParams.get('agendaIds')
+    const clienteId = searchParams.get('clienteId')
+    const obraId = searchParams.get('obraId')
+    const laboratorista = searchParams.get('laboratorista')?.trim()
+    const sectorComercial = searchParams.get('sectorComercial')?.trim() || searchParams.get('sectoresComerciales')?.trim()
+    const comuna = searchParams.get('comuna')?.trim() || searchParams.get('comunas')?.trim()
 
     // Construir el filtro para OTs
     const whereFilter: any = {}
 
-    // Filtro por IDs de agenda (si se especifican, tiene prioridad sobre las fechas)
+    // Filtro por IDs de agenda (si se especifican, restringe el universo de OTs a las visitas seleccionadas)
     if (agendaIds) {
       const agendaIdArray = agendaIds.split(',').map(id => parseInt(id.trim())).filter(id => !isNaN(id))
       if (agendaIdArray.length > 0) {
@@ -98,9 +103,43 @@ export async function GET(request: Request) {
           }
         }
       }
+
+      // Filtros generales aplicados sobre la agenda asociada a la OT
+      const agendaFilter: any = {}
+      if (clienteId) {
+        const parsedClienteId = parseInt(clienteId, 10)
+        if (!Number.isNaN(parsedClienteId)) {
+          agendaFilter.clienteId = parsedClienteId
+        }
+      }
+      if (obraId) {
+        const parsedObraId = parseInt(obraId, 10)
+        if (!Number.isNaN(parsedObraId)) {
+          agendaFilter.obraId = parsedObraId
+        }
+      }
+      if (sectorComercial) {
+        const sectoresArray = sectorComercial.split(',').map(s => s.trim()).filter(Boolean)
+        if (sectoresArray.length === 1) {
+          agendaFilter.sectorComercial = sectoresArray[0]
+        } else if (sectoresArray.length > 1) {
+          agendaFilter.sectorComercial = { in: sectoresArray }
+        }
+      }
+      if (comuna) {
+        const comunasArray = comuna.split(',').map(c => c.trim()).filter(Boolean)
+        if (comunasArray.length === 1) {
+          agendaFilter.comuna = comunasArray[0]
+        } else if (comunasArray.length > 1) {
+          agendaFilter.comuna = { in: comunasArray }
+        }
+      }
+      if (Object.keys(agendaFilter).length > 0) {
+        whereFilter.agenda = agendaFilter
+      }
     }
 
-    console.log('OT Query filters:', { fechaInicio, fechaFin, agendaIds, whereFilter })
+    console.log('OT Query filters:', { fechaInicio, fechaFin, agendaIds, clienteId, obraId, laboratorista, sectorComercial, comuna, whereFilter })
 
     const ordenesTrabajo = await prisma.ordenTrabajo.findMany({
       where: whereFilter,
@@ -116,7 +155,17 @@ export async function GET(request: Request) {
         agenda: {
           include: {
             cliente: true,
-            obra: true
+            obra: true,
+            asignados: {
+              include: {
+                user: {
+                  select: {
+                    id: true,
+                    name: true
+                  }
+                }
+              }
+            }
           }
         },
         user: {
@@ -132,6 +181,18 @@ export async function GET(request: Request) {
       }
     })
 
+    // Filtrar por laboratorista cuando no hay selección explícita de visitas
+    const filteredOrdenesTrabajo = !agendaIds && laboratorista
+      ? ordenesTrabajo.filter(ot => {
+          const searchLower = laboratorista.toLowerCase()
+          const matchesAsignado = ot.agenda?.asignados?.some(asignado =>
+            asignado.user?.name?.toLowerCase().includes(searchLower)
+          )
+          const matchesUser = ot.user?.name?.toLowerCase().includes(searchLower)
+          return Boolean(matchesAsignado || matchesUser)
+        })
+      : ordenesTrabajo
+
     // Obtener el mapeo de estados desde la tabla EstadoOT
     const estadosOT = await prisma.estadoOT.findMany()
     const estadoMap = new Map()
@@ -142,7 +203,7 @@ export async function GET(request: Request) {
     })
 
     // Mapear los estados de las OTs
-    const ordenesTrabajoConEstados = ordenesTrabajo.map(ot => ({
+    const ordenesTrabajoConEstados = filteredOrdenesTrabajo.map(ot => ({
       ...ot,
       estadoOriginal: ot.estado, // Mantener el estado original
       estado: estadoMap.get(ot.estado) || ot.estado // Usar el mapeo o el estado original si no se encuentra
