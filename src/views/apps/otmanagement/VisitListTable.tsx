@@ -1116,50 +1116,15 @@ const VisitListTable = ({
   }
 
   const handleRowSelection = (row: Agenda) => {
-    console.log('📋 Selección de fila:', {
-      rowId: row.id,
-      estado: row.estado,
-      currentSelected: selectedVisits.map(v => ({ id: v.id, estado: v.estado }))
-    })
-
-    // Si es la fila seleccionada actualmente en el detalle, mantener el comportamiento de deselección
-    if (selectedVisit?.id === row.id) {
-      onVisitSelect(null)
-
-      // Remover de la lista de seleccionados también
-      setSelectedVisits(prev => {
-        const newSelected = prev.filter(v => v.id !== row.id)
-        console.log('📋 Removiendo de selectedVisits (detalle):', newSelected.length)
-        return newSelected
-      })
-
-      return
-    }
-
-    // Verificar si ya está en la lista de seleccionados
     const isSelected = selectedVisits.some(v => v.id === row.id)
 
     if (isSelected) {
-      // Si ya está seleccionada, la quitamos de la lista
-      setSelectedVisits(prev => {
-        const newSelected = prev.filter(v => v.id !== row.id)
-        console.log('📋 Removiendo de selectedVisits:', newSelected.length)
-        return newSelected
-      })
-
-      // Si era la que estaba en el detalle, quitar el detalle
+      setSelectedVisits(prev => prev.filter(v => v.id !== row.id))
       if (selectedVisit?.id === row.id) {
         onVisitSelect(null)
       }
     } else {
-      // Si no está seleccionada, la agregamos a la lista
-      setSelectedVisits(prev => {
-        const newSelected = [...prev, row]
-        console.log('📋 Agregando a selectedVisits:', newSelected.length)
-        return newSelected
-      })
-
-      // Actualizar el detalle para mostrar la fila recién seleccionada
+      setSelectedVisits(prev => [...prev, row])
       onVisitSelect(row)
     }
   }
@@ -2418,6 +2383,7 @@ const VisitListTable = ({
           <Checkbox
             size='small'
             checked={selectedVisits.some(v => v.id === row.original.id)}
+            onClick={e => e.stopPropagation()}
             onChange={() => handleRowSelection(row.original)}
             inputProps={{ 'aria-label': 'select row' }}
           />
@@ -2689,7 +2655,7 @@ const VisitListTable = ({
       columnHelper.accessor('id', {
         header: 'Acc',
         cell: ({ row }) => (
-          <div className='flex items-center'>
+          <div className='flex items-center' onClick={e => e.stopPropagation()}>
             <OptionMenu
               disabled={soloLectura}
               iconButtonProps={{ size: 'medium' }}
@@ -3432,7 +3398,11 @@ const VisitListTable = ({
                         </tr>
                       ) : (
                         table.getRowModel().rows.map(row => (
-                          <tr key={row.id} style={{ cursor: 'pointer' }}>
+                          <tr
+                            key={row.id}
+                            onClick={() => handleRowSelection(row.original)}
+                            style={{ cursor: 'pointer' }}
+                          >
                             {row.getVisibleCells().map(cell => (
                               <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
                             ))}
