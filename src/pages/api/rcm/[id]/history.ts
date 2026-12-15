@@ -1,14 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next'
-import { PrismaClient } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
-
-/**
- * Use a singleton PrismaClient to avoid multiple instances in dev (HMR)
- */
-const prisma: PrismaClient = (global as any).prisma || new PrismaClient()
-    ; (global as any).prisma = prisma
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
     const { id } = req.query
