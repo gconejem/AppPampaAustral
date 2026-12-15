@@ -16,8 +16,17 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
     const cliente = agenda.cliente
     const obra = agenda.obra
 
-    // Información del laboratorista (primer usuario asignado)
-    const laboratorista = agenda.asignados?.[0]?.user?.name || 'No asignado'
+    // Información del laboratorista (principal o primer usuario asignado)
+    const laboratorista =
+        agenda.asignados?.find((item: any) => item.esPrincipal)?.user?.name ||
+        agenda.asignados?.[0]?.user?.name ||
+        'No asignado'
+    const horaLlegada = acepVisita.hora_llegada || agenda.horaLlegada || ''
+    const horaSalida = acepVisita.hora_salida || agenda.horaSalida || ''
+    const movilizacionRaw = String(acepVisita.movilizacion ?? agenda.movilizacion ?? '').trim().toLowerCase()
+    const movilizacionLabel = movilizacionRaw === 'si' || movilizacionRaw === 'sí' ? 'Si' : 'No'
+    const kmRaw = acepVisita.kms_adicionales ?? acepVisita.km_adicionales ?? agenda.kmAdicionales
+    const kmAdicionalesLabel = kmRaw !== undefined && kmRaw !== null && String(kmRaw).trim() !== '' ? String(kmRaw) : 'N/A'
 
     // Fecha de la visita
     const fechaVisita = agenda.fechaInicio ? parseDateFromBackend(agenda.fechaInicio) : new Date()
@@ -264,21 +273,21 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
           </div>
           <div class="field-inline">
             <span class="field-inline-label">Hora llegada:</span>
-            <div class="field-inline-value">${acepVisita.hora_llegada || ''}</div>
+            <div class="field-inline-value">${horaLlegada}</div>
           </div>
         </div>
         <div class="field-row-inline">
           <div class="field-inline">
             <span class="field-inline-label">Hora Salida:</span>
-            <div class="field-inline-value">${acepVisita.hora_salida || ''}</div>
+            <div class="field-inline-value">${horaSalida}</div>
           </div>
           <div class="field-inline">
             <span class="field-inline-label">Movilización:</span>
-            <div class="field-inline-value">${acepVisita.movilizacion === 'si' ? 'Si' : 'No'}</div>
+            <div class="field-inline-value">${movilizacionLabel}</div>
           </div>
           <div class="field-inline">
             <span class="field-inline-label">Km. Adicionales:</span>
-            <div class="field-inline-value">${acepVisita.km_adicionales || 'N/A'}</div>
+            <div class="field-inline-value">${kmAdicionalesLabel}</div>
           </div>
         </div>
       </div>
@@ -296,15 +305,20 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
             </tr>
           </thead>
           <tbody>
-            ${ordenesTrabajo.map((ot: any) => `
+            ${ordenesTrabajo.map((ot: any) => {
+              const numeroOT = ot.numeroCorrelativo != null ? String(ot.numeroCorrelativo).padStart(6, '0') : ot.clave || ot.id
+              const descripcionOT = ot.tipoOT?.descripcion || ot.tipoOT?.codigo || ''
+              const estadoOT = ot.estadoOT?.estado || ot.estado || 'Completado'
+              return `
               <tr>
-                <td>${ot.id}</td>
-                <td>${ot.descripcion || ot.tipoOT?.nombre || ''}</td>
+                <td>${numeroOT}</td>
+                <td>${descripcionOT}</td>
                 <td>Digital</td>
-                <td>${ot.estadoOT?.nombre || 'Completado'}</td>
+                <td>${estadoOT}</td>
                 <td>Sin Obs.</td>
               </tr>
-            `).join('')}
+            `
+            }).join('')}
           </tbody>
         </table>
       </div>
@@ -387,11 +401,11 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
         // Generar nombre del archivo
         const fileName = `Comprobante_Visita_${agendaId}.pdf`
-
+        const isDownload = url.searchParams.get('download') === '1'
         return new NextResponse(Buffer.from(pdfBuffer), {
             headers: {
                 'Content-Type': 'application/pdf',
-                'Content-Disposition': `attachment; filename="${fileName}"`
+                'Content-Disposition': `${isDownload ? 'attachment' : 'inline'}; filename="${fileName}"`
             }
         })
 

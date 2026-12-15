@@ -1121,48 +1121,42 @@ const VisitListTable = ({
   const handlePDFClick = async (visit?: Agenda) => {
     const targetVisit = visit || selectedVisit
     if (!targetVisit) return
-
+    if (!targetVisit.comprobanteVisitaJSON) {
+      setAlertSeverity('warning')
+      setAlertMessage('La visita no cuenta con comprobante de aceptación de visita')
+      setAlertOpen(true)
+      return
+    }
+    const pdfUrl = `/api/agenda/${targetVisit.id}/comprobante-pdf`
+    const popup = window.open(pdfUrl, '_blank')
+    if (popup) {
+      popup.opener = null
+      return
+    }
     try {
-      // Generar y descargar el PDF del comprobante de visita
-      const response = await fetch(`/api/agenda/${targetVisit.id}/comprobante-pdf`, {
+      const response = await fetch(pdfUrl, {
         method: 'GET',
         headers: {
-          'Content-Type': 'application/pdf',
-        },
+          Accept: 'application/pdf'
+        }
       })
-
       if (!response.ok) {
         throw new Error(`Error ${response.status}: ${response.statusText}`)
       }
-
-      // Obtener el blob del PDF
       const blob = await response.blob()
-
-      // Crear URL temporal para descarga
       const url = window.URL.createObjectURL(blob)
-
-      // Crear elemento de descarga
       const link = document.createElement('a')
       link.href = url
       link.download = `Comprobante_Visita_${targetVisit.id}.pdf`
-
-      // Simular clic para descargar
       document.body.appendChild(link)
       link.click()
-
-      // Limpiar
       document.body.removeChild(link)
       window.URL.revokeObjectURL(url)
-
-      // Mostrar mensaje de éxito
       setAlertSeverity('success')
       setAlertMessage('PDF del comprobante de visita generado y descargado correctamente')
       setAlertOpen(true)
-
     } catch (error) {
       console.error('Error al generar PDF del comprobante de visita:', error)
-
-      // Mostrar mensaje de error
       setAlertSeverity('error')
       setAlertMessage('Error al generar el PDF del comprobante de visita')
       setAlertOpen(true)
@@ -2481,7 +2475,7 @@ const VisitListTable = ({
                     }
                   },
                   {
-                    text: 'Ver PDF',
+                    text: 'Comprobante PDF',
                     icon: 'ri-file-pdf-line',
                     menuItemProps: {
                       className: 'flex items-center gap-2',
