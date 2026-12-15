@@ -1149,3 +1149,14 @@ model OTCorrelativoCounter {
   nextValue Int      @default(0)
   updatedAt DateTime @updatedAt
 }
+
+model CotizacionCorrelativoReserva {
+  id               Int      @id @default(autoincrement())
+  numero           Int      @unique
+  numeroCotizacion String   @unique
+  token            String   @unique
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+
+  @@index([expiresAt])
+}

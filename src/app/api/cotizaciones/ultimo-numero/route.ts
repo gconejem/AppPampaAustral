@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { getSiguienteNumeroCotizacion } from '@/lib/cotizacion-correlativo'
 import { NextResponse } from 'next/server'
 
 // Forzar que este endpoint no use cache
@@ -7,15 +8,8 @@ export const revalidate = 0
 
 export async function GET() {
   try {
-    // Obtener la última cotización con datos frescos
-    const ultimaCotizacion = await prisma.cotizacion.findFirst({
-      orderBy: {
-        numeroCotizacion: 'desc'
-      }
-    })
-
-    // Si no hay cotizaciones, empezar desde 1
-    const siguienteNumero = ultimaCotizacion ? parseInt(ultimaCotizacion.numeroCotizacion) + 1 : 1
+    // Obtener el siguiente correlativo numérico con datos frescos
+    const siguienteNumero = await getSiguienteNumeroCotizacion(prisma)
 
     return NextResponse.json(
       { siguienteNumero },

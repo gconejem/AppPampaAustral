@@ -150,6 +150,34 @@ interface FormDataType {
 
 const DuplicateCard = ({ id }: { id: string }) => {
   const router = useRouter()
+  const reservaTokenRef = useRef<string>('')
+  const mantenerReservaRef = useRef<boolean>(false)
+
+  const liberarReservaActual = useCallback(() => {
+    if (mantenerReservaRef.current || !reservaTokenRef.current) return
+    const payload = JSON.stringify({ token: reservaTokenRef.current })
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      navigator.sendBeacon('/api/cotizaciones/liberar-numero', new Blob([payload], { type: 'application/json' }))
+    } else {
+      fetch('/api/cotizaciones/liberar-numero', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true
+      }).catch(() => {})
+    }
+  }, [])
+
+  useEffect(() => {
+    const handlePageHide = () => {
+      liberarReservaActual()
+    }
+    window.addEventListener('pagehide', handlePageHide)
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide)
+      liberarReservaActual()
+    }
+  }, [liberarReservaActual])
 
   // Estados principales
   const [formData, setFormData] = useState<FormDataType | null>(null)
@@ -266,10 +294,25 @@ const DuplicateCard = ({ id }: { id: string }) => {
         setLoading(true)
         setError(null)
 
-        // Obtener el nuevo número de cotización
-        const numeroResponse = await fetch('/api/cotizaciones/ultimo-numero')
+        // Reservar el nuevo número de cotización
+        if (!reservaTokenRef.current) {
+          reservaTokenRef.current =
+            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+              ? crypto.randomUUID()
+              : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+        }
+        const numeroResponse = await fetch('/api/cotizaciones/reservar-numero', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({ token: reservaTokenRef.current })
+        })
         if (!numeroResponse.ok) throw new Error('Error al obtener el número de cotización')
-        const { siguienteNumero } = await numeroResponse.json()
+        const numeroData = await numeroResponse.json()
+        const { siguienteNumero } = numeroData
+        if (numeroData?.token) {
+          reservaTokenRef.current = numeroData.token
+        }
 
         // Cargar la cotización
         const cotizacionResponse = await fetch(`/api/cotizaciones/${id}`)
@@ -277,7 +320,7 @@ const DuplicateCard = ({ id }: { id: string }) => {
         const cotizacionData = await cotizacionResponse.json()
 
         // Actualizar el número de cotización y limpiar campos que deben iniciar vacíos
-        cotizacionData.numeroCotizacion = siguienteNumero.toString().padStart(4, '0')
+        cotizacionData.numeroCotizacion = numeroData?.numeroCotizacion || siguienteNumero.toString().padStart(4, '0')
         cotizacionData.contacto = undefined
         cotizacionData.contactId = undefined
         // Mantener el tipo de cotización original
@@ -891,13 +934,6 @@ const DuplicateCard = ({ id }: { id: string }) => {
     try {
       if (!formData) return
 
-      // Obtener el siguiente número de cotización
-      const numeroResponse = await fetch('/api/cotizaciones/ultimo-numero')
-      if (!numeroResponse.ok) {
-        throw new Error('Error al obtener el número de cotización')
-      }
-      const { siguienteNumero } = await numeroResponse.json()
-
       const detallesValidos = productRows.map(row => ({
         productoId: parseInt(row.productoId),
         cantidad: row.cantidad,
@@ -912,7 +948,8 @@ const DuplicateCard = ({ id }: { id: string }) => {
 
       // Crear el objeto con solo los campos necesarios
       const dataToSend = {
-        numeroCotizacion: siguienteNumero.toString().padStart(4, '0'),
+        numeroCotizacion: formData.numeroCotizacion.padStart(4, '0'),
+        reservaToken: reservaTokenRef.current || undefined,
         version: '00',
         tipoCotizacion: formData.tipoCotizacion,
         estado: 'BORRADOR',
@@ -970,6 +1007,7 @@ const DuplicateCard = ({ id }: { id: string }) => {
       const responseData = await response.json()
       console.log('Respuesta del servidor:', responseData)
 
+      mantenerReservaRef.current = true
       toast.success('Copia de cotización creada exitosamente')
       router.push('/es/apps/invoice/list')
     } catch (error) {
@@ -981,10 +1019,12 @@ const DuplicateCard = ({ id }: { id: string }) => {
   // Función para manejar la vista previa
   const handlePreview = () => {
     if (!formData) return
+    mantenerReservaRef.current = true
 
     const previewData = {
       ...formData,
       numeroCotizacion: formData.numeroCotizacion.padStart(4, '0'), // Formatear número con ceros a la izquierda
+      reservaToken: reservaTokenRef.current || undefined,
       version: '00', // Forzar versión '00' para la vista previa en duplicación
       fechaEmision: fechaEmision.toISOString(),
       fechaVencimiento: fechaVencimiento.toISOString(),

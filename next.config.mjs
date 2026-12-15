@@ -13,7 +13,7 @@ const nextConfig = {
     serverComponentsExternalPackages: [],
   },
   // Configuración de generación estática
-  //output: 'standalone',
+  output: 'standalone',
   redirects: async () => {
     return [
       {
