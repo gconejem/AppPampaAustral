@@ -2,8 +2,21 @@ import { NextResponse } from 'next/server'
 
 import type { MotivoSuspension } from '@prisma/client';
 
+import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { areChargesEnabledForMinuta } from '@/lib/visit-reception-rules'
+import {
+  areChargesEnabledForMinuta,
+  hasChargesLinkedToMinutaOrFactura,
+  isPostReceptionConsultaState
+} from '@/lib/visit-reception-rules'
+import {
+  OT_ESTADOS_BLOQUEAN_ANULACION,
+  OT_PENDIENTES_RESOLUCION,
+  VISIT_STATUS_ACTIONS,
+  VISIT_STATUS_LABELS,
+  isManualTransitionAllowed
+} from '@/lib/visit-status-transitions'
+import type { VisitManualTarget, VisitStatusChangeLogEntry } from '@/lib/visit-status-transitions'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -17,6 +30,98 @@ export async function PUT(request: Request, { params }: { params: { id: string }
     }
 
     const data = await request.json()
+    // Cambio manual desde "Cambiar estado" (Gestión de Visitas): valida secuencia, permisos, dependencias y motivo obligatorio
+    let logCambioEstado: VisitStatusChangeLogEntry | null = null
+    if (data.cambioManual === true) {
+      const session = await auth()
+      const permisosUsuario: string[] = Array.isArray((session?.user as any)?.permissions)
+        ? (session?.user as any).permissions
+        : []
+      if (!session?.user || !permisosUsuario.includes('agenda.update')) {
+        return NextResponse.json({ error: 'No tiene autorización para cambiar el estado de la visita' }, { status: 403 })
+      }
+      const motivo = typeof data.motivo === 'string' ? data.motivo.trim() : ''
+      if (!motivo) {
+        return NextResponse.json({ error: 'Debe ingresar el motivo / observación del cambio' }, { status: 400 })
+      }
+      const agendaActual = await prisma.agenda.findUnique({
+        where: { id: visitaId },
+        select: {
+          estado: true,
+          comprobanteVisitaJSON: true,
+          ordenesTrabajo: { select: { id: true, estado: true, RCM: { select: { id: true, estadoAdministrativo: true } } } }
+        }
+      })
+      if (!agendaActual) {
+        return NextResponse.json({ error: 'Visita no encontrada' }, { status: 404 })
+      }
+      const estadoActual = agendaActual.estado as string
+      const labelActual = VISIT_STATUS_LABELS[estadoActual] || estadoActual
+      if (!isManualTransitionAllowed(estadoActual, data.estado)) {
+        return NextResponse.json(
+          { error: `Transición no autorizada: ${labelActual} → ${VISIT_STATUS_LABELS[data.estado] || data.estado}` },
+          { status: 409 }
+        )
+      }
+      const accion = VISIT_STATUS_ACTIONS[data.estado as VisitManualTarget]
+      if (accion.requierePermiso && !permisosUsuario.includes(accion.requierePermiso)) {
+        return NextResponse.json({ error: 'No tiene permiso para anular visitas' }, { status: 403 })
+      }
+      const ots = agendaActual.ordenesTrabajo || []
+      const cargosVinculados = hasChargesLinkedToMinutaOrFactura(agendaActual as any)
+      if (data.estado === 'ANULADA') {
+        if (cargosVinculados) {
+          return NextResponse.json(
+            { error: 'No se puede anular: existen cargos asociados a una minuta o factura' },
+            { status: 409 }
+          )
+        }
+        const otsConDependencias = ots.filter(
+          ot => (OT_ESTADOS_BLOQUEAN_ANULACION as readonly string[]).includes(ot.estado) || (ot.RCM?.length || 0) > 0
+        )
+        if (otsConDependencias.length > 0) {
+          return NextResponse.json(
+            { error: `No se puede anular: ${otsConDependencias.length} OT(s) ya codificada(s) o con RCM asociado` },
+            { status: 409 }
+          )
+        }
+      }
+      if (data.estado === 'RECIBIDA_OK') {
+        const pendientes = ots.filter(ot => (OT_PENDIENTES_RESOLUCION as readonly string[]).includes(ot.estado))
+        if (pendientes.length > 0) {
+          return NextResponse.json(
+            { error: `No se puede recibir: ${pendientes.length} OT(s) pendiente(s) de resolución (En revisión)` },
+            { status: 409 }
+          )
+        }
+        const comp = (agendaActual.comprobanteVisitaJSON as Record<string, any>) || {}
+        const cargosConfirmados = comp.serviciosAdicionalesConfirmados === true || isPostReceptionConsultaState(estadoActual)
+        if (!cargosConfirmados) {
+          return NextResponse.json(
+            { error: 'No se puede recibir: confirme primero los cargos de la visita en Recepción Visita' },
+            { status: 409 }
+          )
+        }
+      }
+      if (data.estado === 'EN_REVISION' && cargosVinculados) {
+        return NextResponse.json(
+          { error: 'No se puede enviar a revisión: existen cargos asociados a una minuta o factura' },
+          { status: 409 }
+        )
+      }
+      if (data.estado === 'EN_REVISION') data.observacionEnRevision = motivo
+      if (data.estado === 'ANULADA') data.observacionAnulada = motivo
+      if (data.estado === 'RECIBIDA_OK') data.observacionRecibidaOK = motivo
+      delete data.ordenesTrabajoEstado
+      logCambioEstado = {
+        fecha: new Date().toISOString(),
+        usuario: session.user.name || session.user.email || 'Usuario autorizado',
+        usuarioId: session.user.id || null,
+        estadoAnterior: estadoActual,
+        estadoNuevo: data.estado,
+        motivo
+      }
+    }
     const {
       estado,
       ordenesTrabajoEstado,
@@ -111,9 +216,12 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       select: { comprobanteVisitaJSON: true }
     })
     if (agendaExistente?.comprobanteVisitaJSON && typeof agendaExistente.comprobanteVisitaJSON === 'object') {
+      const compPrevio = agendaExistente.comprobanteVisitaJSON as Record<string, any>
+      const historialPrevio = Array.isArray(compPrevio.historialCambiosEstado) ? compPrevio.historialCambiosEstado : []
       updateData.comprobanteVisitaJSON = {
-        ...(agendaExistente.comprobanteVisitaJSON as Record<string, any>),
-        cargosHabilitadosParaMinuta: areChargesEnabledForMinuta(estado)
+        ...compPrevio,
+        cargosHabilitadosParaMinuta: areChargesEnabledForMinuta(estado),
+        ...(logCambioEstado && { historialCambiosEstado: [...historialPrevio, logCambioEstado] })
       }
     }
 
@@ -154,6 +262,23 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       })
     }
 
+    // Anulación manual: las OTs asociadas (no anuladas/canceladas) quedan anuladas
+    if (logCambioEstado && estado === 'ANULADA') {
+      const anuladas = await prisma.ordenTrabajo.updateMany({
+        where: { agendaId: visitaId, estado: { notIn: ['ANULADA', 'CANCELADA'] } },
+        data: { estado: 'ANULADA' }
+      })
+      const ordenesTrabajo = await prisma.ordenTrabajo.findMany({ where: { agendaId: visitaId } })
+      return NextResponse.json({
+        visita,
+        ordenesTrabajo,
+        message: `Visita anulada y ${anuladas.count} OT(s) anulada(s)`
+      })
+    }
+    if (logCambioEstado) {
+      const ordenesTrabajo = await prisma.ordenTrabajo.findMany({ where: { agendaId: visitaId } })
+      return NextResponse.json({ visita, ordenesTrabajo, message: 'Visita enviada a revisión; las OTs conservan sus estados' })
+    }
     // Si se proporcionó un estado para las órdenes de trabajo, actualizarlas
     if (ordenesTrabajoEstado && visita.ordenesTrabajo && visita.ordenesTrabajo.length > 0) {
       // Actualizar todas las órdenes de trabajo asociadas a esta visita

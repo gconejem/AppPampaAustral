@@ -90,6 +90,8 @@ import tableStyles from '@core/styles/table.module.css'
 // Imports para permisos - NUEVO
 import { usePermissions } from '@/hooks/usePermissions'
 import { permisos } from '@/permisos/permisos'
+import { VISIT_STATUS_ACTIONS, VISIT_STATUS_LABELS, getManualTransitions } from '@/lib/visit-status-transitions'
+import type { VisitManualTarget } from '@/lib/visit-status-transitions'
 
 
 declare module '@tanstack/table-core' {
@@ -369,6 +371,8 @@ const VisitListTable = ({
   const [isSpecialStatusOpen, setIsSpecialStatusOpen] = useState(false)
   const [specialStatus, setSpecialStatus] = useState('')
   const [specialObservaciones, setSpecialObservaciones] = useState('')
+  const [specialStatusError, setSpecialStatusError] = useState('')
+  const [savingSpecialStatus, setSavingSpecialStatus] = useState(false)
   const [motivoSuspension, setMotivoSuspension] = useState('')
   const [observacionSuspendida, setObservacionSuspendida] = useState('')
 
@@ -1618,153 +1622,57 @@ const VisitListTable = ({
     setObservacionesRecepcion('')
   }
 
-  // Función para manejar el cambio de estado especial (botón !)
+  // Cambio de estado manual de la visita (según secuencia autorizada) con motivo / observación obligatorio
   const handleSpecialStatusChange = async () => {
+    if (!selectedVisit || !specialStatus) return
+    const motivo = specialObservaciones.trim()
+    if (!motivo) {
+      setSpecialStatusError('Debe ingresar el motivo / observación del cambio')
+      return
+    }
     try {
-      if (!selectedVisit || !specialStatus) return
-
-      // Validaciones específicas por estado
-      if (specialStatus === 'ELIMINADA' && !specialObservaciones) {
-        setAlertSeverity('error')
-        setAlertMessage('Debe ingresar observaciones para eliminación')
-        setAlertOpen(true)
-        return
-      }
-
-      if (specialStatus === 'SUSPENDIDA' && !motivoSuspension) {
-        setAlertSeverity('error')
-        setAlertMessage('Debe seleccionar un motivo de suspensión')
-        setAlertOpen(true)
-        return
-      }
-
-      if (specialStatus === 'SUSPENDIDA' && motivoSuspension === 'OTRO' && !observacionSuspendida) {
-        setAlertSeverity('error')
-        setAlertMessage('Debe especificar el motivo cuando selecciona "Otro"')
-        setAlertOpen(true)
-        return
-      }
-
-      if ((specialStatus === 'EN_REVISION' || specialStatus === 'ANULADA' || specialStatus === 'RECIBIDA_OK') && !specialObservaciones) {
-        setAlertSeverity('error')
-        setAlertMessage('Debe ingresar observaciones para este cambio de estado')
-        setAlertOpen(true)
-        return
-      }
-
-      console.log('Cambiando estado especial de visita:', {
-        visitId: selectedVisit.id,
-        newStatus: specialStatus,
-        observaciones: specialObservaciones,
-        motivoSuspension,
-        observacionSuspendida
-      })
-
-      // Preparar el cuerpo de la solicitud según el estado
-      const requestBody: any = {
-        estado: specialStatus
-      }
-
-      // Agregar observaciones específicas según el estado
-      switch (specialStatus) {
-        case 'ELIMINADA':
-          requestBody.observacionEliminada = specialObservaciones
-          break
-        case 'SUSPENDIDA':
-          requestBody.motivoSuspension = motivoSuspension
-          if (motivoSuspension === 'OTRO') {
-            requestBody.observacionSuspendida = observacionSuspendida
-          }
-          break
-        case 'EN_REVISION':
-          requestBody.observacionEnRevision = specialObservaciones
-          break
-        case 'ANULADA':
-          requestBody.observacionAnulada = specialObservaciones
-          break
-        case 'RECIBIDA_OK':
-          requestBody.observacionRecibidaOK = specialObservaciones
-          break
-      }
-
-      // Llamada a la API para actualizar el estado de la visita
+      setSavingSpecialStatus(true)
+      setSpecialStatusError('')
       const response = await fetch(`/api/gestionvisita/${selectedVisit.id}/cambiar-estado`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(requestBody)
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estado: specialStatus, cambioManual: true, motivo })
       })
-
-      if (!response.ok) {
-        throw new Error('Error al cambiar el estado')
-      }
-
-      // Actualizar los datos localmente después de la respuesta de la API
-      const updatedData = data.map(item => {
-        if (item.id === selectedVisit.id) {
-          // Si se cambió a RECIBIDA_OK, también actualizar las OTs a DISPONIBLE
-          if (specialStatus === 'RECIBIDA_OK') {
-            return {
-              ...item,
-              estado: specialStatus,
-              ordenesTrabajo: item.ordenesTrabajo?.map(ot => ({
-                ...ot,
-                estado: 'DISPONIBLE'
-              }))
-            }
-          }
-          return { ...item, estado: specialStatus }
-        }
-        return item
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.error || 'Error al cambiar el estado')
+      const otsActualizadas: any[] | null = Array.isArray(result.ordenesTrabajo) ? result.ordenesTrabajo : null
+      const mergeOts = (ots?: OrdenTrabajo[]) =>
+        otsActualizadas
+          ? ots?.map(ot => {
+              const actualizada = otsActualizadas.find(o => o.id === ot.id)
+              return actualizada ? { ...ot, estado: actualizada.estado } : ot
+            })
+          : ots
+      const cambiosVisita = (item: Agenda): Agenda => ({
+        ...item,
+        estado: specialStatus,
+        ordenesTrabajo: mergeOts(item.ordenesTrabajo)
       })
-
-      setData(updatedData)
-
+      setData(prev => prev.map(item => (item.id === selectedVisit.id ? cambiosVisita(item) : item)))
       // Actualizar la visita seleccionada respetando la visibilidad en el filtro activo (ej. retirar RECIBIDA_OK de "Por recibir")
-      const sigueVisible = isVisitVisibleInCurrentFilter(specialStatus)
-      if (!sigueVisible) {
+      if (!isVisitVisibleInCurrentFilter(specialStatus)) {
         setSelectedVisits(prev => prev.filter(v => v.id !== selectedVisit.id))
         onVisitSelect(null)
-      } else if (specialStatus === 'RECIBIDA_OK') {
-        onVisitSelect({
-          ...selectedVisit,
-          estado: specialStatus,
-          ordenesTrabajo: selectedVisit.ordenesTrabajo?.map(ot => ({
-            ...ot,
-            estado: 'DISPONIBLE'
-          }))
-        })
       } else {
-        onVisitSelect({ ...selectedVisit, estado: specialStatus })
+        onVisitSelect(cambiosVisita(selectedVisit))
       }
-
-      // Cerrar el diálogo y limpiar estados
+      const labelNuevo = VISIT_STATUS_LABELS[specialStatus] || specialStatus
       handleCloseSpecialStatusModal()
-
-      // Cerrar también el modal de comprobante de visita
       handleCloseComprobante()
-
-      // Notificar al componente padre que se cambió el estado de una visita (para actualizar tabla de OTs)
-      if (onVisitStatusChange) {
-        onVisitStatusChange()
-      }
-
-      // Mostrar alerta de éxito
+      if (onVisitStatusChange) onVisitStatusChange()
       setAlertSeverity('success')
-      setAlertMessage(
-        specialStatus === 'RECIBIDA_OK'
-          ? `Estado cambiado a ${specialStatus} correctamente y OTs actualizadas a DISPONIBLE`
-          : `Estado cambiado a ${specialStatus} correctamente`
-      )
+      setAlertMessage(result.message ? `Estado cambiado a ${labelNuevo}. ${result.message}` : `Estado cambiado a ${labelNuevo}`)
       setAlertOpen(true)
     } catch (error) {
       console.error('Error al cambiar el estado:', error)
-
-      // Mostrar alerta de error
-      setAlertSeverity('error')
-      setAlertMessage('Error al cambiar el estado: ' + (error instanceof Error ? error.message : 'Error desconocido'))
-      setAlertOpen(true)
+      setSpecialStatusError(error instanceof Error ? error.message : 'Error desconocido al cambiar el estado')
+    } finally {
+      setSavingSpecialStatus(false)
     }
   }
 
@@ -1773,33 +1681,13 @@ const VisitListTable = ({
     setIsSpecialStatusOpen(false)
     setSpecialStatus('')
     setSpecialObservaciones('')
+    setSpecialStatusError('')
     setMotivoSuspension('')
     setObservacionSuspendida('')
   }
 
-  // Función para obtener los estados disponibles según el estado actual
-  const getAvailableStates = (currentStatus: string) => {
-    switch (currentStatus) {
-      case 'CREADA':
-        return ['ELIMINADA', 'AGENDADA']
-      case 'AGENDADA':
-        return ['SUSPENDIDA']
-      case 'COMPLETADA':
-        return ['EN_REVISION', 'ANULADA']
-      case 'SUSPENDIDA_TERRENO':
-        return ['EN_REVISION', 'ANULADA', 'RECIBIDA_OK']
-      case 'EN_REVISION':
-        return ['ANULADA', 'RECIBIDA_OK']
-      case 'RECIBIDA_PARCIAL':
-        return ['EN_REVISION', 'ANULADA', 'RECIBIDA_OK']
-      case 'ANULADA':
-        return ['EN_REVISION', 'RECIBIDA_OK']
-      case 'RECIBIDA_OK':
-        return ['EN_REVISION', 'ANULADA']
-      default:
-        return []
-    }
-  }
+  // Transiciones manuales autorizadas según el estado actual (ver src/lib/visit-status-transitions.ts)
+  const getAvailableStates = (currentStatus: string) => getManualTransitions(currentStatus)
 
   // Funciones para edición de servicios
   const handleStartEditingService = (servicio: any) => {
@@ -3336,6 +3224,7 @@ const VisitListTable = ({
                         return (
                           <tr
                             key={row.id}
+                            data-testid={`visita-row-${row.original.id}`}
                             data-selected={isSelected ? 'true' : 'false'}
                             onClick={() => handleRowSelection(row.original)}
                             style={{ cursor: 'pointer' }}
@@ -3492,141 +3381,150 @@ const VisitListTable = ({
         </DialogActions>
       </Dialog>
 
-      {/* Modal de Cambio de Estado Especial (Botón !) */}
+      {/* Modal Cambiar estado de la visita (transiciones autorizadas + motivo obligatorio) */}
       <Dialog
         open={isSpecialStatusOpen}
-        onClose={handleCloseSpecialStatusModal}
-        maxWidth='sm'
+        onClose={() => !savingSpecialStatus && handleCloseSpecialStatusModal()}
+        maxWidth='xs'
         fullWidth
+        PaperProps={{ 'data-testid': 'cambiar-estado-dialog' } as any}
       >
-        <DialogTitle>Cambiar Estado de la Visita</DialogTitle>
-        <DialogContent>
-          <Box sx={{ mt: 2 }}>
-            {/* Información del estado actual */}
-            {selectedVisit && (
-              <Box sx={{
-                p: 2,
-                backgroundColor: '#f5f5f5',
-                borderRadius: 1,
-                border: '1px solid #e0e0e0',
-                mb: 3
-              }}>
-                <Typography variant='body2' color='text.secondary'>
-                  Estado actual: <strong>{selectedVisit.estado.replace(/_/g, ' ')}</strong>
-                </Typography>
-              </Box>
-            )}
-
-            {/* Selector de Estado */}
-            <FormControl fullWidth sx={{ mb: 3 }}>
-              <InputLabel id='special-estado-select-label'>Estado</InputLabel>
-              <Select
-                labelId='special-estado-select-label'
-                value={specialStatus}
-                label='Estado'
-                onChange={e => setSpecialStatus(e.target.value)}
+        <DialogTitle sx={{ pb: 2, pr: 6 }}>
+          <Typography variant='h5' component='span' sx={{ display: 'block', fontWeight: 600 }}>
+            Cambiar estado de la visita
+          </Typography>
+          {selectedVisit && (
+            <Typography variant='caption' color='text.secondary' data-testid='cambiar-estado-codigo'>
+              V-{selectedVisit.id}
+            </Typography>
+          )}
+          <IconButton
+            aria-label='Cerrar'
+            size='small'
+            onClick={handleCloseSpecialStatusModal}
+            disabled={savingSpecialStatus}
+            sx={{ position: 'absolute', right: 12, top: 12 }}
+          >
+            <i className='ri-close-line' />
+          </IconButton>
+        </DialogTitle>
+        <Divider />
+        <DialogContent sx={{ pt: 3 }}>
+          {selectedVisit && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
+              <Typography variant='body2' color='text.secondary'>
+                Estado actual
+              </Typography>
+              <Chip
+                variant='tonal'
                 size='small'
-              >
-                {selectedVisit && getAvailableStates(selectedVisit.estado).map(estado => (
-                  <MenuItem key={estado} value={estado}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Chip
-                        label={estado.replace(/_/g, ' ')}
-                        size='small'
-                        color={
-                          estado === 'ELIMINADA' ? 'error' :
-                            estado === 'AGENDADA' ? 'info' :
-                              estado === 'SUSPENDIDA' ? 'warning' :
-                                estado === 'EN_REVISION' ? 'warning' :
-                                  estado === 'ANULADA' ? 'error' :
-                                    estado === 'RECIBIDA_OK' ? 'success' :
-                                      'primary'
-                        }
-                      />
-                    </Box>
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
-            {/* Campo de Observaciones Principal (para estados que lo requieren) */}
-            {(specialStatus === 'ELIMINADA' || specialStatus === 'EN_REVISION' || specialStatus === 'ANULADA' || specialStatus === 'RECIBIDA_OK') && (
-              <TextField
-                fullWidth
-                multiline
-                rows={3}
-                label={
-                  specialStatus === 'ELIMINADA' ? 'Observaciones de Eliminación' :
-                    specialStatus === 'EN_REVISION' ? 'Observaciones de Revisión' :
-                      specialStatus === 'ANULADA' ? 'Observaciones de Anulación' :
-                        specialStatus === 'RECIBIDA_OK' ? 'Observaciones de Recepción' :
-                          'Observaciones'
+                data-testid='cambiar-estado-actual'
+                label={VISIT_STATUS_LABELS[selectedVisit.estado] || selectedVisit.estado.replace(/_/g, ' ')}
+                color={
+                  ['RECIBIDA_OK', 'COMPLETADA'].includes(selectedVisit.estado)
+                    ? 'success'
+                    : ['EN_REVISION', 'RECIBIDA_PARCIAL', 'SUSPENDIDA_TERRENO'].includes(selectedVisit.estado)
+                      ? 'warning'
+                      : selectedVisit.estado === 'ANULADA'
+                        ? 'error'
+                        : 'info'
                 }
-                value={specialObservaciones}
-                onChange={e => setSpecialObservaciones(e.target.value)}
-                placeholder="Ingrese las observaciones..."
-                sx={{ mb: 3 }}
-                required
               />
-            )}
-
-            {/* Motivo de Suspensión (solo para Suspendida) */}
-            {specialStatus === 'SUSPENDIDA' && (
-              <>
-                <FormControl fullWidth sx={{ mb: 3 }}>
-                  <InputLabel id='motivo-suspension-label'>Motivo de Suspensión</InputLabel>
-                  <Select
-                    labelId='motivo-suspension-label'
-                    value={motivoSuspension}
-                    label='Motivo de Suspensión'
-                    onChange={e => setMotivoSuspension(e.target.value)}
-                    size='small'
-                    required
-                  >
-                    <MenuItem value='CLIMA'>Clima</MenuItem>
-                    <MenuItem value='TERRENO_NO_PREPARADO'>Terreno no preparado</MenuItem>
-                    <MenuItem value='PROBLEMA_PLANTA'>Problema Planta</MenuItem>
-                    <MenuItem value='PROBLEMA_INTERNO_PA'>Problema Interno PA</MenuItem>
-                    <MenuItem value='ACREDITACION_PERSONAL'>Acreditación Personal</MenuItem>
-                    <MenuItem value='OTRO'>Otro (especificar)</MenuItem>
-                  </Select>
-                </FormControl>
-
-                {/* Campo adicional cuando se selecciona "Otro" */}
-                {motivoSuspension === 'OTRO' && (
-                  <TextField
-                    fullWidth
-                    multiline
-                    rows={2}
-                    label='Especificar Motivo'
-                    value={observacionSuspendida}
-                    onChange={e => setObservacionSuspendida(e.target.value)}
-                    placeholder="Especifique el motivo..."
-                    sx={{ mb: 3 }}
-                    required
-                  />
-                )}
-              </>
-            )}
+            </Box>
+          )}
+          <FormControl fullWidth size='small' sx={{ mb: 2.5 }}>
+            <Typography component='label' htmlFor='cambiar-estado-accion' variant='body2' color='text.secondary' sx={{ mb: 0.75 }}>
+              Nueva acción *
+            </Typography>
+            <Select
+              id='cambiar-estado-accion'
+              value={specialStatus}
+              displayEmpty
+              onChange={e => {
+                setSpecialStatus(e.target.value)
+                setSpecialStatusError('')
+              }}
+              inputProps={{ 'data-testid': 'cambiar-estado-accion-input' }}
+              SelectDisplayProps={{ 'data-testid': 'cambiar-estado-accion' } as any}
+              renderValue={value =>
+                value ? (
+                  VISIT_STATUS_ACTIONS[value as VisitManualTarget]?.accion
+                ) : (
+                  <Typography component='span' color='text.secondary'>
+                    Seleccione acción
+                  </Typography>
+                )
+              }
+            >
+              {selectedVisit &&
+                getAvailableStates(selectedVisit.estado).map(estado => {
+                  const accion = VISIT_STATUS_ACTIONS[estado]
+                  const sinPermiso = Boolean(accion.requierePermiso && !hasPermission(accion.requierePermiso))
+                  return (
+                    <MenuItem key={estado} value={estado} disabled={sinPermiso} data-testid={`cambiar-estado-opcion-${estado}`}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 2 }}>
+                        <span>{accion.accion}</span>
+                        <Typography variant='caption' color='text.secondary'>
+                          {sinPermiso ? 'Sin permiso' : `→ ${VISIT_STATUS_LABELS[estado]}`}
+                        </Typography>
+                      </Box>
+                    </MenuItem>
+                  )
+                })}
+            </Select>
+          </FormControl>
+          <Typography component='label' htmlFor='cambiar-estado-motivo' variant='body2' color='text.secondary' sx={{ display: 'block', mb: 0.75 }}>
+            Motivo / observación *
+          </Typography>
+          <TextField
+            id='cambiar-estado-motivo'
+            fullWidth
+            multiline
+            minRows={3}
+            value={specialObservaciones}
+            onChange={e => {
+              setSpecialObservaciones(e.target.value)
+              setSpecialStatusError('')
+            }}
+            inputProps={{ 'data-testid': 'cambiar-estado-motivo', maxLength: 1000 }}
+            sx={{ mb: 2.5 }}
+          />
+          <Box
+            data-testid='cambiar-estado-info'
+            sx={{
+              px: 2,
+              py: 1.5,
+              borderLeft: '3px solid',
+              borderColor: specialStatus === 'ANULADA' ? 'error.main' : 'divider',
+              backgroundColor: theme => alpha(theme.palette.primary.main, 0.04),
+              borderRadius: 1
+            }}
+          >
+            <Typography variant='body2' color='text.primary'>
+              {specialStatus
+                ? VISIT_STATUS_ACTIONS[specialStatus as VisitManualTarget]?.descripcion
+                : 'Seleccione la transición autorizada.'}
+            </Typography>
           </Box>
+          {specialStatusError && (
+            <Alert severity='error' sx={{ mt: 2 }} data-testid='cambiar-estado-error'>
+              {specialStatusError}
+            </Alert>
+          )}
         </DialogContent>
-        <DialogActions>
-          <Button disabled={soloLectura} onClick={handleCloseSpecialStatusModal}>
+        <Divider />
+        <DialogActions sx={{ pt: 2.5 }}>
+          <Button variant='outlined' color='secondary' disabled={savingSpecialStatus} onClick={handleCloseSpecialStatusModal}>
             Cancelar
           </Button>
           <Button
             variant='contained'
+            data-testid='cambiar-estado-confirmar'
             onClick={handleSpecialStatusChange}
-            disabled={
-              !specialStatus ||
-              (specialStatus === 'ELIMINADA' && !specialObservaciones) ||
-              (specialStatus === 'SUSPENDIDA' && !motivoSuspension) ||
-              (specialStatus === 'SUSPENDIDA' && motivoSuspension === 'OTRO' && !observacionSuspendida) ||
-              ((specialStatus === 'EN_REVISION' || specialStatus === 'ANULADA' || specialStatus === 'RECIBIDA_OK') && !specialObservaciones)
-              || soloLectura
-            }
+            disabled={!specialStatus || !specialObservaciones.trim() || savingSpecialStatus || soloLectura}
+            startIcon={savingSpecialStatus ? <CircularProgress size={16} color='inherit' /> : undefined}
           >
-            Cambiar Estado
+            Confirmar cambio
           </Button>
         </DialogActions>
       </Dialog>
