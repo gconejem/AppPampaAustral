@@ -14,6 +14,9 @@ const nextConfig = {
   },
   // Configuración de generación estática
   output: 'standalone',
+  images: {
+    unoptimized: true
+  },
   redirects: async () => {
     return [
       {
