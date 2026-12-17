@@ -126,20 +126,15 @@ async function syncOnce() {
       'MYSQL_CONNECT'
     )
     const mysqlDate = formatMysqlDate(windowFrom)
-    console.log(JSON.stringify({ status: 'VERIFYING_SERVER', database: config.database }))
-    const [serverIdentity] = await readMysqlRows(
-      mysqlConnection,
-      'SELECT @@hostname AS hostname, @@port AS port, DATABASE() AS databaseName'
-    )
     const masterTable = process.env.SIGUE_DB_MASTER_TABLE || 'lbotmae'
     const resultTable = process.env.SIGUE_DB_RESULT_TABLE || 'lbresult'
     const qualifiedMasterTable = `${escapeIdentifier(config.database)}.${escapeIdentifier(masterTable)}`
     const qualifiedResultTable = `${escapeIdentifier(config.database)}.${escapeIdentifier(resultTable)}`
     console.log(JSON.stringify({
       status: 'SOURCE_READY',
-      mysqlHost: serverIdentity.hostname,
-      mysqlPort: serverIdentity.port,
-      mysqlDatabase: serverIdentity.databaseName,
+      mysqlHost: config.host,
+      mysqlPort: config.port,
+      mysqlDatabase: config.database,
       masterTable,
       resultTable,
       windowFrom
@@ -388,9 +383,9 @@ async function syncOnce() {
     console.log(JSON.stringify({
       status: dryRun ? 'DRY_RUN' : 'COMPLETED',
       source: SOURCE,
-      mysqlHost: serverIdentity.hostname,
-      mysqlPort: serverIdentity.port,
-      mysqlDatabase: serverIdentity.databaseName,
+      mysqlHost: config.host,
+      mysqlPort: config.port,
+      mysqlDatabase: config.database,
       masterTable,
       resultTable,
       windowFrom,
