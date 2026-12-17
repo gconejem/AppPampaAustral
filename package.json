@@ -15,7 +15,8 @@
     "prisma:seed": "node prisma/seed.js",
     "sync:sigue:dry-run": "node prisma/sync-sigue.mjs",
     "sync:sigue": "node prisma/sync-sigue.mjs --apply",
-    "sync:sigue:scheduler": "node prisma/sync-sigue-scheduler.mjs"
+    "sync:sigue:scheduler": "node prisma/sync-sigue-scheduler.mjs",
+    "sync:sigue:test-connection": "node prisma/test-sigue-connection.mjs"
   },
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.1",

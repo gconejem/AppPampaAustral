@@ -1,0 +1,39 @@
+import 'dotenv/config'
+
+import mariadb from 'mariadb'
+
+const config = {
+  host: process.env.SIGUE_DB_HOST,
+  port: Number(process.env.SIGUE_DB_PORT || 3306),
+  database: process.env.SIGUE_DB_NAME,
+  user: process.env.SIGUE_DB_USER,
+  password: process.env.SIGUE_DB_PASSWORD,
+  connectTimeout: 10000,
+  queryTimeout: 10000
+}
+
+console.log(JSON.stringify({ status: 'CONNECTING', host: config.host, port: config.port, database: config.database }))
+const timer = setTimeout(() => {
+  console.error(JSON.stringify({ status: 'FAILED', reason: 'GLOBAL_TIMEOUT', timeoutMs: 15000 }))
+  process.exit(2)
+}, 15000)
+let connection
+
+try {
+  connection = await mariadb.createConnection(config)
+  const [result] = await connection.query('SELECT 1 AS ok, @@hostname AS hostname, DATABASE() AS databaseName')
+  console.log(JSON.stringify({ status: 'CONNECTED', result }))
+} catch (error) {
+  console.error(JSON.stringify({
+    status: 'FAILED',
+    code: error.code,
+    errno: error.errno,
+    sqlState: error.sqlState,
+    message: error.message
+  }))
+  process.exitCode = 1
+} finally {
+  clearTimeout(timer)
+  if (connection) await connection.end().catch(() => {})
+  process.exit(process.exitCode || 0)
+}
