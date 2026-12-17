@@ -26,7 +26,7 @@ const sinceArg = args.find(arg => arg.startsWith('--from='))
 const requestedWindowFrom = sinceArg ? new Date(`${sinceArg.slice(7)}T00:00:00.000Z`) : null
 
 function readMysqlRows(connection, sql, params) {
-  return connection.execute(sql, params).then(([rows]) => rows)
+  return connection.execute({ sql, timeout: 60000 }, params).then(([rows]) => rows)
 }
 
 async function quarantine(runId, entity, sourceKey, reason, payload, counters) {
@@ -106,6 +106,7 @@ async function syncOnce() {
       })
     }
 
+    console.log(JSON.stringify({ status: 'CONNECTING', host: config.host, port: config.port, database: config.database }))
     mysqlConnection = await mysql.createConnection({
       host: config.host,
       port: config.port,
@@ -116,6 +117,7 @@ async function syncOnce() {
       connectTimeout: 15000
     })
     const mysqlDate = formatMysqlDate(windowFrom)
+    console.log(JSON.stringify({ status: 'DISCOVERING_TABLES', database: config.database }))
     const [[serverIdentity], tableRows] = await Promise.all([
       readMysqlRows(
         mysqlConnection,
@@ -141,27 +143,40 @@ async function syncOnce() {
     }
     const qualifiedMasterTable = `${mysqlConnection.escapeId(config.database)}.${mysqlConnection.escapeId(masterTable)}`
     const qualifiedResultTable = `${mysqlConnection.escapeId(config.database)}.${mysqlConnection.escapeId(resultTable)}`
+    console.log(JSON.stringify({
+      status: 'SOURCE_READY',
+      mysqlHost: serverIdentity.hostname,
+      mysqlPort: serverIdentity.port,
+      mysqlDatabase: serverIdentity.databaseName,
+      masterTable,
+      resultTable,
+      windowFrom
+    }))
     const workFilter = config.workId ? ' AND OBRA = ?' : ''
     const windowParams = config.workId ? [mysqlDate, config.workId] : [mysqlDate]
-    const [rawMasters, rawResults, obras] = await Promise.all([
-      readMysqlRows(
-        mysqlConnection,
-        `SELECT CODIGO, ESTADO, OBRA, ITEMM, PROCEDE, UBICA, FEC_ING
-         FROM ${qualifiedMasterTable}
-         WHERE FEC_ING >= ?${workFilter}
-         ORDER BY CODIGO`,
-        windowParams
-      ),
-      readMysqlRows(
-        mysqlConnection,
-        `SELECT CLAVE, CODIGO, OBRA, FECHA, DEN_MIN, DEN_MAX, PROCTOR, HUMEDAD1
-         FROM ${qualifiedResultTable}
-         WHERE FECHA >= ?${workFilter}
-         ORDER BY FECHA, CLAVE`,
-        windowParams
-      ),
-      prisma.obra.findMany({ select: { obraId: true, numeroObra: true } })
-    ])
+    console.log(JSON.stringify({ status: 'READING_MASTERS' }))
+    const rawMasters = await readMysqlRows(
+      mysqlConnection,
+      `SELECT CODIGO, ESTADO, OBRA, ITEMM, PROCEDE, UBICA, FEC_ING
+       FROM ${qualifiedMasterTable}
+       WHERE FEC_ING >= ?${workFilter}
+       ORDER BY CODIGO`,
+      windowParams
+    )
+    console.log(JSON.stringify({ status: 'MASTERS_READ', count: rawMasters.length }))
+    console.log(JSON.stringify({ status: 'READING_RESULTS' }))
+    const rawResults = await readMysqlRows(
+      mysqlConnection,
+      `SELECT CLAVE, CODIGO, OBRA, FECHA, DEN_MIN, DEN_MAX, PROCTOR, HUMEDAD1
+       FROM ${qualifiedResultTable}
+       WHERE FECHA >= ?${workFilter}
+       ORDER BY FECHA, CLAVE`,
+      windowParams
+    )
+    console.log(JSON.stringify({ status: 'RESULTS_READ', count: rawResults.length }))
+    console.log(JSON.stringify({ status: 'READING_LOCAL_WORKS' }))
+    const obras = await prisma.obra.findMany({ select: { obraId: true, numeroObra: true } })
+    console.log(JSON.stringify({ status: 'LOCAL_WORKS_READ', count: obras.length }))
     const masters = []
     const results = []
     for (const [index, row] of rawMasters.entries()) {
