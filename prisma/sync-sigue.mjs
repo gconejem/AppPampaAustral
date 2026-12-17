@@ -1,0 +1,386 @@
+import 'dotenv/config'
+import { randomUUID } from 'node:crypto'
+
+import { PrismaClient } from '@prisma/client'
+import mysql from 'mysql2/promise'
+
+import {
+  SOURCE,
+  formatMysqlDate,
+  getWindowFrom,
+  mapMaster,
+  mapResult,
+  requireSyncConfig,
+  sameMaster,
+  sameResult
+} from './sync-sigue-lib.mjs'
+import { createObraLookup, resolveObraId } from './lab-history-obra-map.mjs'
+
+const prisma = new PrismaClient()
+
+const args = process.argv.slice(2)
+const apply = args.includes('--apply')
+const dryRun = !apply
+const sinceArg = args.find(arg => arg.startsWith('--from='))
+const requestedWindowFrom = sinceArg ? new Date(`${sinceArg.slice(7)}T00:00:00.000Z`) : null
+
+function readMysqlRows(connection, sql, params) {
+  return connection.execute(sql, params).then(([rows]) => rows)
+}
+
+async function quarantine(runId, entity, sourceKey, reason, payload, counters) {
+  counters.quarantined += 1
+  if (dryRun) return
+  const serializedPayload = JSON.parse(JSON.stringify(payload))
+  await prisma.$transaction([
+    prisma.labSyncQuarantine.upsert({
+      where: { source_entity_sourceKey: { source: SOURCE, entity, sourceKey } },
+      create: { source: SOURCE, entity, sourceKey, reason, payload: serializedPayload },
+      update: { reason, payload: serializedPayload, resolvedAt: null, attempts: { increment: 1 } }
+    }),
+    prisma.labSyncRun.update({ where: { id: runId }, data: { quarantined: counters.quarantined } })
+  ])
+}
+
+async function acquireLock(token) {
+  if (dryRun) return true
+  const expires = new Date(Date.now() + 90 * 60 * 1000)
+  await prisma.labSyncCheckpoint.upsert({
+    where: { source: SOURCE },
+    create: { source: SOURCE, lockToken: token, lockedUntil: expires },
+    update: {}
+  })
+  const acquired = await prisma.labSyncCheckpoint.updateMany({
+    where: {
+      source: SOURCE,
+      OR: [{ lockToken: null }, { lockedUntil: { lt: new Date() } }, { lockToken: token }]
+    },
+    data: { lockToken: token, lockedUntil: expires }
+  })
+  return acquired.count === 1
+}
+
+async function releaseLock(token) {
+  if (dryRun) return
+  await prisma.labSyncCheckpoint.updateMany({
+    where: { source: SOURCE, lockToken: token },
+    data: { lockToken: null, lockedUntil: null }
+  })
+}
+
+async function syncOnce() {
+  const config = requireSyncConfig()
+  if (!Number.isInteger(config.windowDays) || config.windowDays < 1 || config.windowDays > 3650) {
+    throw new Error('SIGUE_SYNC_WINDOW_DAYS debe estar entre 1 y 3650.')
+  }
+  if (config.workId && !/^\d+$/.test(config.workId)) {
+    throw new Error('SIGUE_SYNC_WORK_ID debe ser un número de obra válido.')
+  }
+  const windowFrom = requestedWindowFrom && !Number.isNaN(requestedWindowFrom.getTime())
+    ? requestedWindowFrom
+    : getWindowFrom(config.windowDays)
+  const token = randomUUID()
+  if (!(await acquireLock(token))) {
+    console.log(JSON.stringify({ status: 'SKIPPED', reason: 'Otra sincronización SIGUE está en ejecución.' }))
+    return
+  }
+
+  let mysqlConnection
+  let run
+  const counters = {
+    mastersRead: 0,
+    mastersCreated: 0,
+    mastersUpdated: 0,
+    resultsRead: 0,
+    resultsCreated: 0,
+    resultsUpdated: 0,
+    quarantined: 0,
+    unchanged: 0
+  }
+
+  try {
+    if (!dryRun) {
+      run = await prisma.labSyncRun.create({
+        data: { source: SOURCE, status: 'RUNNING', mode: 'apply', windowFrom }
+      })
+    }
+
+    mysqlConnection = await mysql.createConnection({
+      host: config.host,
+      port: config.port,
+      database: config.database,
+      user: config.user,
+      password: config.password,
+      dateStrings: true,
+      connectTimeout: 15000
+    })
+    const mysqlDate = formatMysqlDate(windowFrom)
+    const workFilter = config.workId ? ' AND OBRA = ?' : ''
+    const windowParams = config.workId ? [mysqlDate, config.workId] : [mysqlDate]
+    const [rawMasters, rawResults, obras] = await Promise.all([
+      readMysqlRows(
+        mysqlConnection,
+        `SELECT CODIGO, ESTADO, OBRA, ITEMM, PROCEDE, UBICA, FEC_ING
+         FROM lbotmae
+         WHERE FEC_ING >= ?${workFilter}
+         ORDER BY CODIGO`,
+        windowParams
+      ),
+      readMysqlRows(
+        mysqlConnection,
+        `SELECT CLAVE, CODIGO, OBRA, FECHA, DEN_MIN, DEN_MAX, PROCTOR, HUMEDAD1
+         FROM lbresult
+         WHERE FECHA >= ?${workFilter}
+         ORDER BY FECHA, CLAVE`,
+        windowParams
+      ),
+      prisma.obra.findMany({ select: { obraId: true, numeroObra: true } })
+    ])
+    const masters = []
+    const results = []
+    for (const [index, row] of rawMasters.entries()) {
+      try {
+        masters.push(mapMaster(row))
+      } catch (error) {
+        await quarantine(
+          run?.id,
+          'master',
+          String(row.CODIGO || `row-${index + 1}`),
+          `REGISTRO_INVALIDO: ${error.message}`,
+          row,
+          counters
+        )
+      }
+    }
+    for (const [index, row] of rawResults.entries()) {
+      try {
+        results.push(mapResult(row))
+      } catch (error) {
+        await quarantine(
+          run?.id,
+          'result',
+          String(row.CLAVE || `row-${index + 1}`),
+          `REGISTRO_INVALIDO: ${error.message}`,
+          row,
+          counters
+        )
+      }
+    }
+    counters.mastersRead = rawMasters.length
+    counters.resultsRead = rawResults.length
+    const obrasByNumero = createObraLookup(obras)
+    const mappedMasterKeys = new Map(masters.map(master => [`${master.numeroObra}::${master.codigo}`, master]))
+    const missingCodes = [...new Set(results
+      .filter(result => !mappedMasterKeys.has(`${result.numeroObra}::${result.codigo}`))
+      .map(result => result.codigo))]
+    let extraMastersCount = 0
+    for (let offset = 0; offset < missingCodes.length; offset += 500) {
+      const batch = missingCodes.slice(offset, offset + 500)
+      const placeholders = batch.map(() => '?').join(',')
+      const extraRows = await readMysqlRows(
+        mysqlConnection,
+        `SELECT CODIGO, ESTADO, OBRA, ITEMM, PROCEDE, UBICA, FEC_ING
+         FROM lbotmae
+         WHERE CODIGO IN (${placeholders})${config.workId ? ' AND OBRA = ?' : ''}`,
+        config.workId ? batch.concat(config.workId) : batch
+      )
+      for (const [index, row] of extraRows.entries()) {
+        try {
+          const master = mapMaster(row)
+          masters.push(master)
+          mappedMasterKeys.set(`${master.numeroObra}::${master.codigo}`, master)
+          extraMastersCount += 1
+        } catch (error) {
+          await quarantine(
+            run?.id,
+            'master',
+            String(row.CODIGO || `extra-row-${offset + index + 1}`),
+            `REGISTRO_INVALIDO: ${error.message}`,
+            row,
+            counters
+          )
+        }
+      }
+    }
+    counters.mastersRead += extraMastersCount
+
+    const validMasters = []
+    for (const master of masters) {
+      const obra = resolveObraId(master.numeroObra, obrasByNumero)
+      if (obra.status !== 'found') {
+        await quarantine(
+          run?.id,
+          'master',
+          master.codigo,
+          obra.status === 'ambiguous' ? 'OBRA_AMBIGUA' : 'OBRA_NO_ENCONTRADA',
+          master,
+          counters
+        )
+        continue
+      }
+      if (!dryRun) {
+        await prisma.labSyncQuarantine.updateMany({
+          where: { source: SOURCE, entity: 'master', sourceKey: master.codigo, resolvedAt: null },
+          data: { resolvedAt: new Date() }
+        })
+      }
+      validMasters.push({ ...master, obraId: obra.obraId })
+    }
+    const masterByKey = new Map(validMasters.map(master => [`${master.obraId}::${master.codigo}`, master]))
+
+    if (!dryRun) {
+      for (const master of validMasters) {
+        const current = await prisma.referenciaLbotmae.findUnique({
+          where: { obraId_codigo: { obraId: master.obraId, codigo: master.codigo } }
+        })
+        if (!current) {
+          await prisma.referenciaLbotmae.create({
+            data: {
+              obraId: master.obraId,
+              codigo: master.codigo,
+              estado: master.estado,
+              item: master.item,
+              procedencia: master.procedencia,
+              ubicacion: master.ubicacion
+            }
+          })
+          counters.mastersCreated += 1
+        } else if (!sameMaster(current, master)) {
+          await prisma.referenciaLbotmae.update({
+            where: { id: current.id },
+            data: {
+              estado: master.estado,
+              item: master.item,
+              procedencia: master.procedencia,
+              ubicacion: master.ubicacion
+            }
+          })
+          counters.mastersUpdated += 1
+        } else {
+          counters.unchanged += 1
+        }
+      }
+    }
+
+    for (const result of results) {
+      const obra = resolveObraId(result.numeroObra, obrasByNumero)
+      if (obra.status !== 'found') {
+        await quarantine(
+          run?.id,
+          'result',
+          result.clave,
+          obra.status === 'ambiguous' ? 'OBRA_AMBIGUA' : 'OBRA_NO_ENCONTRADA',
+          result,
+          counters
+        )
+        continue
+      }
+      const master = masterByKey.get(`${obra.obraId}::${result.codigo}`)
+      if (!master) {
+        await quarantine(run?.id, 'result', result.clave, 'MAESTRO_NO_ENCONTRADO', result, counters)
+        continue
+      }
+      const incoming = {
+        obraId: obra.obraId,
+        codigo: result.codigo,
+        fecha: result.fecha,
+        proctor: result.proctor,
+        humedad: result.humedad,
+        densidadMin: result.densidadMin,
+        densidadMax: result.densidadMax,
+        item: master.item,
+        procedencia: master.procedencia,
+        ubicacion: master.ubicacion
+      }
+      if (dryRun) continue
+      let current = await prisma.referenciaDensidad.findUnique({
+        where: { source_sourceKey: { source: SOURCE, sourceKey: result.clave } }
+      })
+      if (!current) {
+        current = await prisma.referenciaDensidad.findFirst({
+          where: {
+            obraId: obra.obraId,
+            codigo: result.codigo,
+            fecha: result.fecha,
+            proctor: result.proctor,
+            humedad: result.humedad,
+            densidadMin: result.densidadMin,
+            densidadMax: result.densidadMax,
+            source: 'LEGACY',
+            sourceKey: null
+          }
+        })
+      }
+      const data = {
+        obraId: obra.obraId,
+        codigo: result.codigo,
+        source: SOURCE,
+        sourceKey: result.clave,
+        ...incoming
+      }
+      if (!current) {
+        await prisma.referenciaDensidad.create({ data })
+        counters.resultsCreated += 1
+      } else if (current.source === 'LEGACY' || !sameResult(current, incoming)) {
+        await prisma.referenciaDensidad.update({ where: { id: current.id }, data })
+        counters.resultsUpdated += 1
+      } else {
+        counters.unchanged += 1
+      }
+      await prisma.labSyncQuarantine.updateMany({
+        where: { source: SOURCE, entity: 'result', sourceKey: result.clave, resolvedAt: null },
+        data: { resolvedAt: new Date() }
+      })
+    }
+
+    if (!dryRun && run) {
+      await prisma.$transaction([
+        prisma.labSyncCheckpoint.update({
+          where: { source: SOURCE },
+          data: {
+            windowFrom,
+            lastMasterCode: masters.length > 0
+              ? String(masters.reduce((max, row) => Math.max(max, Number(row.codigo)), 0))
+              : undefined,
+            lastMasterSyncedAt: new Date(),
+            lastResultSyncedAt: new Date()
+          }
+        }),
+        prisma.labSyncRun.update({
+          where: { id: run.id },
+          data: { status: 'COMPLETED', finishedAt: new Date(), ...counters }
+        })
+      ])
+    }
+    console.log(JSON.stringify({
+      status: dryRun ? 'DRY_RUN' : 'COMPLETED',
+      source: SOURCE,
+      windowFrom,
+      ...counters
+    }))
+  } catch (error) {
+    if (!dryRun && run) {
+      await prisma.labSyncRun.update({
+        where: { id: run.id },
+        data: { status: 'FAILED', finishedAt: new Date(), error: String(error?.stack || error) }
+      })
+    }
+    throw error
+  } finally {
+    if (mysqlConnection) await mysqlConnection.end().catch(() => {})
+    await releaseLock(token)
+  }
+}
+
+async function main() {
+  await syncOnce()
+}
+
+main()
+  .catch(error => {
+    console.error('Error sincronizando SIGUE:', error)
+    process.exitCode = 1
+  })
+  .finally(async () => {
+    await prisma.$disconnect()
+  })
