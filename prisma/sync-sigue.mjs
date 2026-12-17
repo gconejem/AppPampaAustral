@@ -2,7 +2,7 @@ import 'dotenv/config'
 import { randomUUID } from 'node:crypto'
 
 import { PrismaClient } from '@prisma/client'
-import mysql from 'mysql2/promise'
+import mariadb from 'mariadb'
 
 import {
   SOURCE,
@@ -27,7 +27,11 @@ const sinceArg = args.find(arg => arg.startsWith('--from='))
 const requestedWindowFrom = sinceArg ? new Date(`${sinceArg.slice(7)}T00:00:00.000Z`) : null
 
 function readMysqlRows(connection, sql, params) {
-  return connection.execute({ sql, timeout: 60000 }, params).then(([rows]) => rows)
+  return withTimeout(connection.query({ sql, timeout: 60000 }, params), 70000, 'MYSQL_QUERY')
+}
+
+function escapeIdentifier(value) {
+  return `\`${String(value).replace(/`/g, '``')}\``
 }
 
 async function quarantine(runId, entity, sourceKey, reason, payload, counters) {
@@ -109,14 +113,15 @@ async function syncOnce() {
 
     console.log(JSON.stringify({ status: 'CONNECTING', host: config.host, port: config.port, database: config.database }))
     mysqlConnection = await withTimeout(
-      mysql.createConnection({
+      mariadb.createConnection({
         host: config.host,
         port: config.port,
         database: config.database,
         user: config.user,
         password: config.password,
         dateStrings: true,
-        connectTimeout: 15000
+        connectTimeout: 15000,
+        metaAsArray: false
       }),
       20000,
       'MYSQL_CONNECT'
@@ -146,8 +151,8 @@ async function syncOnce() {
         `Esperadas lbotmae/lbresult; encontradas: ${tableRows.map(row => row.TABLE_NAME).join(', ') || '(ninguna)'}.`
       )
     }
-    const qualifiedMasterTable = `${mysqlConnection.escapeId(config.database)}.${mysqlConnection.escapeId(masterTable)}`
-    const qualifiedResultTable = `${mysqlConnection.escapeId(config.database)}.${mysqlConnection.escapeId(resultTable)}`
+    const qualifiedMasterTable = `${escapeIdentifier(config.database)}.${escapeIdentifier(masterTable)}`
+    const qualifiedResultTable = `${escapeIdentifier(config.database)}.${escapeIdentifier(resultTable)}`
     console.log(JSON.stringify({
       status: 'SOURCE_READY',
       mysqlHost: serverIdentity.hostname,

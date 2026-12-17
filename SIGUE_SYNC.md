@@ -1,6 +1,6 @@
 # Sincronización SIGUE
 
-La sincronización lee `lbotmae` y `lbresult` mediante un usuario MySQL de solo lectura. No expone SIGUE ni modifica sus tablas.
+La sincronización lee `lbotmae` y `lbresult` mediante un usuario MariaDB/MySQL de solo lectura y el conector nativo de MariaDB. No expone SIGUE ni modifica sus tablas.
 
 ## Variables de entorno
 
