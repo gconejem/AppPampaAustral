@@ -85,6 +85,12 @@ export function formatMysqlDate(value) {
   return value.toISOString().slice(0, 10)
 }
 
+export function resolveTableName(rows, expectedName) {
+  const expected = clean(expectedName).toLowerCase()
+  const match = rows.find(row => clean(row.TABLE_NAME).toLowerCase() === expected)
+  return match ? clean(match.TABLE_NAME) : null
+}
+
 export function requireSyncConfig(env = process.env) {
   const required = ['SIGUE_DB_HOST', 'SIGUE_DB_NAME', 'SIGUE_DB_USER', 'SIGUE_DB_PASSWORD']
   const missing = required.filter(key => !clean(env[key]))

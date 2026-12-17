@@ -6,6 +6,7 @@ import {
   getWindowFrom,
   mapMaster,
   mapResult,
+  resolveTableName,
   sameMaster,
   sameResult
 } from './sync-sigue-lib.mjs'
@@ -59,4 +60,11 @@ test('detecta anulaciones y correcciones del mismo registro', () => {
 test('construye una ventana diaria estable de 30 días', () => {
   const windowFrom = getWindowFrom(30, new Date('2026-12-17T18:30:00.000Z'))
   assert.equal(formatMysqlDate(windowFrom), '2026-11-17')
+})
+
+test('resuelve nombres físicos de tablas sin depender de mayúsculas', () => {
+  const tables = [{ TABLE_NAME: 'LBOTMAE' }, { TABLE_NAME: 'lbresult' }]
+  assert.equal(resolveTableName(tables, 'lbotmae'), 'LBOTMAE')
+  assert.equal(resolveTableName(tables, 'LBRESULT'), 'lbresult')
+  assert.equal(resolveTableName(tables, 'missing'), null)
 })

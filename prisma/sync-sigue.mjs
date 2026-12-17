@@ -11,6 +11,7 @@ import {
   mapMaster,
   mapResult,
   requireSyncConfig,
+  resolveTableName,
   sameMaster,
   sameResult
 } from './sync-sigue-lib.mjs'
@@ -115,13 +116,38 @@ async function syncOnce() {
       connectTimeout: 15000
     })
     const mysqlDate = formatMysqlDate(windowFrom)
+    const [[serverIdentity], tableRows] = await Promise.all([
+      readMysqlRows(
+        mysqlConnection,
+        'SELECT @@hostname AS hostname, @@port AS port, DATABASE() AS databaseName, @@lower_case_table_names AS lowerCaseTableNames'
+      ),
+      readMysqlRows(
+        mysqlConnection,
+        `SELECT TABLE_NAME
+         FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA = ?
+           AND LOWER(TABLE_NAME) IN ('lbotmae', 'lbresult')
+         ORDER BY TABLE_NAME`,
+        [config.database]
+      )
+    ])
+    const masterTable = resolveTableName(tableRows, 'lbotmae')
+    const resultTable = resolveTableName(tableRows, 'lbresult')
+    if (!masterTable || !resultTable) {
+      throw new Error(
+        `Tablas SIGUE no disponibles desde ${serverIdentity.hostname}:${serverIdentity.port}/${serverIdentity.databaseName}. ` +
+        `Esperadas lbotmae/lbresult; encontradas: ${tableRows.map(row => row.TABLE_NAME).join(', ') || '(ninguna)'}.`
+      )
+    }
+    const qualifiedMasterTable = `${mysqlConnection.escapeId(config.database)}.${mysqlConnection.escapeId(masterTable)}`
+    const qualifiedResultTable = `${mysqlConnection.escapeId(config.database)}.${mysqlConnection.escapeId(resultTable)}`
     const workFilter = config.workId ? ' AND OBRA = ?' : ''
     const windowParams = config.workId ? [mysqlDate, config.workId] : [mysqlDate]
     const [rawMasters, rawResults, obras] = await Promise.all([
       readMysqlRows(
         mysqlConnection,
         `SELECT CODIGO, ESTADO, OBRA, ITEMM, PROCEDE, UBICA, FEC_ING
-         FROM lbotmae
+         FROM ${qualifiedMasterTable}
          WHERE FEC_ING >= ?${workFilter}
          ORDER BY CODIGO`,
         windowParams
@@ -129,7 +155,7 @@ async function syncOnce() {
       readMysqlRows(
         mysqlConnection,
         `SELECT CLAVE, CODIGO, OBRA, FECHA, DEN_MIN, DEN_MAX, PROCTOR, HUMEDAD1
-         FROM lbresult
+         FROM ${qualifiedResultTable}
          WHERE FECHA >= ?${workFilter}
          ORDER BY FECHA, CLAVE`,
         windowParams
@@ -180,7 +206,7 @@ async function syncOnce() {
       const extraRows = await readMysqlRows(
         mysqlConnection,
         `SELECT CODIGO, ESTADO, OBRA, ITEMM, PROCEDE, UBICA, FEC_ING
-         FROM lbotmae
+         FROM ${qualifiedMasterTable}
          WHERE CODIGO IN (${placeholders})${config.workId ? ' AND OBRA = ?' : ''}`,
         config.workId ? batch.concat(config.workId) : batch
       )
@@ -355,6 +381,11 @@ async function syncOnce() {
     console.log(JSON.stringify({
       status: dryRun ? 'DRY_RUN' : 'COMPLETED',
       source: SOURCE,
+      mysqlHost: serverIdentity.hostname,
+      mysqlPort: serverIdentity.port,
+      mysqlDatabase: serverIdentity.databaseName,
+      masterTable,
+      resultTable,
       windowFrom,
       ...counters
     }))
