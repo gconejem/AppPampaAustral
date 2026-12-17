@@ -26,7 +26,7 @@ const sinceArg = args.find(arg => arg.startsWith('--from='))
 const requestedWindowFrom = sinceArg ? new Date(`${sinceArg.slice(7)}T00:00:00.000Z`) : null
 
 function readMysqlRows(connection, sql, params) {
-  return withTimeout(connection.query({ sql, timeout: 60000 }, params), 70000, 'MYSQL_QUERY')
+  return withTimeout(connection.query(sql, params), 70000, 'MYSQL_QUERY')
 }
 
 function escapeIdentifier(value) {
