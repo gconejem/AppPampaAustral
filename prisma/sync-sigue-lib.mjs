@@ -85,6 +85,14 @@ export function formatMysqlDate(value) {
   return value.toISOString().slice(0, 10)
 }
 
+export function withTimeout(promise, timeoutMs, label) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label}_TIMEOUT después de ${timeoutMs} ms.`)), timeoutMs)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
 export function resolveTableName(rows, expectedName) {
   const expected = clean(expectedName).toLowerCase()
   const match = rows.find(row => clean(row.TABLE_NAME).toLowerCase() === expected)

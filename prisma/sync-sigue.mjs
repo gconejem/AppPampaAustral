@@ -13,7 +13,8 @@ import {
   requireSyncConfig,
   resolveTableName,
   sameMaster,
-  sameResult
+  sameResult,
+  withTimeout
 } from './sync-sigue-lib.mjs'
 import { createObraLookup, resolveObraId } from './lab-history-obra-map.mjs'
 
@@ -107,15 +108,19 @@ async function syncOnce() {
     }
 
     console.log(JSON.stringify({ status: 'CONNECTING', host: config.host, port: config.port, database: config.database }))
-    mysqlConnection = await mysql.createConnection({
-      host: config.host,
-      port: config.port,
-      database: config.database,
-      user: config.user,
-      password: config.password,
-      dateStrings: true,
-      connectTimeout: 15000
-    })
+    mysqlConnection = await withTimeout(
+      mysql.createConnection({
+        host: config.host,
+        port: config.port,
+        database: config.database,
+        user: config.user,
+        password: config.password,
+        dateStrings: true,
+        connectTimeout: 15000
+      }),
+      20000,
+      'MYSQL_CONNECT'
+    )
     const mysqlDate = formatMysqlDate(windowFrom)
     console.log(JSON.stringify({ status: 'DISCOVERING_TABLES', database: config.database }))
     const [[serverIdentity], tableRows] = await Promise.all([

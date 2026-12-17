@@ -8,7 +8,8 @@ import {
   mapResult,
   resolveTableName,
   sameMaster,
-  sameResult
+  sameResult,
+  withTimeout
 } from './sync-sigue-lib.mjs'
 
 test('mapea maestro activo conservando el código y la obra', () => {
@@ -67,4 +68,11 @@ test('resuelve nombres físicos de tablas sin depender de mayúsculas', () => {
   assert.equal(resolveTableName(tables, 'lbotmae'), 'LBOTMAE')
   assert.equal(resolveTableName(tables, 'LBRESULT'), 'lbresult')
   assert.equal(resolveTableName(tables, 'missing'), null)
+})
+
+test('corta operaciones que no responden antes del límite', async () => {
+  await assert.rejects(
+    withTimeout(new Promise(() => {}), 5, 'MYSQL_CONNECT'),
+    /MYSQL_CONNECT_TIMEOUT/
+  )
 })
