@@ -146,8 +146,9 @@ async function syncOnce() {
       mysqlConnection,
       `SELECT CODIGO, ESTADO, OBRA, ITEMM, PROCEDE, UBICA, FEC_ING
        FROM ${qualifiedMasterTable}
+       FORCE INDEX (FEC_ING)
        WHERE FEC_ING >= ?${workFilter}
-       ORDER BY CODIGO`,
+       LIMIT 5000`,
       windowParams
     )
     console.log(JSON.stringify({ status: 'MASTERS_READ', count: rawMasters.length }))
@@ -157,7 +158,7 @@ async function syncOnce() {
       `SELECT CLAVE, CODIGO, OBRA, FECHA, DEN_MIN, DEN_MAX, PROCTOR, HUMEDAD1
        FROM ${qualifiedResultTable}
        WHERE FECHA >= ?${workFilter}
-       ORDER BY FECHA, CLAVE`,
+       LIMIT 5000`,
       windowParams
     )
     console.log(JSON.stringify({ status: 'RESULTS_READ', count: rawResults.length }))
@@ -209,7 +210,8 @@ async function syncOnce() {
         mysqlConnection,
         `SELECT CODIGO, ESTADO, OBRA, ITEMM, PROCEDE, UBICA, FEC_ING
          FROM ${qualifiedMasterTable}
-         WHERE CODIGO IN (${placeholders})${config.workId ? ' AND OBRA = ?' : ''}`,
+         WHERE CODIGO IN (${placeholders})${config.workId ? ' AND OBRA = ?' : ''}
+         LIMIT 500`,
         config.workId ? batch.concat(config.workId) : batch
       )
       for (const [index, row] of extraRows.entries()) {
