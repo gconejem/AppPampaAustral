@@ -146,7 +146,6 @@ async function syncOnce() {
       mysqlConnection,
       `SELECT CODIGO, ESTADO, OBRA, ITEMM, PROCEDE, UBICA, FEC_ING
        FROM ${qualifiedMasterTable}
-       FORCE INDEX (FEC_ING)
        WHERE FEC_ING >= ?${workFilter}
        LIMIT 5000`,
       windowParams
