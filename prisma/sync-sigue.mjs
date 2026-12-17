@@ -11,7 +11,6 @@ import {
   mapMaster,
   mapResult,
   requireSyncConfig,
-  resolveTableName,
   sameMaster,
   sameResult,
   withTimeout
@@ -127,30 +126,13 @@ async function syncOnce() {
       'MYSQL_CONNECT'
     )
     const mysqlDate = formatMysqlDate(windowFrom)
-    console.log(JSON.stringify({ status: 'DISCOVERING_TABLES', database: config.database }))
-    const [[serverIdentity], tableRows] = await Promise.all([
-      readMysqlRows(
-        mysqlConnection,
-        'SELECT @@hostname AS hostname, @@port AS port, DATABASE() AS databaseName, @@lower_case_table_names AS lowerCaseTableNames'
-      ),
-      readMysqlRows(
-        mysqlConnection,
-        `SELECT TABLE_NAME
-         FROM information_schema.TABLES
-         WHERE TABLE_SCHEMA = ?
-           AND LOWER(TABLE_NAME) IN ('lbotmae', 'lbresult')
-         ORDER BY TABLE_NAME`,
-        [config.database]
-      )
-    ])
-    const masterTable = resolveTableName(tableRows, 'lbotmae')
-    const resultTable = resolveTableName(tableRows, 'lbresult')
-    if (!masterTable || !resultTable) {
-      throw new Error(
-        `Tablas SIGUE no disponibles desde ${serverIdentity.hostname}:${serverIdentity.port}/${serverIdentity.databaseName}. ` +
-        `Esperadas lbotmae/lbresult; encontradas: ${tableRows.map(row => row.TABLE_NAME).join(', ') || '(ninguna)'}.`
-      )
-    }
+    console.log(JSON.stringify({ status: 'VERIFYING_SERVER', database: config.database }))
+    const [serverIdentity] = await readMysqlRows(
+      mysqlConnection,
+      'SELECT @@hostname AS hostname, @@port AS port, DATABASE() AS databaseName'
+    )
+    const masterTable = process.env.SIGUE_DB_MASTER_TABLE || 'lbotmae'
+    const resultTable = process.env.SIGUE_DB_RESULT_TABLE || 'lbresult'
     const qualifiedMasterTable = `${escapeIdentifier(config.database)}.${escapeIdentifier(masterTable)}`
     const qualifiedResultTable = `${escapeIdentifier(config.database)}.${escapeIdentifier(resultTable)}`
     console.log(JSON.stringify({
