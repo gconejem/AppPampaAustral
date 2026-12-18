@@ -23,17 +23,27 @@ try {
   connection = await mariadb.createConnection(config)
   const [result] = await connection.query('SELECT 1 AS ok, @@hostname AS hostname, DATABASE() AS databaseName')
   console.log(JSON.stringify({ status: 'CONNECTED', result }))
-  const tables = ['lbotmae', 'lbresult']
+  const tables = ['LBOTMAE', 'LBRESULT', 'lbotmae', 'lbresult']
   for (const table of tables) {
     const escapedSchema = `\`${String(config.database).replace(/`/g, '``')}\``
     const escapedTable = `\`${table.replace(/`/g, '``')}\``
-    const [count] = await connection.query(`SELECT COUNT(*) AS total FROM ${escapedSchema}.${escapedTable}`)
-    console.log(JSON.stringify({
-      status: 'COUNTED',
-      schema: config.database,
-      table,
-      total: Number(count.total)
-    }))
+    try {
+      const [count] = await connection.query(`SELECT COUNT(*) AS total FROM ${escapedSchema}.${escapedTable}`)
+      console.log(JSON.stringify({
+        status: 'COUNTED',
+        schema: config.database,
+        table,
+        total: Number(count.total)
+      }))
+    } catch (error) {
+      console.log(JSON.stringify({
+        status: 'TABLE_NOT_FOUND',
+        schema: config.database,
+        table,
+        code: error.code,
+        message: error.message
+      }))
+    }
   }
 } catch (error) {
   console.error(JSON.stringify({
