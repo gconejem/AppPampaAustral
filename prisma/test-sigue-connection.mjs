@@ -21,7 +21,14 @@ let connection
 try {
   connection = await mariadb.createConnection(config)
   const [result] = await connection.query('SELECT 1 AS ok, @@hostname AS hostname, DATABASE() AS databaseName')
-  console.log(JSON.stringify({ status: 'CONNECTED', result }))
+  console.log(JSON.stringify({
+    status: 'CONNECTED',
+    result: {
+      ok: Number(result.ok),
+      hostname: result.hostname,
+      databaseName: result.databaseName
+    }
+  }))
   const tables = ['LBOTMAE', 'LBRESULT', 'lbotmae', 'lbresult']
   for (const table of tables) {
     const escapedSchema = `\`${String(config.database).replace(/`/g, '``')}\``
@@ -32,7 +39,7 @@ try {
         status: 'COUNTED',
         schema: config.database,
         table,
-        total: Number(count.total)
+        total: count.total.toString()
       }))
     } catch (error) {
       console.log(JSON.stringify({
