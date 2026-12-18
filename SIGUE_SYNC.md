@@ -42,6 +42,7 @@ El programador ejecuta una sola sincronización diaria a las `18:30`, hora de Ch
 - El scheduler usa una sola instancia. La base también mantiene un bloqueo para evitar ejecuciones simultáneas.
 - Las ejecuciones quedan registradas en `LabSyncRun`.
 - Los registros sin obra o maestro quedan en `LabSyncQuarantine`.
+- Al finalizar cada ejecución, el log incluye un resumen `SUMMARY` con duración, cambios y cuarentena agrupada por motivo.
 - No se actualiza un checkpoint si la ejecución falla.
 
 ## Cambio de servidor

@@ -392,6 +392,31 @@ async function syncOnce() {
       windowFrom,
       ...counters
     }))
+    if (!dryRun) {
+      const [quarantineByReason, unresolvedByReason] = await Promise.all([
+        prisma.labSyncQuarantine.groupBy({
+          by: ['reason'],
+          where: { source: SOURCE },
+          _count: { _all: true }
+        }),
+        prisma.labSyncQuarantine.groupBy({
+          by: ['reason'],
+          where: { source: SOURCE, resolvedAt: null },
+          _count: { _all: true }
+        })
+      ])
+      console.log(JSON.stringify({
+        status: 'SUMMARY',
+        runId: run.id,
+        durationMs: Date.now() - new Date(run.startedAt).getTime(),
+        created: counters.mastersCreated + counters.resultsCreated,
+        updated: counters.mastersUpdated + counters.resultsUpdated,
+        unchanged: counters.unchanged,
+        quarantinedThisRun: counters.quarantined,
+        quarantineTotal: quarantineByReason,
+        quarantinePending: unresolvedByReason
+      }))
+    }
   } catch (error) {
     if (!dryRun && run) {
       await prisma.labSyncRun.update({
