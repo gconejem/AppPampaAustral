@@ -13,7 +13,8 @@ import '@assets/iconify-icons/generated-icons.css'
 
 const inter = Inter({
   subsets: ['latin'],
-  display: 'swap'
+  display: 'swap',
+  variable: '--font-inter'
 })
 
 export const metadata = {
@@ -27,7 +28,7 @@ const RootLayout = ({ children }: ChildrenType) => {
   const direction = 'ltr'
 
   return (
-    <html id='__next' lang='en' dir={direction} className={inter.className}>
+    <html id='__next' lang='en' dir={direction} className={`${inter.className} ${inter.variable}`}>
       <body className='flex is-full min-bs-full flex-auto flex-col'>{children}</body>
     </html>
   )
