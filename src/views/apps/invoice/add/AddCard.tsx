@@ -251,23 +251,6 @@ const AddCard = ({
   onFormDataChange?: (data: any) => void
 }) => {
   const router = useRouter()
-  const reservaTokenRef = useRef<string>('')
-  const mantenerReservaRef = useRef<boolean>(false)
-
-  const liberarReservaActual = useCallback(() => {
-    if (mantenerReservaRef.current || !reservaTokenRef.current) return
-    const payload = JSON.stringify({ token: reservaTokenRef.current })
-    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-      navigator.sendBeacon('/api/cotizaciones/liberar-numero', new Blob([payload], { type: 'application/json' }))
-    } else {
-      fetch('/api/cotizaciones/liberar-numero', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: payload,
-        keepalive: true
-      }).catch(() => {})
-    }
-  }, [])
 
   // Actualizar el estado inicial
   const initialFormData: FormData = {
@@ -405,7 +388,6 @@ const AddCard = ({
 
       const dataToSend = {
         numeroCotizacion: formData.numeroCotizacion,
-        reservaToken: reservaTokenRef.current || undefined,
         version: formData.version,
         tipoCotizacion: formData.tipoCotizacion,
         estado: formData.estado,
@@ -459,7 +441,6 @@ const AddCard = ({
 
       console.log('Respuesta del servidor:', result)
 
-      mantenerReservaRef.current = true
       toast.success('Cotización guardada exitosamente')
       router.push('/apps/invoice/list')
     } catch (error) {
@@ -684,22 +665,11 @@ const AddCard = ({
     }
   }, [selectedArea, selectedTipo, selectedFamilia, searchTerm])
 
-  // Agregar useEffect para reservar y cargar el número de cotización
+  // Agregar useEffect para cargar el número de cotización
   useEffect(() => {
     const cargarNumeroCotizacion = async () => {
       try {
-        if (!reservaTokenRef.current) {
-          reservaTokenRef.current =
-            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-              ? crypto.randomUUID()
-              : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-        }
-        const response = await fetch('/api/cotizaciones/reservar-numero', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          cache: 'no-store',
-          body: JSON.stringify({ token: reservaTokenRef.current })
-        })
+        const response = await fetch('/api/cotizaciones/ultimo-numero')
 
         if (!response.ok) {
           throw new Error('Error al obtener el número de cotización')
@@ -707,13 +677,10 @@ const AddCard = ({
 
         const data = await response.json()
         const siguienteNumero = data?.siguienteNumero || 1
-        if (data?.token) {
-          reservaTokenRef.current = data.token
-        }
 
         setFormData(prev => ({
           ...prev,
-          numeroCotizacion: data?.numeroCotizacion || siguienteNumero.toString().padStart(4, '0')
+          numeroCotizacion: siguienteNumero.toString().padStart(4, '0')
         }))
       } catch (error) {
         console.error('Error al obtener número de cotización:', error)
@@ -727,15 +694,7 @@ const AddCard = ({
     }
 
     cargarNumeroCotizacion()
-    const handlePageHide = () => {
-      liberarReservaActual()
-    }
-    window.addEventListener('pagehide', handlePageHide)
-    return () => {
-      window.removeEventListener('pagehide', handlePageHide)
-      liberarReservaActual()
-    }
-  }, [liberarReservaActual])
+  }, [])
 
   // Modificar el useEffect para cargar contactos
   useEffect(() => {

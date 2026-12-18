@@ -6,7 +6,6 @@ export const revalidate = 0
 import type { TipoCotizacion } from '@prisma/client'
 
 import { prisma } from '@/lib/prisma'
-import { confirmarNumeroCotizacionAlGuardar } from '@/lib/cotizacion-correlativo'
 
 // Función auxiliar para normalizar el tipo de cotización
 const normalizeTipoCotizacion = (tipo: string): TipoCotizacion => {
@@ -194,14 +193,9 @@ export async function POST(request: Request) {
     console.log('Detalles recibidos en el backend:', body.detalles)
 
     const result = await prisma.$transaction(async prisma => {
-      const numeroCotizacionGenerado = await confirmarNumeroCotizacionAlGuardar(
-        prisma,
-        body.numeroCotizacion,
-        body.reservaToken
-      )
       const cotizacion = await prisma.cotizacion.create({
         data: {
-          numeroCotizacion: numeroCotizacionGenerado,
+          numeroCotizacion: body.numeroCotizacion,
           version: body.version || '00',
           tipoCotizacion: normalizeTipoCotizacion(body.tipoCotizacion),
           fechaInicio,

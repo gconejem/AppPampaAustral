@@ -123,7 +123,6 @@ const PreviewActions = () => {
 
       const dataToSend = {
         numeroCotizacion: previewData.numeroCotizacion,
-        reservaToken: previewData.reservaToken || undefined,
         version: previewData.version || '00',
         tipoCotizacion: tipoCotizacionValue,
         estado: 'BORRADOR',
