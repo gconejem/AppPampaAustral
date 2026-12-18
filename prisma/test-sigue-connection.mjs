@@ -23,21 +23,15 @@ try {
   connection = await mariadb.createConnection(config)
   const [result] = await connection.query('SELECT 1 AS ok, @@hostname AS hostname, DATABASE() AS databaseName')
   console.log(JSON.stringify({ status: 'CONNECTED', result }))
-  const tables = await connection.query(`
-    SELECT TABLE_SCHEMA, TABLE_NAME
-    FROM information_schema.TABLES
-    WHERE TABLE_SCHEMA = ?
-      AND LOWER(TABLE_NAME) IN ('lbotmae', 'lbresult')
-  `, [config.database])
-  console.log(JSON.stringify({ status: 'TABLES', tables: tables.map(row => ({ schema: row.TABLE_SCHEMA, table: row.TABLE_NAME })) }))
+  const tables = ['lbotmae', 'lbresult']
   for (const table of tables) {
-    const escapedSchema = `\`${String(table.TABLE_SCHEMA).replace(/`/g, '``')}\``
-    const escapedTable = `\`${String(table.TABLE_NAME).replace(/`/g, '``')}\``
+    const escapedSchema = `\`${String(config.database).replace(/`/g, '``')}\``
+    const escapedTable = `\`${table.replace(/`/g, '``')}\``
     const [count] = await connection.query(`SELECT COUNT(*) AS total FROM ${escapedSchema}.${escapedTable}`)
     console.log(JSON.stringify({
       status: 'COUNTED',
-      schema: table.TABLE_SCHEMA,
-      table: table.TABLE_NAME,
+      schema: config.database,
+      table,
       total: Number(count.total)
     }))
   }
