@@ -8,8 +8,7 @@ const config = {
   database: process.env.SIGUE_DB_NAME,
   user: process.env.SIGUE_DB_USER,
   password: process.env.SIGUE_DB_PASSWORD,
-  connectTimeout: 10000,
-  queryTimeout: 10000
+  connectTimeout: 10000
 }
 
 console.log(JSON.stringify({ status: 'CONNECTING', host: config.host, port: config.port, database: config.database }))
