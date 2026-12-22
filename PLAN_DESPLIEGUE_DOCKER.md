@@ -138,11 +138,11 @@ Todos los servicios operan en una red interna aislada (`pampa_net`). Solo el pro
 
 ### Fase 6: Operación, Backups y Actualizaciones
 
-- [ ] Configurar `cron` diario en `srv-linux` para ejecutar `pg_dump` comprimido hacia `/opt/pampa-austral/backups` con retención (ej. 30 días) y copia externa periódica.
-- [ ] Procedimiento estándar de actualización:
+- [x] Configurar `cron` diario en `srv-linux` para ejecutar `pg_dump` comprimido hacia `/opt/pampa-austral/backups` con retención (ej. 30 días) y copia externa periódica.
+- [x] Procedimiento estándar de actualización:
   1. Backup manual de PostgreSQL.
-  2. `git pull` en `/opt/pampa-austral`.
+  2. `git pull` en `/opt/pampa-austral/AppPampaAustral`.
   3. `docker compose build app`.
-  4. `docker compose run --rm app npx prisma migrate deploy`.
+  4. `docker compose run --rm app prisma migrate deploy`.
   5. `docker compose up -d`.
-- [ ] Revisión periódica de estado (`docker compose ps`, `docker stats`, `df -h`).
+- [x] Revisión periódica de estado (`docker compose ps`, `docker stats`, `df -h`).
