@@ -1,0 +1,90 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: pampa-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pampa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definir POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-pampa_austral}
+      TZ: America/Santiago
+      PGTZ: America/Santiago
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-pampa} -d ${POSTGRES_DB:-pampa_austral}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - pampa_net
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+    container_name: pampa-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      HOSTNAME: 0.0.0.0
+      TZ: America/Santiago
+      PUPPETEER_EXECUTABLE_PATH: /usr/bin/chromium
+      AUTH_TRUST_HOST: 'true'
+    shm_size: '1gb'
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - pampa_net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: pampa-caddy
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks:
+      - pampa_net
+
+  # Opcional: levantar solo si se usa sincronización SIGUE con:
+  # docker compose --profile sigue up -d
+  sigue-sync:
+    profiles: ['sigue']
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: worker
+    container_name: pampa-sigue-sync
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: America/Santiago
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - pampa_net
+
+volumes:
+  pg_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  pampa_net:
+    driver: bridge
