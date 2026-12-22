@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: pampa-db
     restart: unless-stopped
     environment:
@@ -34,6 +34,9 @@ services:
       HOSTNAME: 0.0.0.0
       TZ: America/Santiago
       PUPPETEER_EXECUTABLE_PATH: /usr/bin/chromium
+      HOME: /tmp
+      XDG_CONFIG_HOME: /tmp/.chromium
+      XDG_CACHE_HOME: /tmp/.chromium
       AUTH_TRUST_HOST: 'true'
     shm_size: '1gb'
     depends_on:

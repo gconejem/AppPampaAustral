@@ -20,7 +20,7 @@
 
 Todos los servicios operan en una red interna aislada (`pampa_net`). Solo el proxy inverso expone puertos hacia la red local:
 
-1. **`db` (PostgreSQL 16):** Base de datos con volumen persistente (`pg_data`), healthcheck y `TZ=America/Santiago`. Puerto `5432` **no expuesto** al exterior.
+1. **`db` (PostgreSQL 17):** Base de datos con volumen persistente (`pg_data`), healthcheck y `TZ=America/Santiago`. Puerto `5432` **no expuesto** al exterior.
 2. **`app` (Next.js 14 `standalone`):** Puerto interno `3001`, imagen `node:20-bookworm-slim` con Chromium del sistema para generación de PDFs vía Puppeteer (cotizaciones, OT, agenda, obras e informes de densidad), `openssl`, `tzdata` y `shm_size: 1gb`.
 3. **`caddy` (Reverse Proxy con HTTPS automático):** Escucha en `80` y `443` y reenvía a `app:3001`, con timeouts extendidos (`180s`) para generación de PDFs. Hoy opera en `:80` por IP local y al asignar un dominio público en `SITE_ADDRESS` gestiona certificados Let's Encrypt automáticamente.
 4. **`sigue-sync` (Opcional):** Misma imagen de `app` ejecutando `npm run sync:sigue:scheduler` contra la BD MariaDB de SIGUE (`192.168.1.145:3306`), según `SIGUE_SYNC.md`.
@@ -116,21 +116,21 @@ Todos los servicios operan en una red interna aislada (`pampa_net`). Solo el pro
 
 ### Fase 4: Transferencia, configuración y despliegue inicial
 
-- [ ] Clonar el repositorio en `/opt/pampa-austral`.
-- [ ] Crear `/opt/pampa-austral/.env` con secretos reales (`openssl rand -base64 32` para `NEXTAUTH_SECRET`) y permisos `chmod 600 .env`.
-- [ ] Levantar solo PostgreSQL: `docker compose up -d db`.
-- [ ] Inicializar la base de datos:
+- [x] Clonar el repositorio en `/opt/pampa-austral`.
+- [x] Crear `/opt/pampa-austral/.env` con secretos reales (`openssl rand -base64 32` para `NEXTAUTH_SECRET`) y permisos `chmod 600 .env`.
+- [x] Levantar solo PostgreSQL: `docker compose up -d db`.
+- [x] Inicializar la base de datos:
   - **Migración desde servidor anterior:** restaurar respaldo `pg_dump` en `db` y ejecutar `docker compose run --rm app npx prisma migrate deploy`.
   - **Instalación limpia:** ejecutar `npx prisma migrate deploy` y `npm run prisma:seed`.
-- [ ] Construir y levantar toda la pila: `docker compose up -d --build`.
+- [x] Construir y levantar toda la pila: `docker compose up -d --build`.
 
 ---
 
 ### Fase 5: Pruebas de Humo (Smoke Tests)
 
-- [ ] Acceso web en `http://192.168.1.147` (o dominio configurado) y login/logout con NextAuth.
-- [ ] Generación de PDFs con Puppeteer (Cotización, OT e Informe de Densidad).
-- [ ] Creación de visita en Agenda verificando zona horaria `America/Santiago`.
+- [x] Acceso web en `http://192.168.1.147` (o dominio configurado) y login/logout con NextAuth.
+- [x] Generación de PDFs con Puppeteer (Cotización, OT e Informe de Densidad).
+- [x] Creación de visita en Agenda verificando zona horaria `America/Santiago`.
 - [ ] Envío de correo SMTP/Gmail.
 - [ ] *(Si aplica SIGUE)* Ejecutar `sync:sigue:test-connection` y `sync:sigue:dry-run` antes de habilitar `SIGUE_SYNC_ENABLED=true`.
 

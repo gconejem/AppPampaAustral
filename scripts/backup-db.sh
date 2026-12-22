@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PROJECT_DIR="/opt/pampa-austral"
-BACKUP_DIR="${PROJECT_DIR}/backups"
+PROJECT_DIR="/opt/pampa-austral/AppPampaAustral"
+BACKUP_DIR="/opt/pampa-austral/backups"
 RETENTION_DAYS=30
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 
