@@ -7,12 +7,20 @@ RETENTION_DAYS=30
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 
 cd "${PROJECT_DIR}"
-source .env
+
+get_env_var() {
+  grep -E "^${1}=" .env | tail -n 1 | cut -d '=' -f 2- | tr -d '\r' | sed -E 's/^["'\'']|["'\'']$//g'
+}
+
+PG_USER="$(get_env_var POSTGRES_USER)"
+PG_DB="$(get_env_var POSTGRES_DB)"
+PG_USER="${PG_USER:-pampa}"
+PG_DB="${PG_DB:-pampa_austral}"
 
 mkdir -p "${BACKUP_DIR}"
 BACKUP_FILE="${BACKUP_DIR}/pampa_austral_${TIMESTAMP}.sql.gz"
 
-docker compose exec -T db pg_dump -U "${POSTGRES_USER:-pampa}" -d "${POSTGRES_DB:-pampa_austral}" | gzip > "${BACKUP_FILE}"
+docker compose exec -T db pg_dump -U "${PG_USER}" -d "${PG_DB}" | gzip > "${BACKUP_FILE}"
 
 # Eliminar respaldos con más de 30 días
 find "${BACKUP_DIR}" -type f -name "pampa_austral_*.sql.gz" -mtime +${RETENTION_DAYS} -delete
