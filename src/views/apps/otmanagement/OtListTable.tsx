@@ -5,7 +5,6 @@ import { useState, useMemo, useEffect } from 'react'
 
 // MUI Imports
 import Card from '@mui/material/Card'
-import CardHeader from '@mui/material/CardHeader'
 import Divider from '@mui/material/Divider'
 import Button from '@mui/material/Button'
 import TextField from '@mui/material/TextField'
@@ -13,16 +12,14 @@ import Typography from '@mui/material/Typography'
 import Chip from '@mui/material/Chip'
 import Checkbox from '@mui/material/Checkbox'
 import IconButton from '@mui/material/IconButton'
-import Grid from '@mui/material/Grid'
 import TablePagination from '@mui/material/TablePagination'
 import Box from '@mui/material/Box'
-import FormControl from '@mui/material/FormControl'
-import InputLabel from '@mui/material/InputLabel'
 import Select from '@mui/material/Select'
 import MenuItem from '@mui/material/MenuItem'
-import Popover from '@mui/material/Popover'
 import Tooltip from '@mui/material/Tooltip'
 import LinearProgress from '@mui/material/LinearProgress'
+import InputAdornment from '@mui/material/InputAdornment'
+import { alpha } from '@mui/material/styles'
 import type { SelectChangeEvent } from '@mui/material/Select'
 
 // Third-party Imports
@@ -49,6 +46,7 @@ interface OrdenTrabajo extends BaseOrdenTrabajo {
 
 // Utils Imports
 import { parseDateFromBackend } from '@/utils/dateUtils'
+import { VISIT_STATUS_LABELS } from '@/lib/visit-status-transitions'
 
 
 // Imports para permisos - NUEVO
@@ -75,6 +73,44 @@ interface Agenda {
 import tableStyles from '@core/styles/table.module.css'
 
 const columnHelper = createColumnHelper<OrdenTrabajo>()
+const ALL_FILTER_VALUE = '__TODOS__'
+
+const OT_ESTADO_LABELS: Record<string, string> = {
+  AGENDADA: 'Agendada',
+  PENDIENTE: 'Pendiente',
+  EN_PROCESO: 'En proceso',
+  COMPLETADA: 'Completada',
+  DISPONIBLE: 'Disponible',
+  EN_REVISION: 'En revisión',
+  CODIFICADA: 'Codificada',
+  CODIFICADA_PARCIAL: 'Codificada parcial',
+  ANULADA: 'Anulada',
+  CANCELADA: 'Cancelada'
+}
+
+const formatOtEstadoLabel = (estado?: string | null) => {
+  if (!estado) return ''
+  const upper = estado.trim().toUpperCase()
+  if (OT_ESTADO_LABELS[upper]) return OT_ESTADO_LABELS[upper]
+  const clean = estado.replace(/_/g, ' ').toLowerCase()
+  return clean.charAt(0).toUpperCase() + clean.slice(1)
+}
+
+const formatVisitEstadoLabel = (estado?: string | null) => {
+  if (!estado) return ''
+  const upper = estado.trim().toUpperCase()
+  if (VISIT_STATUS_LABELS[upper]) return VISIT_STATUS_LABELS[upper]
+  const clean = estado.replace(/_/g, ' ').toLowerCase()
+  return clean.charAt(0).toUpperCase() + clean.slice(1)
+}
+
+const escapeCsvCell = (value: unknown) => {
+  const str = value == null ? '' : String(value)
+  if (/[;"\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`
+  }
+  return str
+}
 
 // Función de filtro fuzzy
 const fuzzyFilter: FilterFn<any> = (row, columnId, value, addMeta) => {
@@ -144,6 +180,7 @@ const OtListTable = ({
   // States
   const [pageSize, setPageSize] = useState(6)
   const [pageIndex, setPageIndex] = useState(0)
+  const [rowSelection, setRowSelection] = useState<Record<string, boolean>>({})
   const [selectedOT, setSelectedOT] = useState<OrdenTrabajo | null>(null)
   const [jsonModalOpen, setJsonModalOpen] = useState(false)
   const [globalFilter, setGlobalFilter] = useState('')
@@ -164,7 +201,7 @@ const OtListTable = ({
 
 
   const [filters, setFilters] = useState({
-    servicioId: '',
+    serviciosSeleccionados: [] as string[],
     estadosSeleccionados: [] as string[],
     porCodificar: false
   })
@@ -300,6 +337,7 @@ const OtListTable = ({
         console.log('OTs cargadas:', data.length)
         setAllOTs(data)
         setFilteredData(data)
+        setRowSelection({})
         setPageIndex(0)
       } catch (error: any) {
         if (error?.name === 'AbortError') return
@@ -328,9 +366,9 @@ const OtListTable = ({
 
     let result = [...allOTs]
 
-    // Filtrar por servicio (tipo de OT)
-    if (filters.servicioId) {
-      result = result.filter(ot => ot.tipoOrdenTrabajoId === parseInt(filters.servicioId))
+    // Filtrar por servicios seleccionados (múltiples)
+    if (filters.serviciosSeleccionados.length > 0) {
+      result = result.filter(ot => filters.serviciosSeleccionados.includes(String(ot.tipoOrdenTrabajoId)))
     }
 
     // Filtrar por estados seleccionados (múltiples)
@@ -441,41 +479,40 @@ const OtListTable = ({
 
     console.log('OtListTable - result count after all filters:', result.length)
     setFilteredData(result)
+    setRowSelection({})
+    setPageIndex(0)
   }, [allOTs, filters, globalFilter])
 
   // Handler para limpiar filtros
   const handleClearFilters = () => {
-    setFilters({ servicioId: '', estadosSeleccionados: [], porCodificar: false })
+    setFilters({ serviciosSeleccionados: [], estadosSeleccionados: [], porCodificar: false })
     setGlobalFilter('')
     console.log('Todos los filtros han sido limpiados')
   }
 
-  // Handler para limpiar solo los estados seleccionados
-  const handleClearEstados = () => {
-    setFilters(prev => ({ ...prev, estadosSeleccionados: [] }))
-  }
-
-  // Handler para manejar los cambios en los filtros de texto
-  const handleFilterChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>, field: string) => {
-    setFilters(prev => ({ ...prev, [field]: e.target.value }))
-  }
-
-  // Handler para manejar el cambio del Select de servicio
-  const handleServicioChange = (e: SelectChangeEvent<string>) => {
-    setFilters(prev => ({ ...prev, servicioId: e.target.value }))
+  // Handler para manejar el cambio del Select de servicios múltiples
+  const handleServiciosChange = (e: SelectChangeEvent<string[]>) => {
+    const value = e.target.value as string[]
+    if (value.includes(ALL_FILTER_VALUE)) {
+      setFilters(prev => ({ ...prev, serviciosSeleccionados: [] }))
+      return
+    }
+    setFilters(prev => ({ ...prev, serviciosSeleccionados: value }))
   }
 
   // Handler para manejar el cambio del Select de estados múltiples
   const handleEstadosChange = (e: SelectChangeEvent<string[]>) => {
     const value = e.target.value as string[]
+    if (value.includes(ALL_FILTER_VALUE)) {
+      setFilters(prev => ({ ...prev, estadosSeleccionados: [] }))
+      return
+    }
     setFilters(prev => ({ ...prev, estadosSeleccionados: value }))
   }
 
-  // Handler para manejar el checkbox "Por codificar"
-  const handlePorCodificarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const isChecked = e.target.checked
-    setFilters(prev => ({ ...prev, porCodificar: isChecked }))
-    console.log(`Filtro "Por codificar" ${isChecked ? 'activado' : 'desactivado'}`)
+  // Handler para alternar el filtro rápido "Por codificar"
+  const handleTogglePorCodificar = () => {
+    setFilters(prev => ({ ...prev, porCodificar: !prev.porCodificar }))
   }
 
   const handlePDFClick = async (ot: OrdenTrabajo) => {
@@ -880,119 +917,380 @@ const OtListTable = ({
       global: globalFilterFn
     },
     state: {
-      pagination: { pageSize, pageIndex }
-      // Removido globalFilter del state ya que manejamos el filtro manualmente
+      pagination: { pageSize, pageIndex },
+      rowSelection
     },
-    // Removido onGlobalFilterChange ya que manejamos el filtro manualmente
+    enableRowSelection: true,
+    onRowSelectionChange: setRowSelection,
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel()
-    // Removido getFilteredRowModel() ya que filtramos los datos manualmente
   })
 
-  // Título dinámico de la tabla
-  const tableTitle = selectedVisits && selectedVisits.length > 0
-    ? `Órdenes de Trabajo - ${selectedVisits.length} visita${selectedVisits.length > 1 ? 's' : ''} seleccionada${selectedVisits.length > 1 ? 's' : ''} (${filteredData.length} OTs)`
-    : (fechaInicio && fechaFin)
-      ? `Órdenes de Trabajo (${fechaInicio} - ${fechaFin}) - ${filteredData.length} OTs`
-      : `Todas las Órdenes de Trabajo - ${filteredData.length} OTs`
+  const selectedRows = table.getSelectedRowModel().rows
+  const selectedOTsCount = selectedRows.length
+
+  const handleExportToExcel = () => {
+    const otsToExport = selectedOTsCount > 0 ? selectedRows.map(row => row.original) : filteredData
+    if (otsToExport.length === 0) {
+      toast.error('No hay órdenes de trabajo para exportar')
+      return
+    }
+    try {
+      const headers = [
+        'N° OT',
+        'ID Visita',
+        'ID Solicitud',
+        'Fecha OT',
+        'Laboratorista',
+        'Cliente',
+        'N° Obra',
+        'Nombre Obra',
+        'Servicio',
+        'Tarjetas',
+        'Estado App Terreno',
+        'Estado OT',
+        'Estado Visita'
+      ]
+      const rows = otsToExport.map(ot => {
+        const dateString = ot.createdAt instanceof Date ? ot.createdAt.toISOString() : ot.createdAt
+        const date = parseDateFromBackend(dateString)
+        const fechaOt = `${String(date.getDate()).padStart(2, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()}`
+        const clienteObraInfo = getClienteObraFromOT(ot)
+        const visitaId = ot.agenda?.id ?? ot.agendaId
+        const idVisita = visitaId != null ? `V-${visitaId}` : ''
+        const solicitudNumero = ot.agenda?.solicitud?.numeroSolicitud ?? ot.agenda?.solicitudId
+        const idSolicitud = solicitudNumero != null ? `SS-${solicitudNumero}` : ''
+        const tarjetas = ot.numeroTarjeta?.length ? ot.numeroTarjeta.join(', ') : ''
+        const estadoAppTerreno = formatOtEstadoLabel(ot.estadoAppTerreno)
+        const estadoOt = formatOtEstadoLabel(ot.estado)
+        const estadoVisita = formatVisitEstadoLabel(ot.agenda?.estado)
+        return [
+          getOTNumber(ot),
+          idVisita,
+          idSolicitud,
+          fechaOt,
+          ot.user?.name || 'Sin asignar',
+          clienteObraInfo.cliente,
+          clienteObraInfo.numeroObra,
+          clienteObraInfo.nombreObra,
+          getServiceName(ot.tipoOT),
+          tarjetas,
+          estadoAppTerreno,
+          estadoOt,
+          estadoVisita
+        ].map(escapeCsvCell).join(';')
+      })
+      const csvContent = `\uFEFF${[headers.map(escapeCsvCell).join(';'), ...rows].join('\r\n')}`
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      const now = new Date()
+      const dateStr = now.toISOString().split('T')[0]
+      const timeStr = now.toTimeString().split(' ')[0].replace(/:/g, '-')
+      link.href = url
+      link.download = `ordenes_trabajo_${dateStr}_${timeStr}.csv`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      window.URL.revokeObjectURL(url)
+      toast.success(`Se exportaron ${otsToExport.length} órdenes de trabajo a CSV`)
+    } catch (error) {
+      console.error('Error al exportar OTs a CSV:', error)
+      toast.error('Error al exportar a CSV')
+    }
+  }
+
+  const contextBadgeLabel =
+    selectedVisits && selectedVisits.length > 0
+      ? `${selectedVisits.length} visita${selectedVisits.length > 1 ? 's' : ''} seleccionada${selectedVisits.length > 1 ? 's' : ''}`
+      : 'Período y filtros generales'
 
   return (
     <>
       <Card>
-        <CardHeader title={tableTitle} />
+        {/* Encabezado de la sección */}
+        <Box
+          data-testid='ots-section-header'
+          sx={{
+            px: 4,
+            py: 2.25,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+            flexWrap: 'wrap'
+          }}
+        >
+          <Typography variant='h6' sx={{ fontWeight: 700, color: 'text.primary', fontSize: '1.1rem', lineHeight: 1.3 }}>
+            Órdenes de Trabajo
+          </Typography>
+          <Typography variant='body2' color='text.secondary' data-testid='ots-count-label' sx={{ fontSize: '0.8125rem' }}>
+            {filteredData.length} {filteredData.length === 1 ? 'registro' : 'registros'}
+          </Typography>
+          <Box
+            data-testid='ots-context-badge'
+            sx={theme => ({
+              px: 1.25,
+              py: 0.35,
+              borderRadius: '6px',
+              bgcolor: alpha(theme.palette.primary.main, 0.1),
+              color: theme.palette.primary.main,
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              lineHeight: 1.4
+            })}
+          >
+            {contextBadgeLabel}
+          </Box>
+        </Box>
         <Divider />
         <Box sx={{ height: 3 }}>{loading && <LinearProgress sx={{ height: 3 }} />}</Box>
 
-        {/* Filtros */}
-        <Box p={3}>
-          <Grid container spacing={2} alignItems='center'>
-            {/* Primera Fila */}
-            <Grid item xs={12} sm={3}>
-              <FormControl fullWidth size='small'>
-                <InputLabel id='servicio-label'>Servicio</InputLabel>
-                <Select
-                  labelId='servicio-label'
-                  value={filters.servicioId}
-                  label='Servicio'
-                  onChange={handleServicioChange}
-                >
-                  <MenuItem value=''>
-                    <em>Servicios Agendados</em>
-                  </MenuItem>
-                  {tiposOrdenTrabajo.map(tipo => (
-                    <MenuItem key={tipo.value} value={tipo.value}>
-                      {tipo.label}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Grid>
-            <Grid item xs={12} sm={3}>
-              <FormControl fullWidth size='small'>
-                <InputLabel id='estados-label'>Estado</InputLabel>
-                <Select
-                  labelId='estados-label'
-                  multiple
-                  value={filters.estadosSeleccionados}
-                  label='Estado'
-                  onChange={handleEstadosChange}
-                  renderValue={(selected) => selected.join(', ')}
-                >
-                  {estadosDisponibles.map(estado => (
-                    <MenuItem key={estado} value={estado}>
-                      <Checkbox checked={filters.estadosSeleccionados.indexOf(estado) > -1} />
-                      <Typography>{estado.replace('_', ' ')}</Typography>
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Grid>
-            <Grid item xs={12} sm={1}>
-              <Button
-                variant='outlined'
-                size='small'
-                onClick={handleClearEstados}
-                disabled={filters.estadosSeleccionados.length === 0 || soloLectura}
-                title='Limpiar estados seleccionados'
-                sx={{
-                  minWidth: 'auto',
-                  px: 1,
-                  height: '40px' // Misma altura que el Select
-                }}
-              >
-                <i className='ri-close-line' style={{ fontSize: '1rem' }} />
-              </Button>
-            </Grid>
-            <Grid item xs={12} sm={2}>
-              <Box display='flex' alignItems='center'>
-                <Checkbox
-                  checked={filters.porCodificar}
-                  onChange={handlePorCodificarChange}
-                  size='small'
-                />
-                <Typography variant='body2'>Por codificar</Typography>
-              </Box>
-            </Grid>
-            <Grid item xs={12} sm={2}>
-              <TextField
+        {/* Barra de filtros y acciones */}
+        <Box
+          data-testid='ots-filters-toolbar'
+          sx={{
+            px: 4,
+            pt: 1.5,
+            pb: 2.25,
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 1.5
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1.5, flexWrap: 'wrap' }}>
+            {/* Servicio */}
+            <Box sx={{ width: { xs: '100%', sm: 210 } }}>
+              <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                Servicio
+              </Typography>
+              <Select
                 fullWidth
                 size='small'
-                placeholder='Buscar'
-                value={globalFilter}
-                onChange={e => setGlobalFilter(e.target.value)}
-                InputProps={{
-                  startAdornment: <i className='ri-search-line' style={{ marginRight: '8px', color: '#aaa' }} />
+                multiple
+                displayEmpty
+                value={filters.serviciosSeleccionados}
+                onChange={handleServiciosChange}
+                inputProps={{ 'aria-label': 'Servicio' }}
+                sx={{
+                  height: 36,
+                  borderRadius: '8px',
+                  fontSize: '0.8125rem',
+                  '& .MuiSelect-select': {
+                    py: 0.75,
+                    pl: 1.25,
+                    pr: '30px !important'
+                  }
                 }}
-              />
-            </Grid>
+                renderValue={selected => {
+                  if (selected.length === 0) {
+                    return 'Todos'
+                  }
+                  if (selected.length === 1) {
+                    const matched = tiposOrdenTrabajo.find(tipo => String(tipo.value) === selected[0])
+                    return matched ? matched.label : selected[0]
+                  }
+                  return `${selected.length} seleccionados`
+                }}
+              >
+                <MenuItem value={ALL_FILTER_VALUE} dense>
+                  <Checkbox size='small' checked={filters.serviciosSeleccionados.length === 0} />
+                  <Typography variant='body2' sx={{ fontWeight: 500 }}>
+                    Todos
+                  </Typography>
+                </MenuItem>
+                {tiposOrdenTrabajo.map(tipo => {
+                  const tipoId = String(tipo.value)
+                  return (
+                    <MenuItem key={tipo.value} value={tipoId} dense>
+                      <Checkbox size='small' checked={filters.serviciosSeleccionados.indexOf(tipoId) > -1} />
+                      <Typography variant='body2'>{tipo.label}</Typography>
+                    </MenuItem>
+                  )
+                })}
+              </Select>
+            </Box>
 
-            {/* Segunda Fila */}
-            <Grid item xs={12} sm={2}>
-              <Button disabled={soloLectura} variant='contained' fullWidth onClick={handleClearFilters}>
-                Limpiar Filtros
-              </Button>
-            </Grid>
-          </Grid>
+            {/* Estado OT */}
+            <Box sx={{ width: { xs: '100%', sm: 195 } }}>
+              <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                Estado OT
+              </Typography>
+              <Select
+                fullWidth
+                size='small'
+                multiple
+                displayEmpty
+                value={filters.estadosSeleccionados}
+                onChange={handleEstadosChange}
+                inputProps={{ 'aria-label': 'Estado OT' }}
+                sx={{
+                  height: 36,
+                  borderRadius: '8px',
+                  fontSize: '0.8125rem',
+                  '& .MuiSelect-select': {
+                    py: 0.75,
+                    pl: 1.25,
+                    pr: '30px !important'
+                  }
+                }}
+                renderValue={selected => {
+                  if (selected.length === 0) {
+                    return 'Todos'
+                  }
+                  if (selected.length === 1) {
+                    return selected[0].replace(/_/g, ' ')
+                  }
+                  return `${selected.length} seleccionados`
+                }}
+              >
+                <MenuItem value={ALL_FILTER_VALUE} dense>
+                  <Checkbox size='small' checked={filters.estadosSeleccionados.length === 0} />
+                  <Typography variant='body2' sx={{ fontWeight: 500 }}>
+                    Todos
+                  </Typography>
+                </MenuItem>
+                {estadosDisponibles.map(estado => (
+                  <MenuItem key={estado} value={estado} dense>
+                    <Checkbox size='small' checked={filters.estadosSeleccionados.indexOf(estado) > -1} />
+                    <Typography variant='body2'>{estado.replace(/_/g, ' ')}</Typography>
+                  </MenuItem>
+                ))}
+              </Select>
+            </Box>
+
+            {/* Retiro de probetas de hormigón */}
+            <Box sx={{ width: { xs: '100%', sm: 205 } }}>
+              <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: 'text.secondary', mb: 0.4, lineHeight: 1.2 }}>
+                Retiro de probetas de hormigón
+              </Typography>
+              <Select
+                fullWidth
+                size='small'
+                displayEmpty
+                disabled
+                value=''
+                inputProps={{ 'aria-label': 'Retiro de probetas de hormigón' }}
+                sx={{
+                  height: 36,
+                  borderRadius: '8px',
+                  fontSize: '0.8125rem',
+                  '& .MuiSelect-select': {
+                    py: 0.75,
+                    pl: 1.25,
+                    pr: '30px !important'
+                  }
+                }}
+              >
+                <MenuItem value=''>Todos</MenuItem>
+              </Select>
+            </Box>
+
+            {/* Filtro rápido: Por codificar */}
+            <Button
+              data-testid='ots-quick-por-codificar'
+              variant='outlined'
+              size='small'
+              onClick={handleTogglePorCodificar}
+              sx={theme => ({
+                height: 36,
+                minWidth: 'auto',
+                px: 1.5,
+                borderRadius: '8px',
+                fontSize: '0.8rem',
+                fontWeight: filters.porCodificar ? 600 : 500,
+                textTransform: 'none',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+                borderColor: filters.porCodificar ? theme.palette.primary.main : theme.palette.divider,
+                color: filters.porCodificar ? theme.palette.primary.main : theme.palette.text.secondary,
+                bgcolor: filters.porCodificar ? alpha(theme.palette.primary.main, 0.08) : 'transparent',
+                '&:hover': {
+                  borderColor: theme.palette.primary.main,
+                  bgcolor: alpha(theme.palette.primary.main, 0.12)
+                }
+              })}
+            >
+              Por codificar
+            </Button>
+
+            {/* Limpiar */}
+            <Button
+              data-testid='ots-clear-filters'
+              disabled={soloLectura}
+              variant='text'
+              size='small'
+              onClick={handleClearFilters}
+              sx={{
+                height: 36,
+                minWidth: 'auto',
+                px: 1.25,
+                borderRadius: '8px',
+                fontSize: '0.8rem',
+                fontWeight: 500,
+                textTransform: 'none',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+                color: 'text.secondary',
+                '&:hover': {
+                  color: 'text.primary'
+                }
+              }}
+            >
+              Limpiar
+            </Button>
+          </Box>
+
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap', ml: 'auto' }}>
+            <TextField
+              data-testid='ots-search-input'
+              size='small'
+              placeholder='N° OT, tarjeta, obra, visita...'
+              value={globalFilter}
+              onChange={e => setGlobalFilter(e.target.value)}
+              sx={{
+                width: { xs: '100%', sm: 250 },
+                '& .MuiOutlinedInput-root': {
+                  height: 36,
+                  borderRadius: '8px',
+                  fontSize: '0.8125rem'
+                }
+              }}
+              InputProps={{
+                endAdornment: globalFilter ? (
+                  <InputAdornment position='end'>
+                    <IconButton
+                      disabled={soloLectura}
+                      size='small'
+                      onClick={() => setGlobalFilter('')}
+                      edge='end'
+                    >
+                      <i className='ri-close-line' style={{ fontSize: '16px' }} />
+                    </IconButton>
+                  </InputAdornment>
+                ) : undefined
+              }}
+            />
+            <Button
+              data-testid='ots-export-excel'
+              variant='outlined'
+              color='primary'
+              size='small'
+              onClick={handleExportToExcel}
+              disabled={soloLectura || filteredData.length === 0}
+              sx={{
+                height: 36,
+                borderRadius: '8px',
+                textTransform: 'none',
+                fontSize: '0.8rem',
+                fontWeight: 600,
+                whiteSpace: 'nowrap'
+              }}
+            >
+              {selectedOTsCount > 0 ? `Exportar Excel (${selectedOTsCount})` : 'Exportar Excel'}
+            </Button>
+          </Box>
         </Box>
 
         {/* Tabla */}

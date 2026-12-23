@@ -13,6 +13,7 @@ export interface OrdenTrabajo {
   tipoOrdenTrabajoId: number
   estado: string
   estadoOriginal?: string // Campo para mantener el estado original (código)
+  estadoAppTerreno?: string
   origen: string
   fklbrutas: string
   correlativ: string
@@ -26,6 +27,13 @@ export interface OrdenTrabajo {
   userId: string
   agendaId?: number
   agenda?: {
+    id?: number
+    estado?: string
+    solicitudId?: number | null
+    solicitud?: {
+      id: number
+      numeroSolicitud: number
+    } | null
     fechaInicio?: Date | string
     cliente?: {
       rut: string

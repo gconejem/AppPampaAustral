@@ -156,6 +156,12 @@ export async function GET(request: Request) {
           include: {
             cliente: true,
             obra: true,
+            solicitud: {
+              select: {
+                id: true,
+                numeroSolicitud: true
+              }
+            },
             asignados: {
               include: {
                 user: {
@@ -203,11 +209,17 @@ export async function GET(request: Request) {
     })
 
     // Mapear los estados de las OTs
-    const ordenesTrabajoConEstados = filteredOrdenesTrabajo.map(ot => ({
-      ...ot,
-      estadoOriginal: ot.estado, // Mantener el estado original
-      estado: estadoMap.get(ot.estado) || ot.estado // Usar el mapeo o el estado original si no se encuentra
-    }))
+    const ordenesTrabajoConEstados = filteredOrdenesTrabajo.map(ot => {
+      const jsonObj = ot.jsonOT && typeof ot.jsonOT === 'object' ? (ot.jsonOT as Record<string, any>) : null
+      const rawAppEstado = jsonObj?.ESTADO != null ? String(jsonObj.ESTADO).trim() : ''
+      const estadoAppTerreno = rawAppEstado ? (estadoMap.get(rawAppEstado) || rawAppEstado) : ''
+      return {
+        ...ot,
+        estadoOriginal: ot.estado, // Mantener el estado original
+        estado: estadoMap.get(ot.estado) || ot.estado, // Usar el mapeo o el estado original si no se encuentra
+        estadoAppTerreno
+      }
+    })
 
     return NextResponse.json(ordenesTrabajoConEstados)
   } catch (error) {
