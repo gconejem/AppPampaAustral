@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 
 import { PrismaClient } from '@prisma/client'
 import mariadb from 'mariadb'
+import mysql from 'mysql2/promise'
 
 import {
   SOURCE,
@@ -26,7 +27,11 @@ const sinceArg = args.find(arg => arg.startsWith('--from='))
 const requestedWindowFrom = sinceArg ? new Date(`${sinceArg.slice(7)}T00:00:00.000Z`) : null
 
 function readMysqlRows(connection, sql, params) {
-  return withTimeout(connection.query(sql, params), 70000, 'MYSQL_QUERY')
+  return withTimeout(
+    connection.query(sql, params).then(response => Array.isArray(response[0]) ? response[0] : response),
+    70000,
+    'MYSQL_QUERY'
+  )
 }
 
 function escapeIdentifier(value) {
@@ -75,6 +80,7 @@ async function releaseLock(token) {
 
 async function syncOnce() {
   const config = requireSyncConfig()
+  const driver = process.env.SIGUE_DB_DRIVER || 'mariadb'
   if (!Number.isInteger(config.windowDays) || config.windowDays < 1 || config.windowDays > 3650) {
     throw new Error('SIGUE_SYNC_WINDOW_DAYS debe estar entre 1 y 3650.')
   }
@@ -112,7 +118,7 @@ async function syncOnce() {
 
     console.log(JSON.stringify({ status: 'CONNECTING', host: config.host, port: config.port, database: config.database }))
     mysqlConnection = await withTimeout(
-      mariadb.createConnection({
+      (driver === 'mysql2' ? mysql : mariadb).createConnection({
         host: config.host,
         port: config.port,
         database: config.database,
@@ -135,6 +141,7 @@ async function syncOnce() {
       mysqlHost: config.host,
       mysqlPort: config.port,
       mysqlDatabase: config.database,
+      driver,
       masterTable,
       resultTable,
       windowFrom
@@ -387,6 +394,7 @@ async function syncOnce() {
       mysqlHost: config.host,
       mysqlPort: config.port,
       mysqlDatabase: config.database,
+      driver,
       masterTable,
       resultTable,
       windowFrom,

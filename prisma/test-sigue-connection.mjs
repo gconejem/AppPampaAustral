@@ -1,6 +1,7 @@
 import 'dotenv/config'
 
 import mariadb from 'mariadb'
+import mysql from 'mysql2/promise'
 
 const config = {
   host: process.env.SIGUE_DB_HOST,
@@ -17,14 +18,19 @@ const timer = setTimeout(() => {
   process.exit(2)
 }, 15000)
 let connection
+const driver = process.env.SIGUE_DB_DRIVER || 'mariadb'
 
 try {
-  connection = await mariadb.createConnection(config)
-  const [result] = await connection.query(
+  connection = driver === 'mysql2'
+    ? await mysql.createConnection(config)
+    : await mariadb.createConnection(config)
+  const response = await connection.query(
     'SELECT 1 AS ok, @@hostname AS hostname, DATABASE() AS databaseName, CURRENT_USER() AS currentUser, USER() AS user'
   )
+  const result = Array.isArray(response[0]) ? response[0][0] : response[0]
   console.log(JSON.stringify({
     status: 'CONNECTED',
+    driver,
     result: {
       ok: Number(result.ok),
       hostname: result.hostname,
@@ -33,16 +39,19 @@ try {
       user: result.user
     }
   }))
-  const grants = await connection.query('SHOW GRANTS')
-  console.log(JSON.stringify({ status: 'GRANTS', grants }))
+  const grantsResponse = await connection.query('SHOW GRANTS')
+  const grants = Array.isArray(grantsResponse[0]) ? grantsResponse[0] : grantsResponse
+  console.log(JSON.stringify({ status: 'GRANTS', driver, grants }))
   const tables = ['LBOTMAE', 'LBRESULT', 'lbotmae', 'lbresult']
   for (const table of tables) {
     const escapedSchema = `\`${String(config.database).replace(/`/g, '``')}\``
     const escapedTable = `\`${table.replace(/`/g, '``')}\``
     try {
-      const [count] = await connection.query(`SELECT COUNT(*) AS total FROM ${escapedSchema}.${escapedTable}`)
+      const countResponse = await connection.query(`SELECT COUNT(*) AS total FROM ${escapedSchema}.${escapedTable}`)
+      const count = Array.isArray(countResponse[0]) ? countResponse[0][0] : countResponse[0]
       console.log(JSON.stringify({
         status: 'COUNTED',
+        driver,
         schema: config.database,
         table,
         total: count.total.toString()
