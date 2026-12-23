@@ -5,6 +5,11 @@ export const revalidate = 0
 
 import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
+import {
+  buildRetirosByMuestreoMap,
+  isMuestreoHormigonOT,
+  resolveOtEstadoRetiroProbeta
+} from '@/lib/ot-retiro-probeta'
 
 // Función para obtener el tipo de OT basado en el código de documento
 const getTipoOTFromDocCode = async (fklbdocver: string): Promise<number> => {
@@ -208,16 +213,54 @@ export async function GET(request: Request) {
       }
     })
 
+    // Obtener retiros de probetas confirmados (sin restricción de fecha ni visitas) si hay muestreos de hormigón
+    const hasMuestreosHormigon = filteredOrdenesTrabajo.some(ot => isMuestreoHormigonOT(ot))
+    const retirosRaw = hasMuestreosHormigon
+      ? await prisma.ordenTrabajo.findMany({
+          where: {
+            OR: [{ fklbdocver: { startsWith: 'R-12-99' } }, { retiroProbeta: { isNot: null } }]
+          },
+          select: {
+            estado: true,
+            jsonOT: true,
+            numeroTarjeta: true,
+            retiroProbeta: {
+              select: {
+                otMuestreo: true,
+                numTarjeta: true
+              }
+            }
+          }
+        })
+      : []
+    const retirosByMuestreo = buildRetirosByMuestreoMap(
+      retirosRaw.map(retiro => ({
+        ...retiro,
+        estadoOriginal: retiro.estado,
+        estado: estadoMap.get(retiro.estado) || retiro.estado
+      }))
+    )
+
     // Mapear los estados de las OTs
     const ordenesTrabajoConEstados = filteredOrdenesTrabajo.map(ot => {
       const jsonObj = ot.jsonOT && typeof ot.jsonOT === 'object' ? (ot.jsonOT as Record<string, any>) : null
       const rawAppEstado = jsonObj?.ESTADO != null ? String(jsonObj.ESTADO).trim() : ''
       const estadoAppTerreno = rawAppEstado ? (estadoMap.get(rawAppEstado) || rawAppEstado) : ''
+      const mappedEstado = estadoMap.get(ot.estado) || ot.estado
+      const estadoRetiroProbeta = resolveOtEstadoRetiroProbeta(
+        {
+          ...ot,
+          estado: mappedEstado,
+          estadoOriginal: ot.estado
+        },
+        retirosByMuestreo
+      )
       return {
         ...ot,
         estadoOriginal: ot.estado, // Mantener el estado original
-        estado: estadoMap.get(ot.estado) || ot.estado, // Usar el mapeo o el estado original si no se encuentra
-        estadoAppTerreno
+        estado: mappedEstado, // Usar el mapeo o el estado original si no se encuentra
+        estadoAppTerreno,
+        estadoRetiroProbeta
       }
     })
 

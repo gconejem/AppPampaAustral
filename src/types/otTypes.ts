@@ -1,3 +1,7 @@
+import type { EstadoRetiroProbeta } from '@/lib/ot-retiro-probeta'
+
+export type { EstadoRetiroProbeta }
+
 export interface TipoOrdenTrabajo {
   id: number
   codigo: string | null
@@ -14,6 +18,7 @@ export interface OrdenTrabajo {
   estado: string
   estadoOriginal?: string // Campo para mantener el estado original (código)
   estadoAppTerreno?: string
+  estadoRetiroProbeta?: EstadoRetiroProbeta
   origen: string
   fklbrutas: string
   correlativ: string

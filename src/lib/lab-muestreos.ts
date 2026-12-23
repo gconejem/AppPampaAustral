@@ -1,5 +1,10 @@
 import { prisma } from '@/lib/prisma'
 import { LAB_FORMULARIOS } from '@/lib/lab-formularios'
+import {
+  buildRetirosByMuestreoMap,
+  getRespuestaFromJsonOT,
+  resolveOtEstadoRetiroProbeta
+} from '@/lib/ot-retiro-probeta'
 
 type LoadMuestreosOptions = {
   obra: { numeroObra: string } | { obraId: number }
@@ -29,28 +34,13 @@ export const describeTipoProbeta = (value: unknown) => {
   return aliases[codigo.toUpperCase()] || codigo
 }
 
-const getRespuesta = (jsonOT: unknown): Record<string, any> => {
-  if (!jsonOT || typeof jsonOT !== 'object') return {}
-  const parsed = jsonOT as Record<string, any>
-  return parsed.RESPUESTA && typeof parsed.RESPUESTA === 'object'
-    ? parsed.RESPUESTA as Record<string, any>
-    : parsed
-}
-
 export const getMuestreosRetirados = (retiros: Array<{
   estado: string
   jsonOT: unknown
+  numeroTarjeta?: string[] | null
   retiroProbeta: { otMuestreo: string | null } | null
 }>) => {
-  const muestreosRetirados = new Set<string>()
-  retiros.forEach(retiro => {
-    const estado = String(retiro.estado || '').toUpperCase()
-    if (estado !== 'C' && estado !== 'COMPLETADA') return
-    const respuesta = getRespuesta(retiro.jsonOT)
-    const otMuestreo = normalizeReference(respuesta.ot_muestreo || retiro.retiroProbeta?.otMuestreo)
-    if (otMuestreo) muestreosRetirados.add(otMuestreo)
-  })
-  return muestreosRetirados
+  return new Set(buildRetirosByMuestreoMap(retiros).keys())
 }
 
 export const loadMuestreosConRetiro = async ({
@@ -93,6 +83,7 @@ export const loadMuestreosConRetiro = async ({
       select: {
         estado: true,
         jsonOT: true,
+        numeroTarjeta: true,
         retiroProbeta: {
           select: {
             otMuestreo: true
@@ -101,11 +92,11 @@ export const loadMuestreosConRetiro = async ({
       }
     })
   ])
-  const muestreosRetirados = getMuestreosRetirados(retiros)
+  const retirosByMuestreo = buildRetirosByMuestreoMap(retiros)
   const resultados = muestreos.map(orden => {
-    const clave = normalizeReference(orden.clave)
-    const respuesta = getRespuesta(orden.jsonOT)
-    const retirada = orden.retiroProbeta || muestreosRetirados.has(clave) ? 1 : 0
+    const respuesta = getRespuestaFromJsonOT(orden.jsonOT)
+    const estadoRetiro = resolveOtEstadoRetiroProbeta(orden, retirosByMuestreo)
+    const retirada = estadoRetiro === 'RETIRADO' ? 1 : 0
     return {
       orden,
       respuesta,

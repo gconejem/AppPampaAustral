@@ -47,6 +47,7 @@ interface OrdenTrabajo extends BaseOrdenTrabajo {
 // Utils Imports
 import { parseDateFromBackend } from '@/utils/dateUtils'
 import { VISIT_STATUS_LABELS } from '@/lib/visit-status-transitions'
+import { ESTADO_RETIRO_PROBETA_OPTIONS, type EstadoRetiroProbeta } from '@/lib/ot-retiro-probeta'
 
 
 // Imports para permisos - NUEVO
@@ -203,6 +204,7 @@ const OtListTable = ({
   const [filters, setFilters] = useState({
     serviciosSeleccionados: [] as string[],
     estadosSeleccionados: [] as string[],
+    retiroProbeta: '' as '' | EstadoRetiroProbeta,
     porCodificar: false
   })
   const [allOTs, setAllOTs] = useState<OrdenTrabajo[]>([])
@@ -380,6 +382,11 @@ const OtListTable = ({
       })
     }
 
+    // Filtrar por estado de retiro de probetas de hormigón
+    if (filters.retiroProbeta) {
+      result = result.filter(ot => (ot.estadoRetiroProbeta || 'NO_APLICA') === filters.retiroProbeta)
+    }
+
     // Filtro "Por codificar" - mostrar OTs con estado distinto a CODIFICADA
     // Este filtro se aplica después de los filtros de servicio y estados
     // para mostrar solo las OTs que necesitan ser codificadas
@@ -485,9 +492,14 @@ const OtListTable = ({
 
   // Handler para limpiar filtros
   const handleClearFilters = () => {
-    setFilters({ serviciosSeleccionados: [], estadosSeleccionados: [], porCodificar: false })
+    setFilters({ serviciosSeleccionados: [], estadosSeleccionados: [], retiroProbeta: '', porCodificar: false })
     setGlobalFilter('')
     console.log('Todos los filtros han sido limpiados')
+  }
+
+  // Handler para manejar el cambio del Select de retiro de probetas
+  const handleRetiroProbetaChange = (e: SelectChangeEvent<string>) => {
+    setFilters(prev => ({ ...prev, retiroProbeta: e.target.value as '' | EstadoRetiroProbeta }))
   }
 
   // Handler para manejar el cambio del Select de servicios múltiples
@@ -1166,11 +1178,12 @@ const OtListTable = ({
                 Retiro de probetas de hormigón
               </Typography>
               <Select
+                data-testid='ots-filter-retiro-probeta'
                 fullWidth
                 size='small'
                 displayEmpty
-                disabled
-                value=''
+                value={filters.retiroProbeta}
+                onChange={handleRetiroProbetaChange}
                 inputProps={{ 'aria-label': 'Retiro de probetas de hormigón' }}
                 sx={{
                   height: 36,
@@ -1183,7 +1196,11 @@ const OtListTable = ({
                   }
                 }}
               >
-                <MenuItem value=''>Todos</MenuItem>
+                {ESTADO_RETIRO_PROBETA_OPTIONS.map(option => (
+                  <MenuItem key={option.value || 'TODOS'} value={option.value} dense>
+                    <Typography variant='body2'>{option.label}</Typography>
+                  </MenuItem>
+                ))}
               </Select>
             </Box>
 
