@@ -133,6 +133,7 @@ Todos los servicios operan en una red interna aislada (`pampa_net`). Solo el pro
 - [x] Creación de visita en Agenda verificando zona horaria `America/Santiago`.
 - [ ] Envío de correo SMTP/Gmail.
 - [ ] *(Si aplica SIGUE)* Ejecutar `sync:sigue:test-connection` y `sync:sigue:dry-run` antes de habilitar `SIGUE_SYNC_ENABLED=true`.
+- [ ] Activar el worker únicamente en el servidor definitivo con `docker compose --profile sigue up -d --build` y validar `pampa-sigue-sync` en estado `running`.
 
 ---
 
@@ -145,4 +146,7 @@ Todos los servicios operan en una red interna aislada (`pampa_net`). Solo el pro
   3. `docker compose build app`.
   4. `docker compose run --rm app prisma migrate deploy`.
   5. `docker compose up -d`.
+- [x] Si SIGUE está habilitado, incluir el perfil en cada actualización:
+  1. `docker compose --profile sigue up -d --build`
+  2. `docker compose logs --tail=100 sigue-sync`
 - [x] Revisión periódica de estado (`docker compose ps`, `docker stats`, `df -h`).

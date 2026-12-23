@@ -126,8 +126,8 @@ async function syncOnce() {
       'MYSQL_CONNECT'
     )
     const mysqlDate = formatMysqlDate(windowFrom)
-    const masterTable = process.env.SIGUE_DB_MASTER_TABLE || 'lbotmae'
-    const resultTable = process.env.SIGUE_DB_RESULT_TABLE || 'lbresult'
+    const masterTable = process.env.SIGUE_DB_MASTER_TABLE || 'LBOTMAE'
+    const resultTable = process.env.SIGUE_DB_RESULT_TABLE || 'LBRESULT'
     const qualifiedMasterTable = `${escapeIdentifier(config.database)}.${escapeIdentifier(masterTable)}`
     const qualifiedResultTable = `${escapeIdentifier(config.database)}.${escapeIdentifier(resultTable)}`
     console.log(JSON.stringify({
