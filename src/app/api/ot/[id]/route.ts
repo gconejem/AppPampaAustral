@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server'
 
+import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
+import { OT_AUDIT_KEY, appendOtEditAudit, extractOtEditAudit } from '@/lib/ot-edit-audit'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -227,12 +229,16 @@ export async function PUT(request: Request, { params }: { params: { id: string }
   }
 }
 
-// PATCH /api/ot/[id] - Actualizar parcialmente una OT específica (para jsonOT)
+// PATCH /api/ot/[id] - Actualizar parcialmente una OT específica (para jsonOT, estado, fecha de generación y auditoría)
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   try {
-    const data = await request.json()
-    const hasNumeroTarjeta = Object.prototype.hasOwnProperty.call(data, 'numeroTarjeta')
-    const numeroTarjeta = hasNumeroTarjeta ? normalizeOrdenTrabajoTarjetas(data.numeroTarjeta) : undefined
+    const rawData = await request.json()
+    const { editDescription, camposModificados, ...restData } = rawData || {}
+    const hasEditDescription = Object.prototype.hasOwnProperty.call(rawData || {}, 'editDescription')
+    const hasJsonOT = Object.prototype.hasOwnProperty.call(restData, 'jsonOT')
+    const hasCreatedAt = Object.prototype.hasOwnProperty.call(restData, 'createdAt')
+    const hasNumeroTarjeta = Object.prototype.hasOwnProperty.call(restData, 'numeroTarjeta')
+    const numeroTarjeta = hasNumeroTarjeta ? normalizeOrdenTrabajoTarjetas(restData.numeroTarjeta) : undefined
 
     // Verificar que la OT existe
     const existingOT = await prisma.ordenTrabajo.findUnique({
@@ -243,17 +249,54 @@ export async function PATCH(request: Request, { params }: { params: { id: string
       return NextResponse.json({ error: 'Orden de trabajo no encontrada' }, { status: 404 })
     }
 
+    const updateData: Record<string, any> = {
+      ...restData,
+      ...(hasNumeroTarjeta ? { numeroTarjeta } : {}),
+      updatedAt: new Date()
+    }
+
+    if (hasCreatedAt) {
+      const parsedCreatedAt = new Date(restData.createdAt)
+      if (Number.isNaN(parsedCreatedAt.getTime())) {
+        return NextResponse.json({ error: 'Fecha de generación inválida' }, { status: 400 })
+      }
+      updateData.createdAt = parsedCreatedAt
+    }
+
+    if (hasEditDescription) {
+      const descripcion = typeof editDescription === 'string' ? editDescription.trim() : ''
+      if (!descripcion) {
+        return NextResponse.json({ error: 'Debe ingresar una descripción de la modificación' }, { status: 400 })
+      }
+      const session = await auth()
+      const usuario = session?.user?.name || session?.user?.email || 'Usuario'
+      const usuarioId = session?.user?.id || null
+      const { cleanJson: existingCleanJson } = extractOtEditAudit(existingOT.jsonOT, existingOT.createdAt)
+      const nextCleanJson = hasJsonOT ? extractOtEditAudit(restData.jsonOT, existingOT.createdAt).cleanJson : existingCleanJson
+      const validCampos = Array.isArray(camposModificados)
+        ? camposModificados.filter((c: unknown): c is string => typeof c === 'string' && c.trim().length > 0)
+        : undefined
+      updateData.jsonOT = appendOtEditAudit(nextCleanJson, existingOT.jsonOT, existingOT.createdAt, {
+        fecha: new Date().toISOString(),
+        usuario,
+        usuarioId,
+        descripcion,
+        camposModificados: validCampos
+      })
+    } else if (hasJsonOT) {
+      // Preservar auditoría existente si otro flujo actualiza jsonOT directamente
+      const { audit: existingAudit } = extractOtEditAudit(existingOT.jsonOT, existingOT.createdAt)
+      const { cleanJson: nextCleanJson } = extractOtEditAudit(restData.jsonOT, existingOT.createdAt)
+      updateData.jsonOT = existingAudit.ediciones.length > 0
+        ? { ...nextCleanJson, [OT_AUDIT_KEY]: existingAudit }
+        : nextCleanJson
+    }
+
     // Solo actualizar los campos que se envían
     const ordenTrabajo = await prisma.ordenTrabajo.update({
       where: { id: params.id },
-      data: {
-        ...data,
-        ...(hasNumeroTarjeta ? { numeroTarjeta } : {}),
-        updatedAt: new Date()
-      },
-      include: {
-        tipoOT: true
-      }
+      data: updateData,
+      include: baseInclude
     })
 
     return NextResponse.json(ordenTrabajo)
