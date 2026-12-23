@@ -14,6 +14,7 @@ import {
   requireSyncConfig,
   sameMaster,
   sameResult,
+  createMysqlCliConnection,
   withTimeout
 } from './sync-sigue-lib.mjs'
 import { createObraLookup, resolveObraId } from './lab-history-obra-map.mjs'
@@ -117,8 +118,10 @@ async function syncOnce() {
     }
 
     console.log(JSON.stringify({ status: 'CONNECTING', host: config.host, port: config.port, database: config.database }))
-    mysqlConnection = await withTimeout(
-      (driver === 'mysql2' ? mysql : mariadb).createConnection({
+    mysqlConnection = driver === 'mysql-cli'
+      ? createMysqlCliConnection(config)
+      : await withTimeout(
+        (driver === 'mysql2' ? mysql : mariadb).createConnection({
         host: config.host,
         port: config.port,
         database: config.database,
@@ -128,9 +131,9 @@ async function syncOnce() {
         connectTimeout: 15000,
         metaAsArray: false
       }),
-      20000,
-      'MYSQL_CONNECT'
-    )
+        20000,
+        'MYSQL_CONNECT'
+      )
     const mysqlDate = formatMysqlDate(windowFrom)
     const masterTable = process.env.SIGUE_DB_MASTER_TABLE || 'LBOTMAE'
     const resultTable = process.env.SIGUE_DB_RESULT_TABLE || 'LBRESULT'

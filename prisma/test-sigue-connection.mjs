@@ -3,6 +3,8 @@ import 'dotenv/config'
 import mariadb from 'mariadb'
 import mysql from 'mysql2/promise'
 
+import { createMysqlCliConnection } from './sync-sigue-lib.mjs'
+
 const config = {
   host: process.env.SIGUE_DB_HOST,
   port: Number(process.env.SIGUE_DB_PORT || 3306),
@@ -21,13 +23,17 @@ let connection
 const driver = process.env.SIGUE_DB_DRIVER || 'mariadb'
 
 try {
-  connection = driver === 'mysql2'
-    ? await mysql.createConnection(config)
-    : await mariadb.createConnection(config)
+  connection = driver === 'mysql-cli'
+    ? createMysqlCliConnection(config)
+    : driver === 'mysql2'
+      ? await mysql.createConnection(config)
+      : await mariadb.createConnection(config)
   const response = await connection.query(
     'SELECT 1 AS ok, @@hostname AS hostname, DATABASE() AS databaseName, CURRENT_USER() AS currentUser, USER() AS user'
   )
-  const result = Array.isArray(response[0]) ? response[0][0] : response[0]
+  const result = connection.type === 'mysql-cli'
+    ? response[0]
+    : Array.isArray(response[0]) ? response[0][0] : response[0]
   console.log(JSON.stringify({
     status: 'CONNECTED',
     driver,
@@ -40,7 +46,9 @@ try {
     }
   }))
   const grantsResponse = await connection.query('SHOW GRANTS')
-  const grants = Array.isArray(grantsResponse[0]) ? grantsResponse[0] : grantsResponse
+  const grants = connection.type === 'mysql-cli'
+    ? grantsResponse
+    : Array.isArray(grantsResponse[0]) ? grantsResponse[0] : grantsResponse
   console.log(JSON.stringify({ status: 'GRANTS', driver, grants }))
   const tables = ['LBOTMAE', 'LBRESULT', 'lbotmae', 'lbresult']
   for (const table of tables) {
@@ -48,7 +56,9 @@ try {
     const escapedTable = `\`${table.replace(/`/g, '``')}\``
     try {
       const countResponse = await connection.query(`SELECT COUNT(*) AS total FROM ${escapedSchema}.${escapedTable}`)
-      const count = Array.isArray(countResponse[0]) ? countResponse[0][0] : countResponse[0]
+      const count = connection.type === 'mysql-cli'
+        ? countResponse[0]
+        : Array.isArray(countResponse[0]) ? countResponse[0][0] : countResponse[0]
       console.log(JSON.stringify({
         status: 'COUNTED',
         driver,

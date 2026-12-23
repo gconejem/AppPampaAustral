@@ -1,3 +1,8 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
+
 export const SOURCE = 'SIGUE'
 
 export function clean(value) {
@@ -83,6 +88,67 @@ export function getWindowFrom(days, now = new Date()) {
 
 export function formatMysqlDate(value) {
   return value.toISOString().slice(0, 10)
+}
+
+function quoteMysqlValue(value) {
+  if (value === null || value === undefined) return 'NULL'
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value)
+  return `'${String(value).replace(/\\/g, '\\\\').replace(/'/g, "''")}'`
+}
+
+function interpolateMysql(sql, params = []) {
+  let index = 0
+  return sql.replace(/\?/g, () => {
+    if (index >= params.length) throw new Error('Faltan parámetros para la consulta MySQL.')
+    return quoteMysqlValue(params[index++])
+  })
+}
+
+function decodeMysqlBatchValue(value) {
+  if (value === 'NULL' || value === '\\N') return null
+  return value
+    .replace(/\\0/g, '\0')
+    .replace(/\\t/g, '\t')
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '\r')
+    .replace(/\\\\/g, '\\')
+}
+
+function parseMysqlBatch(output) {
+  const lines = String(output).trimEnd().split(/\r?\n/).filter(Boolean)
+  if (lines.length === 0) return []
+  const headers = lines[0].split('\t')
+  return lines.slice(1).map(line => {
+    const values = line.split('\t')
+    return Object.fromEntries(headers.map((header, index) => [header, decodeMysqlBatchValue(values[index] ?? '')]))
+  })
+}
+
+export function createMysqlCliConnection(config) {
+  return {
+    type: 'mysql-cli',
+    async query(sql, params = []) {
+      const args = [
+        `--host=${config.host}`,
+        `--port=${config.port}`,
+        `--user=${config.user}`,
+        `--database=${config.database}`,
+        '--protocol=TCP',
+        '--batch',
+        '--column-names',
+        '--connect-timeout=10',
+        `--execute=${interpolateMysql(sql, params)}`
+      ]
+      const { stdout } = await execFileAsync('mysql', args, {
+        env: { ...process.env, MYSQL_PWD: config.password },
+        timeout: 70000,
+        maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true
+      })
+      return parseMysqlBatch(stdout)
+    },
+    async end() {}
+  }
 }
 
 export function withTimeout(promise, timeoutMs, label) {
