@@ -52,8 +52,8 @@ try {
   console.log(JSON.stringify({ status: 'GRANTS', driver, grants }))
   const tables = ['LBOTMAE', 'LBRESULT', 'lbotmae', 'lbresult']
   for (const table of tables) {
-    const escapedSchema = `\`${String(config.database).replace(/`/g, '``')}\``
-    const escapedTable = `\`${table.replace(/`/g, '``')}\``
+    const escapedSchema = String(config.database)
+    const escapedTable = table
     try {
       const countResponse = await connection.query(`SELECT COUNT(*) AS total FROM ${escapedSchema}.${escapedTable}`)
       const count = connection.type === 'mysql-cli'

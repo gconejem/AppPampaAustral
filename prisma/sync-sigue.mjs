@@ -36,7 +36,11 @@ function readMysqlRows(connection, sql, params) {
 }
 
 function escapeIdentifier(value) {
-  return `\`${String(value).replace(/`/g, '``')}\``
+  const normalized = String(value).trim()
+  if (!/^[A-Za-z0-9_$]+$/.test(normalized)) {
+    throw new Error(`Identificador SIGUE inválido: ${normalized}`)
+  }
+  return normalized
 }
 
 async function quarantine(runId, entity, sourceKey, reason, payload, counters) {
