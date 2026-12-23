@@ -10,6 +10,7 @@ import {
   isMuestreoHormigonOT,
   resolveOtEstadoRetiroProbeta
 } from '@/lib/ot-retiro-probeta'
+import { buildOtWhereFilter } from '@/lib/ot-query-filters'
 
 // Función para obtener el tipo de OT basado en el código de documento
 const getTipoOTFromDocCode = async (fklbdocver: string): Promise<number> => {
@@ -73,76 +74,16 @@ export async function GET(request: Request) {
     const sectorComercial = searchParams.get('sectorComercial')?.trim() || searchParams.get('sectoresComerciales')?.trim()
     const comuna = searchParams.get('comuna')?.trim() || searchParams.get('comunas')?.trim()
 
-    // Construir el filtro para OTs
-    const whereFilter: any = {}
-
-    // Filtro por IDs de agenda (si se especifican, restringe el universo de OTs a las visitas seleccionadas)
-    if (agendaIds) {
-      const agendaIdArray = agendaIds.split(',').map(id => parseInt(id.trim())).filter(id => !isNaN(id))
-      if (agendaIdArray.length > 0) {
-        whereFilter.agendaId = {
-          in: agendaIdArray
-        }
-        console.log('Filtrando OTs por agendaIds:', agendaIdArray)
-      }
-    } else {
-      // Filtro de fechas basado en el campo createdAt de la OrdenTrabajo (solo si no hay agendaIds)
-      if (fechaInicio || fechaFin) {
-        if (fechaInicio && fechaFin) {
-          const startDate = new Date(fechaInicio + 'T00:00:00.000Z')
-          const endDate = new Date(fechaFin + 'T23:59:59.999Z')
-
-          whereFilter.createdAt = {
-            gte: startDate,
-            lte: endDate
-          }
-        } else if (fechaInicio) {
-          const startDate = new Date(fechaInicio + 'T00:00:00.000Z')
-          whereFilter.createdAt = {
-            gte: startDate
-          }
-        } else if (fechaFin) {
-          const endDate = new Date(fechaFin + 'T23:59:59.999Z')
-          whereFilter.createdAt = {
-            lte: endDate
-          }
-        }
-      }
-
-      // Filtros generales aplicados sobre la agenda asociada a la OT
-      const agendaFilter: any = {}
-      if (clienteId) {
-        const parsedClienteId = parseInt(clienteId, 10)
-        if (!Number.isNaN(parsedClienteId)) {
-          agendaFilter.clienteId = parsedClienteId
-        }
-      }
-      if (obraId) {
-        const parsedObraId = parseInt(obraId, 10)
-        if (!Number.isNaN(parsedObraId)) {
-          agendaFilter.obraId = parsedObraId
-        }
-      }
-      if (sectorComercial) {
-        const sectoresArray = sectorComercial.split(',').map(s => s.trim()).filter(Boolean)
-        if (sectoresArray.length === 1) {
-          agendaFilter.sectorComercial = sectoresArray[0]
-        } else if (sectoresArray.length > 1) {
-          agendaFilter.sectorComercial = { in: sectoresArray }
-        }
-      }
-      if (comuna) {
-        const comunasArray = comuna.split(',').map(c => c.trim()).filter(Boolean)
-        if (comunasArray.length === 1) {
-          agendaFilter.comuna = comunasArray[0]
-        } else if (comunasArray.length > 1) {
-          agendaFilter.comuna = { in: comunasArray }
-        }
-      }
-      if (Object.keys(agendaFilter).length > 0) {
-        whereFilter.agenda = agendaFilter
-      }
-    }
+    // Construir el filtro para OTs (por agendaIds si hay selección, o por Agenda.fechaInicio + filtros generales sin estado de visita)
+    const whereFilter = buildOtWhereFilter({
+      fechaInicio,
+      fechaFin,
+      agendaIds,
+      clienteId,
+      obraId,
+      sectorComercial,
+      comuna
+    })
 
     console.log('OT Query filters:', { fechaInicio, fechaFin, agendaIds, clienteId, obraId, laboratorista, sectorComercial, comuna, whereFilter })
 

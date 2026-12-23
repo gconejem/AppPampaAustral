@@ -323,6 +323,11 @@ const OtListTable = ({
 
   // Cargar OTs basadas en visitas seleccionadas o filtros generales
   useEffect(() => {
+    const hasSelectedVisits = Boolean(selectedVisits && selectedVisits.length > 0)
+    const hasDateFilter = Boolean(fechaInicio || fechaFin)
+    if (!hasSelectedVisits && !hasDateFilter) {
+      return
+    }
     const controller = new AbortController()
     const fetchOTs = async () => {
       try {
@@ -1012,10 +1017,13 @@ const OtListTable = ({
     }
   }
 
-  const contextBadgeLabel =
-    selectedVisits && selectedVisits.length > 0
-      ? `${selectedVisits.length} visita${selectedVisits.length > 1 ? 's' : ''} seleccionada${selectedVisits.length > 1 ? 's' : ''}`
-      : 'Período y filtros generales'
+  const hasSelectedVisits = Boolean(selectedVisits && selectedVisits.length > 0)
+  const contextBadgeLabel = hasSelectedVisits
+    ? `${selectedVisits.length} visita${selectedVisits.length > 1 ? 's' : ''} seleccionada${selectedVisits.length > 1 ? 's' : ''}`
+    : 'Período y filtros generales (todos los estados de visita)'
+  const contextBadgeTooltip = hasSelectedVisits
+    ? 'Mostrando solo las OTs pertenecientes a las visitas seleccionadas en la tabla superior.'
+    : 'Sin visitas seleccionadas se muestran todas las OTs del período y filtros generales, independientemente del estado de su visita. Selecciona visitas arriba para acotar la tabla.'
 
   return (
     <>
@@ -1038,21 +1046,24 @@ const OtListTable = ({
           <Typography variant='body2' color='text.secondary' data-testid='ots-count-label' sx={{ fontSize: '0.8125rem' }}>
             {filteredData.length} {filteredData.length === 1 ? 'registro' : 'registros'}
           </Typography>
-          <Box
-            data-testid='ots-context-badge'
-            sx={theme => ({
-              px: 1.25,
-              py: 0.35,
-              borderRadius: '6px',
-              bgcolor: alpha(theme.palette.primary.main, 0.1),
-              color: theme.palette.primary.main,
-              fontSize: '0.75rem',
-              fontWeight: 600,
-              lineHeight: 1.4
-            })}
-          >
-            {contextBadgeLabel}
-          </Box>
+          <Tooltip title={contextBadgeTooltip} arrow>
+            <Box
+              data-testid='ots-context-badge'
+              sx={theme => ({
+                px: 1.25,
+                py: 0.35,
+                borderRadius: '6px',
+                bgcolor: alpha(theme.palette.primary.main, 0.1),
+                color: theme.palette.primary.main,
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                lineHeight: 1.4,
+                cursor: 'default'
+              })}
+            >
+              {contextBadgeLabel}
+            </Box>
+          </Tooltip>
         </Box>
         <Divider />
         <Box sx={{ height: 3 }}>{loading && <LinearProgress sx={{ height: 3 }} />}</Box>
