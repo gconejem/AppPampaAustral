@@ -29,6 +29,7 @@ import { parseDateFromBackend } from '@/utils/dateUtils'
 import {
   areChargesEnabledForMinuta,
   hasChargesLinkedToMinutaOrFactura,
+  hasVisitComprobante,
   isBlockedCorrectionVisitState,
   isPostReceptionConsultaState
 } from '@/lib/visit-reception-rules'
@@ -697,7 +698,7 @@ const VisitReceptionModal = ({
   const cargosHabilitadosParaMinuta = areChargesEnabledForMinuta(visitEstado)
   const showEditarButton = isPostReception && !isEditingPostReception && canEditPostReception
   const canRecepcionar = RECEPCIONABLE_ESTADOS.includes(visitEstado)
-  const hasComprobantePdf = Boolean(currentVisit?.comprobanteVisitaJSON)
+  const hasComprobantePdf = hasVisitComprobante(currentVisit?.comprobanteVisitaJSON)
   const historialModificaciones: VisitModificationLogEntry[] = Array.isArray(comp.historialModificaciones)
     ? comp.historialModificaciones
     : []

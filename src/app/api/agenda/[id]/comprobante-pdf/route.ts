@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import fs from 'fs'
 import puppeteer from 'puppeteer'
 import { prisma } from '@/lib/prisma'
+import { hasVisitComprobante } from '@/lib/visit-reception-rules'
 import { parseDateFromBackend } from '@/utils/dateUtils'
 
 export const dynamic = 'force-dynamic'
@@ -355,8 +356,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
             return new NextResponse('Agenda no encontrada', { status: 404 })
         }
 
-        // Verificar que existe el comprobanteVisitaJSON
-        if (!agenda.comprobanteVisitaJSON) {
+        // Verificar que existe el comprobanteVisitaJSON real de terreno
+        if (!hasVisitComprobante(agenda.comprobanteVisitaJSON)) {
             return new NextResponse('No se encontró el comprobante de visita', { status: 404 })
         }
 

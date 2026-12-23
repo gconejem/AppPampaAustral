@@ -10,6 +10,35 @@ export interface VisitModificationLogEntry {
   estadoVisita: string
 }
 
+export interface VisitCorrectionLogEntry {
+  fecha: string
+  usuario: string
+  usuarioId?: string | null
+  motivo: string
+  estadoVisita: string
+  clienteAnterior: { clienteId: number | null; nombreCliente: string; rut?: string | null }
+  obraAnterior: { obraId: number | null; numeroObra: string; nombreObra: string }
+  clienteNuevo: { clienteId: number; nombreCliente: string; rut?: string | null }
+  obraNueva: { obraId: number; numeroObra: string; nombreObra: string }
+  rcmsActualizados: number
+}
+
+const COMPROBANTE_METADATA_ONLY_KEYS = new Set([
+  'historialModificaciones',
+  'historialCambiosEstado',
+  'historialCorreccionesVisita',
+  'notificacionEmail',
+  'cargosHabilitadosParaMinuta'
+])
+
+export const hasVisitComprobante = (comprobanteVisitaJSON: unknown): boolean => {
+  if (!comprobanteVisitaJSON || typeof comprobanteVisitaJSON !== 'object' || Array.isArray(comprobanteVisitaJSON)) {
+    return false
+  }
+  const keys = Object.keys(comprobanteVisitaJSON as Record<string, unknown>)
+  return keys.some(key => !COMPROBANTE_METADATA_ONLY_KEYS.has(key))
+}
+
 export const isPostReceptionConsultaState = (estado?: string | null): boolean =>
   Boolean(estado && (POST_RECEPTION_CONSULTA_STATES as readonly string[]).includes(estado))
 

@@ -461,11 +461,20 @@ export async function POST(request: Request) {
                     estado: 'COMPLETADA'
                   }
                 : {}),
-              // Guardamos siempre el JSON para trazabilidad
+              // Guardamos siempre el JSON para trazabilidad preservando auditoría y notificación previas
               comprobanteVisitaJSON: {
                 ...item,
                 ...(comprobanteAnterior.notificacionEmail
                   ? { notificacionEmail: comprobanteAnterior.notificacionEmail }
+                  : {}),
+                ...(Array.isArray(comprobanteAnterior.historialModificaciones)
+                  ? { historialModificaciones: comprobanteAnterior.historialModificaciones }
+                  : {}),
+                ...(Array.isArray(comprobanteAnterior.historialCambiosEstado)
+                  ? { historialCambiosEstado: comprobanteAnterior.historialCambiosEstado }
+                  : {}),
+                ...(Array.isArray(comprobanteAnterior.historialCorreccionesVisita)
+                  ? { historialCorreccionesVisita: comprobanteAnterior.historialCorreccionesVisita }
                   : {})
               }
             }

@@ -72,6 +72,7 @@ import OptionMenu from '@core/components/option-menu'
 import CustomAvatar from '@core/components/mui/Avatar'
 import PDFModal from './components/PDFModal'
 import VisitReceptionModal from './components/VisitReceptionModal'
+import CorregirVisitaModal from './components/CorregirVisitaModal'
 import AceptacionVisitaPDF from './pdfs/AceptacionVisitaPDF'
 import VisitSummaryCards, { calculateVisitSummaryStats, matchesVisitKpiFilter } from './VisitSummaryCards'
 import type { VisitKpiFilter } from './VisitSummaryCards'
@@ -92,6 +93,7 @@ import { usePermissions } from '@/hooks/usePermissions'
 import { permisos } from '@/permisos/permisos'
 import { VISIT_STATUS_ACTIONS, VISIT_STATUS_LABELS, getManualTransitions } from '@/lib/visit-status-transitions'
 import type { VisitManualTarget } from '@/lib/visit-status-transitions'
+import { hasVisitComprobante, isBlockedCorrectionVisitState } from '@/lib/visit-reception-rules'
 
 
 declare module '@tanstack/table-core' {
@@ -279,6 +281,8 @@ interface Agenda {
   fechaInicio: Date
   fechaFin: Date
   estado: string
+  clienteId?: number | null
+  obraId?: number | null
   comuna?: string | null
   sectorComercial?: string | null
   horaLlegada?: string
@@ -287,10 +291,13 @@ interface Agenda {
   kmAdicionales?: string
   comprobanteVisitaJSON?: any
   cliente?: {
+    clienteId?: number
     nombreCliente: string
+    razonSocial?: string
     rut?: string
   }
   obra?: {
+    obraId?: number
     nombreObra: string
     numeroObra?: string
     comuna?: string
@@ -356,6 +363,8 @@ const VisitListTable = ({
   const [isEditing, setIsEditing] = useState(false)
   const [detallesModalOpen, setDetallesModalOpen] = useState(false)
   const [receptionVisit, setReceptionVisit] = useState<Agenda | null>(null)
+  const [isCorregirVisitaOpen, setIsCorregirVisitaOpen] = useState(false)
+  const [visitToCorrect, setVisitToCorrect] = useState<Agenda | null>(null)
   const [editedVisit, setEditedVisit] = useState<Partial<Agenda>>({})
   const [isChangeStatusOpen, setIsChangeStatusOpen] = useState(false)
   const [selectedVisitForStatus, setSelectedVisitForStatus] = useState<Agenda | null>(null)
@@ -1121,7 +1130,7 @@ const VisitListTable = ({
   const handlePDFClick = async (visit?: Agenda) => {
     const targetVisit = visit || selectedVisit
     if (!targetVisit) return
-    if (!targetVisit.comprobanteVisitaJSON) {
+    if (!hasVisitComprobante(targetVisit.comprobanteVisitaJSON)) {
       setAlertSeverity('warning')
       setAlertMessage('La visita no cuenta con comprobante de aceptación de visita')
       setAlertOpen(true)
@@ -1175,6 +1184,44 @@ const VisitListTable = ({
     onVisitSelect(visit)
     handleCloseSpecialStatusModal()
     setIsSpecialStatusOpen(true)
+  }
+
+  const handleOpenCorregirVisita = (visit: Agenda) => {
+    setVisitToCorrect(visit)
+    setIsCorregirVisitaOpen(true)
+  }
+
+  const handleCloseCorregirVisita = () => {
+    setIsCorregirVisitaOpen(false)
+    setVisitToCorrect(null)
+  }
+
+  const handleCorregirVisitaSuccess = (updatedAgenda: any, message: string) => {
+    setData(prev => prev.map(item => (item.id === updatedAgenda.id ? { ...item, ...updatedAgenda } : item)))
+    setSelectedVisits(prev => prev.map(item => (item.id === updatedAgenda.id ? { ...item, ...updatedAgenda } : item)))
+    if (selectedVisit?.id === updatedAgenda.id) {
+      onVisitSelect({ ...selectedVisit, ...updatedAgenda })
+    }
+    if (receptionVisit?.id === updatedAgenda.id) {
+      setReceptionVisit({ ...receptionVisit, ...updatedAgenda })
+    }
+    if (selectedCliente || selectedObra || selectedComuna) {
+      fetchVisitasWithFilters({
+        fechaInicio,
+        fechaFin,
+        laboratorista: selectedLaboratorista || undefined,
+        clienteId: selectedCliente ? String(selectedCliente.clienteId) : undefined,
+        obraId: selectedObra ? String(selectedObra.obraId) : undefined,
+        sectorComercial: selectedSectorComercial || undefined,
+        comuna: selectedComuna || undefined
+      })
+    }
+    if (onVisitStatusChange) {
+      onVisitStatusChange()
+    }
+    setAlertSeverity('success')
+    setAlertMessage(message)
+    setAlertOpen(true)
   }
 
   const handleReenviarDocumentacion = (visit: Agenda) => {
@@ -2440,7 +2487,9 @@ const VisitListTable = ({
         cell: ({ row }: { row: any }) => {
           const visit = row.original as Agenda
           const hasAvailableStates = getAvailableStates(visit.estado).length > 0
-          const hasComprobantePdf = Boolean(visit.comprobanteVisitaJSON)
+          const hasComprobantePdf = hasVisitComprobante(visit.comprobanteVisitaJSON)
+          const canCorregirVisita =
+            !soloLectura && hasPermission(permisos.agenda.editar) && !isBlockedCorrectionVisitState(visit.estado)
           return (
             <Box
               className='flex items-center gap-0.5'
@@ -2493,11 +2542,12 @@ const VisitListTable = ({
                     }
                   },
                   {
-                    text: 'Corregir Solicitud',
+                    text: 'Corregir visita',
                     icon: 'ri-file-edit-line',
                     menuItemProps: {
                       className: 'flex items-center gap-2',
-                      disabled: true
+                      disabled: !canCorregirVisita,
+                      onClick: () => handleOpenCorregirVisita(visit)
                     }
                   }
                 ]}
@@ -3274,6 +3324,15 @@ const VisitListTable = ({
           setAlertMessage(message)
           setAlertOpen(true)
         }}
+      />
+
+      {/* Modal Corregir visita (Cliente / Obra + Motivo) */}
+      <CorregirVisitaModal
+        open={isCorregirVisitaOpen}
+        visit={visitToCorrect}
+        soloLectura={soloLectura}
+        onClose={handleCloseCorregirVisita}
+        onCorrected={handleCorregirVisitaSuccess}
       />
 
       {/* Modal de Cambio de Estado */}
