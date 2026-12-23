@@ -20,15 +20,21 @@ let connection
 
 try {
   connection = await mariadb.createConnection(config)
-  const [result] = await connection.query('SELECT 1 AS ok, @@hostname AS hostname, DATABASE() AS databaseName')
+  const [result] = await connection.query(
+    'SELECT 1 AS ok, @@hostname AS hostname, DATABASE() AS databaseName, CURRENT_USER() AS currentUser, USER() AS user'
+  )
   console.log(JSON.stringify({
     status: 'CONNECTED',
     result: {
       ok: Number(result.ok),
       hostname: result.hostname,
-      databaseName: result.databaseName
+      databaseName: result.databaseName,
+      currentUser: result.currentUser,
+      user: result.user
     }
   }))
+  const grants = await connection.query('SHOW GRANTS')
+  console.log(JSON.stringify({ status: 'GRANTS', grants }))
   const tables = ['LBOTMAE', 'LBRESULT', 'lbotmae', 'lbresult']
   for (const table of tables) {
     const escapedSchema = `\`${String(config.database).replace(/`/g, '``')}\``
