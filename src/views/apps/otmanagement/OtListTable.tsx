@@ -19,6 +19,12 @@ import MenuItem from '@mui/material/MenuItem'
 import Tooltip from '@mui/material/Tooltip'
 import LinearProgress from '@mui/material/LinearProgress'
 import InputAdornment from '@mui/material/InputAdornment'
+import Dialog from '@mui/material/Dialog'
+import DialogTitle from '@mui/material/DialogTitle'
+import DialogContent from '@mui/material/DialogContent'
+import DialogActions from '@mui/material/DialogActions'
+import FormControl from '@mui/material/FormControl'
+import InputLabel from '@mui/material/InputLabel'
 import { alpha } from '@mui/material/styles'
 import type { SelectChangeEvent } from '@mui/material/Select'
 
@@ -36,6 +42,7 @@ import {
 import { rankItem } from '@tanstack/match-sorter-utils'
 
 // Components Imports
+import OptionMenu from '@core/components/option-menu'
 import JsonEditorModal from './components/JsonEditorModal'
 import type { OrdenTrabajo as BaseOrdenTrabajo } from '@/types/otTypes'
 
@@ -87,6 +94,23 @@ const OT_ESTADO_LABELS: Record<string, string> = {
   CODIFICADA_PARCIAL: 'Codificada parcial',
   ANULADA: 'Anulada',
   CANCELADA: 'Cancelada'
+}
+
+const OT_ESTADOS_OPCIONES = [
+  'COMPLETADA',
+  'DISPONIBLE',
+  'EN_REVISION',
+  'CODIFICADA',
+  'ANULADA',
+  'CANCELADA'
+] as const
+
+const getOtStatusChipColor = (estado: string): 'warning' | 'success' | 'info' | 'error' | 'default' => {
+  if (estado === 'EN_REVISION' || estado === 'EN_PROCESO') return 'warning'
+  if (estado === 'DISPONIBLE' || estado === 'COMPLETADA') return 'success'
+  if (estado === 'CANCELADA' || estado === 'ANULADA') return 'error'
+  if (estado === 'AGENDADA' || estado === 'CODIFICADA' || estado === 'CODIFICADA_PARCIAL') return 'info'
+  return 'info'
 }
 
 const formatOtEstadoLabel = (estado?: string | null) => {
@@ -184,6 +208,10 @@ const OtListTable = ({
   const [rowSelection, setRowSelection] = useState<Record<string, boolean>>({})
   const [selectedOT, setSelectedOT] = useState<OrdenTrabajo | null>(null)
   const [jsonModalOpen, setJsonModalOpen] = useState(false)
+  const [otStatusDialogOpen, setOtStatusDialogOpen] = useState(false)
+  const [selectedOtForStatus, setSelectedOtForStatus] = useState<OrdenTrabajo | null>(null)
+  const [newOtStatus, setNewOtStatus] = useState('')
+  const [updatingOtStatus, setUpdatingOtStatus] = useState(false)
   const [globalFilter, setGlobalFilter] = useState('')
   const [filteredData, setFilteredData] = useState<OrdenTrabajo[]>([])
   // Estados disponibles para las órdenes de trabajo (se cargan todos desde la base de datos)
@@ -615,99 +643,40 @@ const OtListTable = ({
     }
   }
 
-  const handleSendNotification = async (ot: OrdenTrabajo) => {
-    console.log('📧 Enviando notificación para OT:', ot.id)
+  const handleOpenOtStatusDialog = (ot: OrdenTrabajo) => {
+    setSelectedOtForStatus(ot)
+    setNewOtStatus(OT_ESTADOS_OPCIONES.includes(ot.estado as (typeof OT_ESTADOS_OPCIONES)[number]) ? ot.estado : '')
+    setOtStatusDialogOpen(true)
+  }
 
+  const handleConfirmOtStatusChange = async () => {
+    if (!selectedOtForStatus || !newOtStatus) return
     try {
-
-      // 1. Obtener PDF
-      const pdfResponse = await fetch(`/api/ot/${ot.id}/pdf`)
-      if (!pdfResponse.ok) throw new Error('Error al obtener el PDF')
-
-      const blob = await pdfResponse.blob()
-
-      // 2. Convertir a base64
-      const base64 = await new Promise<string>((resolve) => {
-        const reader = new FileReader()
-        reader.onloadend = () => {
-          const base64data = (reader.result as string).split(',')[1]
-          resolve(base64data)
-        }
-        reader.readAsDataURL(blob)
-      })
-
-      const tipoCode = ot.tipoOT?.codigo || 'OT'
-      const fileName = `${tipoCode}_${getOTNumber(ot)}.pdf`
-
-      // 3. Obtener información
-      const clienteObraInfo = getClienteObraFromOT(ot)
-
-      console.log('🔍 Estructura de la agenda/obra:', {
-        agenda: ot.agenda,
-        obra: ot.agenda?.obra,
-        camposDisponibles: ot.agenda?.obra ? Object.keys(ot.agenda.obra) : []
-      })
-
-      const projectLocation = ot.agenda?.obra?.direccion ||
-        ot.agenda?.obra?.ubicacion ||
-        'Dirección no especificada'
-
-      console.log('📍 Dirección de la obra:', projectLocation)
-
-      // 🔍 Determinar qué campo usar para el correlativo
-      // Probar en este orden de prioridad:
-      const correlativo = ot.numeroTarjeta[0] ||        // 1. primera numeroTarjeta (más común)
-        ot.correlativ ||               // 2. correlativ (sin 'o')
-        (ot as any).correlativo ||     // 3. correlativo (con 'o')
-        ot.clave ||                    // 4. clave
-        ot.fklbdocver ||               // 5. fklbdocver
-        ot.id.toString()               // 6. Fallback: ID de la OT
-
-      console.log('📋 Correlativo seleccionado:', correlativo)
-
-
-      // 4. Enviar email
-      const response = await fetch('/api/send-email', {
-        method: 'POST',
+      setUpdatingOtStatus(true)
+      const res = await fetch(`/api/ot/${selectedOtForStatus.id}`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: ot.agenda?.cliente?.email || 'contactopampaustral@gmail.com',
-          clientName: clienteObraInfo.cliente,
-          fecha: new Date().toLocaleDateString('es-CL'),
-          hora: new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }),
-          projectName: clienteObraInfo.nombreObra,
-          projectLocation: projectLocation,
-          tecnicoName: ot.user?.name || 'Sin asignar',
-          recepcionName: 'Cliente',
-          orders: [{
-            correlativo: correlativo,
-            descripcion: getServiceName(ot.tipoOT),
-            formato: 'Formato Digital'
-          }],
-          attachments: [{
-            filename: fileName,
-            content: base64,
-            contentType: 'application/pdf',
-            encoding: 'base64'
-          }]
-        })
+        body: JSON.stringify({ estado: newOtStatus })
       })
-
-      if (!response.ok) throw new Error('Error al enviar email')
-
-      // 5. Marcar como enviado en BD
-      await fetch(`/api/ot/${ot.id}/mark-notification-sent`, {
-        method: 'PATCH'
-      })
-
-      toast.success('✅ Notificación enviada correctamente')
-
-      // 6. Recargar datos
-      handleJsonSave() // Reutilizar función existente
-
-    } catch (error: any) {
-      console.error('❌ Error:', error)
-      toast.error('Error al enviar notificación')
+      if (!res.ok) {
+        throw new Error('No se pudo actualizar el estado de la OT')
+      }
+      setAllOTs(prev =>
+        prev.map(item =>
+          item.id === selectedOtForStatus.id ? { ...item, estado: newOtStatus, estadoOriginal: newOtStatus } : item
+        )
+      )
+      setOtStatusDialogOpen(false)
+      setSelectedOtForStatus(null)
+      setNewOtStatus('')
+      toast.success(
+        `Estado de la OT ${getOTNumber(selectedOtForStatus)} actualizado a ${formatOtEstadoLabel(newOtStatus)}`
+      )
+    } catch (error) {
+      console.error('Error al actualizar estado de OT:', error)
+      toast.error('Error al actualizar el estado de la OT')
+    } finally {
+      setUpdatingOtStatus(false)
     }
   }
 
@@ -875,55 +844,60 @@ const OtListTable = ({
         header: 'ACCIONES',
         cell: ({ row }) => {
           const ot = row.original
-          const puedeEnviarNotificacion = ot.estado === 'COMPLETADA'
-          const yaEnviado = ot.notificacionEnviada // Campo nuevo en BD
 
           return (
-            <div className='flex items-center gap-2'>
-              {/* Botón PDF existente */}
-              <IconButton disabled={soloLectura} onClick={() => handlePDFClick(ot)}>
-                <i className='ri-file-pdf-line' style={{ fontSize: '1.2rem', color: '#FF0000' }} />
-              </IconButton>
-
-              {/* Botón Editar existente */}
-              <IconButton disabled={soloLectura} onClick={() => handleEditClick(ot)}>
-                <i className='ri-edit-line' style={{ fontSize: '1.2rem', color: '#1976d2' }} />
-              </IconButton>
-
-              {/* ✅ NUEVO: Botón Enviar Notificación */}
-              {puedeEnviarNotificacion && (
-                <Tooltip title={yaEnviado ? 'Notificación ya enviada' : 'Enviar notificación al cliente'}>
-                  <IconButton
-                    onClick={() => handleSendNotification(ot)}
-                    disabled={yaEnviado || soloLectura}
-                  >
-                    {yaEnviado ? (
-                      <i className='ri-checkbox-circle-line' style={{ fontSize: '1.2rem', color: '#4caf50' }} />
-                    ) : (
-                      <i className='ri-mail-send-line' style={{ fontSize: '1.2rem', color: '#2196F3' }} />
-                    )}
+            <div className='flex items-center gap-1'>
+              <Tooltip title='Ver PDF'>
+                <span>
+                  <IconButton size='small' disabled={soloLectura} onClick={() => handlePDFClick(ot)} aria-label='Ver PDF'>
+                    <i className='ri-file-pdf-line' style={{ fontSize: '1.2rem', color: '#FF0000' }} />
                   </IconButton>
-                </Tooltip>
-              )}
-
-              {/* Botones existentes */}
-              <IconButton
-                disabled={soloLectura}
-                onClick={() =>
-                  window.location.href = `${window.location.origin}/en/apps/internalcontrol?otId=${ot.id}`
-                }
-              >
-                <i className='ri-code-s-slash-line' style={{ fontSize: '1.2rem' }} />
-              </IconButton>
-              <IconButton disabled={soloLectura}>
-                <i className='ri-more-2-fill' style={{ fontSize: '1.2rem' }} />
-              </IconButton>
+                </span>
+              </Tooltip>
+              <Tooltip title='Codificar'>
+                <span>
+                  <IconButton
+                    size='small'
+                    disabled={soloLectura}
+                    aria-label='Codificar'
+                    onClick={() => {
+                      window.location.href = `${window.location.origin}/en/apps/internalcontrol?otId=${ot.id}`
+                    }}
+                  >
+                    <i className='ri-code-s-slash-line' style={{ fontSize: '1.2rem' }} />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <OptionMenu
+                iconButtonProps={{ size: 'small', disabled: soloLectura, 'aria-label': 'Más acciones' }}
+                iconClassName='text-textSecondary'
+                options={[
+                  {
+                    text: 'Editar',
+                    icon: 'ri-edit-line',
+                    menuItemProps: {
+                      className: 'flex items-center gap-2',
+                      disabled: soloLectura,
+                      onClick: () => handleEditClick(ot)
+                    }
+                  },
+                  {
+                    text: 'Cambiar estado',
+                    icon: 'ri-exchange-line',
+                    menuItemProps: {
+                      className: 'flex items-center gap-2',
+                      disabled: soloLectura,
+                      onClick: () => handleOpenOtStatusDialog(ot)
+                    }
+                  }
+                ]}
+              />
             </div>
           )
         }
       })
     ],
-    [selectedVisit, agendas]
+    [selectedVisit, agendas, soloLectura]
   )
 
   const table = useReactTable({
@@ -1381,6 +1355,69 @@ const OtListTable = ({
           onSave={handleJsonSave}
         />
       )}
+
+      {/* Modal de cambio de estado de OT */}
+      <Dialog
+        open={otStatusDialogOpen}
+        onClose={() => {
+          if (!updatingOtStatus) {
+            setOtStatusDialogOpen(false)
+            setSelectedOtForStatus(null)
+            setNewOtStatus('')
+          }
+        }}
+        maxWidth='xs'
+        fullWidth
+      >
+        <DialogTitle>Cambiar estado de OT</DialogTitle>
+        <DialogContent>
+          {selectedOtForStatus && (
+            <Box sx={{ mt: 1.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <Typography variant='body2' color='text.secondary'>
+                OT <strong>{getOTNumber(selectedOtForStatus)}</strong> — {getServiceName(selectedOtForStatus.tipoOT)}
+              </Typography>
+              <FormControl fullWidth size='small'>
+                <InputLabel id='ot-table-status-label'>Estado</InputLabel>
+                <Select
+                  labelId='ot-table-status-label'
+                  value={newOtStatus}
+                  label='Estado'
+                  onChange={e => setNewOtStatus(e.target.value)}
+                >
+                  {OT_ESTADOS_OPCIONES.map(est => (
+                    <MenuItem key={est} value={est}>
+                      <Chip
+                        size='small'
+                        color={getOtStatusChipColor(est)}
+                        label={formatOtEstadoLabel(est)}
+                      />
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              setOtStatusDialogOpen(false)
+              setSelectedOtForStatus(null)
+              setNewOtStatus('')
+            }}
+            disabled={updatingOtStatus}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant='contained'
+            onClick={handleConfirmOtStatusChange}
+            disabled={updatingOtStatus || !newOtStatus || newOtStatus === selectedOtForStatus?.estado}
+          >
+            Guardar
+          </Button>
+        </DialogActions>
+      </Dialog>
 
     </>
   )
