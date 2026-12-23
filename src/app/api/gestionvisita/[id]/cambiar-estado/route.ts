@@ -7,8 +7,11 @@ import { prisma } from '@/lib/prisma'
 import {
   areChargesEnabledForMinuta,
   hasChargesLinkedToMinutaOrFactura,
-  isPostReceptionConsultaState
+  isPostReceptionConsultaState,
+  normalizeOtEstado,
+  resolveVisitReceptionOutcome
 } from '@/lib/visit-reception-rules'
+import type { VisitReceptionOutcome } from '@/lib/visit-reception-rules'
 import {
   OT_ESTADOS_BLOQUEAN_ANULACION,
   OT_PENDIENTES_RESOLUCION,
@@ -123,15 +126,42 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       }
     }
     const {
-      estado,
       ordenesTrabajoEstado,
       observacionEliminada,
       motivoSuspension,
       observacionSuspendida,
-      observacionEnRevision,
       observacionAnulada,
       observacionRecibidaOK
     } = data
+    let { estado, observacionEnRevision } = data
+    const recepcionAutomatica = data.recepcionAutomatica === true
+    const estadosOTRows = await prisma.estadoOT.findMany()
+    const estadoOTMap = new Map<string, string>()
+    estadosOTRows.forEach(item => {
+      if (item.tipoJSON && item.estado) {
+        estadoOTMap.set(item.tipoJSON.trim().toUpperCase(), item.estado.trim().toUpperCase())
+      }
+    })
+    let receptionOutcome: VisitReceptionOutcome | null = null
+    if (recepcionAutomatica) {
+      const agendaRecepcion = await prisma.agenda.findUnique({
+        where: { id: visitaId },
+        include: {
+          ordenesTrabajo: {
+            include: { tipoOT: true },
+            orderBy: { createdAt: 'asc' }
+          }
+        }
+      })
+      if (!agendaRecepcion) {
+        return NextResponse.json({ error: 'Visita no encontrada' }, { status: 404 })
+      }
+      receptionOutcome = resolveVisitReceptionOutcome(agendaRecepcion.ordenesTrabajo || [], estadoOTMap)
+      estado = receptionOutcome.estadoResultante
+      if (estado === 'EN_REVISION' && !observacionEnRevision?.trim()) {
+        observacionEnRevision = observacionRecibidaOK?.trim() || null
+      }
+    }
 
     // Validar que el estado sea uno de los permitidos
     const estadosPermitidos = [
@@ -156,8 +186,12 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Debe especificar el motivo de suspensión' }, { status: 400 })
     }
 
-    if ((estado === 'EN_REVISION' || estado === 'ANULADA') &&
-      !observacionEnRevision?.trim() && !observacionAnulada?.trim()) {
+    if (
+      !recepcionAutomatica &&
+      (estado === 'EN_REVISION' || estado === 'ANULADA') &&
+      !observacionEnRevision?.trim() &&
+      !observacionAnulada?.trim()
+    ) {
       return NextResponse.json({ error: 'Debe proporcionar observaciones para este estado' }, { status: 400 })
     }
 
@@ -193,7 +227,7 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       updateData.observacionSuspendida = null
       updateData.observacionEnRevision = null
       updateData.observacionRecibidaOK = null
-    } else if (estado === 'RECIBIDA_OK' || estado === 'RECIBIDA_PARCIAL') {
+    } else if (estado === 'RECIBIDA_OK' || estado === 'RECIBIDA_PARCIAL' || (recepcionAutomatica && estado === 'SUSPENDIDA_TERRENO')) {
       updateData.observacionRecibidaOK = observacionRecibidaOK || null
       updateData.observacionEliminada = null
       updateData.motivoSuspension = null
@@ -234,11 +268,46 @@ export async function PUT(request: Request, { params }: { params: { id: string }
       }
     })
 
-    // Al recepcionar (total o parcial), liberar a DISPONIBLE solo las OTs elegibles (no anuladas, canceladas, codificadas ni en revisión)
+    // Recepción automática de visita: aplica exactamente el resultado calculado según el estado de las OTs
+    if (recepcionAutomatica && receptionOutcome) {
+      const otIdsALiberar = receptionOutcome.otIdsALiberar
+      if (otIdsALiberar.length > 0) {
+        await prisma.ordenTrabajo.updateMany({
+          where: { id: { in: otIdsALiberar } },
+          data: { estado: 'DISPONIBLE' }
+        })
+      }
+      const ordenesTrabajoRaw = await prisma.ordenTrabajo.findMany({
+        where: { agendaId: visitaId },
+        include: { tipoOT: true },
+        orderBy: { createdAt: 'asc' }
+      })
+      const ordenesTrabajo = ordenesTrabajoRaw.map(ot => ({
+        ...ot,
+        estadoOriginal: ot.estado,
+        estado: normalizeOtEstado(ot.estado, estadoOTMap)
+      }))
+      let message = `Visita recepcionada correctamente y ${otIdsALiberar.length} OT(s) completada(s) liberada(s) a Disponible`
+      if (estado === 'RECIBIDA_PARCIAL') {
+        message = `Visita recepcionada parcialmente (Recibida Parcial): ${otIdsALiberar.length} OT(s) completada(s) liberada(s) a Disponible y ${receptionOutcome.enRevisionCount} OT(s) en revisión mantienen su estado`
+      } else if (estado === 'SUSPENDIDA_TERRENO') {
+        message = `Visita recepcionada como Suspendida en Terreno y ${otIdsALiberar.length} OT(s) completada(s) liberada(s) a Disponible`
+      } else if (estado === 'EN_REVISION') {
+        message = 'Visita derivada a En Revisión: todas las OTs están pendientes de resolución y no se liberaron OTs'
+      }
+      return NextResponse.json({
+        visita,
+        ordenesTrabajo,
+        estadoResultante: estado,
+        otIdsALiberar,
+        message
+      })
+    }
+
+    // Al recepcionar (manual o directa), liberar a DISPONIBLE solo las OTs Completadas
     if ((estado === 'RECIBIDA_OK' || estado === 'RECIBIDA_PARCIAL') && visita.ordenesTrabajo && visita.ordenesTrabajo.length > 0) {
-      const estadosBloqueadosOT = ['ANULADA', 'CANCELADA', 'CODIFICADA', 'EN_REVISION']
       const otIdsALiberar = visita.ordenesTrabajo
-        .filter(ot => !estadosBloqueadosOT.includes(ot.estado))
+        .filter(ot => normalizeOtEstado(ot.estado, estadoOTMap) === 'COMPLETADA')
         .map(ot => ot.id)
 
       if (otIdsALiberar.length > 0) {

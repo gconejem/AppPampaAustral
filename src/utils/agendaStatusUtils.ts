@@ -102,6 +102,7 @@ export const AGENDA_ESTADO_LABELS: Record<string, string> = {
   ELIMINADA: 'Eliminada',
   COMPLETADA: 'Completada',
   EN_REVISION: 'En Revisión',
+  RECIBIDA_PARCIAL: 'Recibida Parcial',
   ANULADA: 'Anulada',
   RECIBIDA_OK: 'Recibida OK',
   CODIFICADA: 'Codificada'

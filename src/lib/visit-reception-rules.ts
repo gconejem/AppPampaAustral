@@ -1,6 +1,97 @@
 export const POST_RECEPTION_CONSULTA_STATES = ['RECIBIDA_OK', 'RECIBIDA_PARCIAL', 'CODIFICADA'] as const
 export const BLOCKED_CORRECTION_VISIT_STATES = ['ANULADA', 'ELIMINADA'] as const
 export const MINUTA_FACTURA_ADMIN_STATES = ['MINUTAS_OK', 'FACTURADO', 'PAGADO'] as const
+export const OT_INCOMPLETA_STATES = ['EN_PROCESO', 'AGENDADA', 'INCOMPLETA', 'PENDIENTE'] as const
+export const OT_YA_LIBERADA_STATES = ['DISPONIBLE', 'CODIFICADA'] as const
+
+const OT_RAW_STATE_MAP: Record<string, string> = {
+  C: 'COMPLETADA',
+  P: 'EN_PROCESO',
+  A: 'AGENDADA',
+  X: 'CANCELADA'
+}
+
+export interface ReceptionOtInput {
+  id: string
+  estado?: string | null
+  fklbdocver?: string | null
+  tipoOT?: {
+    codigo?: string | null
+    descripcion?: string | null
+  } | null
+}
+
+export type VisitReceptionTargetState = 'RECIBIDA_OK' | 'RECIBIDA_PARCIAL' | 'SUSPENDIDA_TERRENO' | 'EN_REVISION'
+
+export interface VisitReceptionOutcome {
+  estadoResultante: VisitReceptionTargetState
+  otIdsALiberar: string[]
+  completadasCount: number
+  yaLiberadasCount: number
+  enRevisionCount: number
+  incompletasCount: number
+  canceladasCount: number
+  anuladasCount: number
+  tieneSuspensionCompletada: boolean
+}
+
+export const normalizeOtEstado = (estado?: string | null, estadoMap?: Map<string, string>): string => {
+  const raw = String(estado || '').trim().toUpperCase()
+  if (!raw) return ''
+  const mapped = estadoMap?.get(raw) || OT_RAW_STATE_MAP[raw]
+  return mapped ? mapped.trim().toUpperCase() : raw
+}
+
+export const isSuspensionTerrenoOt = (ot: ReceptionOtInput): boolean => {
+  const codigo = String(ot.tipoOT?.codigo || '').trim().toUpperCase()
+  const docVer = String(ot.fklbdocver || '').trim().toUpperCase()
+  return codigo === 'X-1' || docVer.startsWith('X-1')
+}
+
+export const resolveVisitReceptionOutcome = (
+  ots: ReceptionOtInput[],
+  estadoMap?: Map<string, string>
+): VisitReceptionOutcome => {
+  const list = Array.isArray(ots) ? ots : []
+  const completadas: ReceptionOtInput[] = []
+  const yaLiberadas: ReceptionOtInput[] = []
+  const enRevision: ReceptionOtInput[] = []
+  const incompletas: ReceptionOtInput[] = []
+  const canceladas: ReceptionOtInput[] = []
+  const anuladas: ReceptionOtInput[] = []
+  for (const ot of list) {
+    const estado = normalizeOtEstado(ot.estado, estadoMap)
+    if (estado === 'COMPLETADA') completadas.push(ot)
+    else if ((OT_YA_LIBERADA_STATES as readonly string[]).includes(estado)) yaLiberadas.push(ot)
+    else if (estado === 'EN_REVISION') enRevision.push(ot)
+    else if (estado === 'CANCELADA') canceladas.push(ot)
+    else if (estado === 'ANULADA') anuladas.push(ot)
+    else if ((OT_INCOMPLETA_STATES as readonly string[]).includes(estado)) incompletas.push(ot)
+  }
+  const tieneSuspensionCompletada =
+    completadas.some(isSuspensionTerrenoOt) || yaLiberadas.some(isSuspensionTerrenoOt)
+  const tieneResueltasOLiberables = completadas.length > 0 || yaLiberadas.length > 0
+  let estadoResultante: VisitReceptionTargetState
+  if (enRevision.length > 0) {
+    estadoResultante = tieneResueltasOLiberables ? 'RECIBIDA_PARCIAL' : 'EN_REVISION'
+  } else if (tieneSuspensionCompletada) {
+    estadoResultante = 'SUSPENDIDA_TERRENO'
+  } else {
+    estadoResultante = 'RECIBIDA_OK'
+  }
+  const otIdsALiberar = estadoResultante === 'EN_REVISION' ? [] : completadas.map(ot => ot.id)
+  return {
+    estadoResultante,
+    otIdsALiberar,
+    completadasCount: completadas.length,
+    yaLiberadasCount: yaLiberadas.length,
+    enRevisionCount: enRevision.length,
+    incompletasCount: incompletas.length,
+    canceladasCount: canceladas.length,
+    anuladasCount: anuladas.length,
+    tieneSuspensionCompletada
+  }
+}
 
 export interface VisitModificationLogEntry {
   fecha: string

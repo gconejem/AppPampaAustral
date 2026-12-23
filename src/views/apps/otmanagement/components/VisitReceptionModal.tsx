@@ -31,7 +31,8 @@ import {
   hasChargesLinkedToMinutaOrFactura,
   hasVisitComprobante,
   isBlockedCorrectionVisitState,
-  isPostReceptionConsultaState
+  isPostReceptionConsultaState,
+  resolveVisitReceptionOutcome
 } from '@/lib/visit-reception-rules'
 import type { VisitModificationLogEntry } from '@/lib/visit-reception-rules'
 
@@ -51,6 +52,7 @@ interface OrdenTrabajoModal {
   numeroCorrelativo?: number | null
   estado: string
   estadoOriginal?: string
+  fklbdocver?: string | null
   tipoOT?: {
     id?: number
     codigo?: string
@@ -585,14 +587,15 @@ const VisitReceptionModal = ({
     if (!currentVisit?.id) return
     try {
       setSaving(true)
-      const esRecepcionParcial = ots.some(ot => ot.estado === 'EN_REVISION')
-      const targetEstado = esRecepcionParcial ? 'RECIBIDA_PARCIAL' : 'RECIBIDA_OK'
-      const updatedAgenda = await persistReceptionFields()
+      let updatedAgenda: any = detalle || currentVisit
+      if (!isConsultaState) {
+        updatedAgenda = await persistReceptionFields()
+      }
       const statusRes = await fetch(`/api/gestionvisita/${currentVisit.id}/cambiar-estado`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          estado: targetEstado,
+          recepcionAutomatica: true,
           observacionRecibidaOK: observacionesRecepcion.trim() || null
         })
       })
@@ -600,23 +603,19 @@ const VisitReceptionModal = ({
         const err = await statusRes.json().catch(() => ({}))
         throw new Error(err.error || 'Error al recepcionar la visita')
       }
-      const nextOts = ots.map(ot =>
-        ['ANULADA', 'CANCELADA', 'CODIFICADA', 'EN_REVISION'].includes(ot.estado) ? ot : { ...ot, estado: 'DISPONIBLE' }
-      )
+      const statusData = await statusRes.json()
+      const targetEstado = statusData.estadoResultante || statusData.visita?.estado || 'RECIBIDA_OK'
+      const nextOts = Array.isArray(statusData.ordenesTrabajo) ? statusData.ordenesTrabajo : ots
       setOts(nextOts)
       setServiciosConfirmados(true)
       const finalAgenda = {
         ...updatedAgenda,
+        ...(statusData.visita || {}),
         estado: targetEstado,
-        cargosHabilitadosParaMinuta: !esRecepcionParcial,
+        cargosHabilitadosParaMinuta: areChargesEnabledForMinuta(targetEstado),
         ordenesTrabajo: nextOts
       }
-      onRecepcionada(
-        finalAgenda,
-        esRecepcionParcial
-          ? 'Visita recepcionada parcialmente (permanece en Por recibir) y OTs elegibles liberadas'
-          : 'Visita recepcionada correctamente y OTs liberadas para codificación'
-      )
+      onRecepcionada(finalAgenda, statusData.message || 'Visita recepcionada correctamente')
       onClose()
     } catch (error) {
       console.error('Error recepcionando visita:', error)
@@ -680,13 +679,45 @@ const VisitReceptionModal = ({
     return nom || num || '---'
   }, [currentVisit?.obra?.numeroObra, currentVisit?.obra?.nombreObra])
 
+  const receptionOutcome = useMemo(() => resolveVisitReceptionOutcome(ots), [ots])
+
   const receptionSummary = useMemo(() => {
-    if (ots.length === 0) return 'No hay OTs asociadas a esta visita.'
-    const sinCodificarCount = ots.filter(ot => ['ANULADA', 'CANCELADA', 'EN_REVISION'].includes(ot.estado)).length
-    const liberarCount = ots.filter(ot => !['ANULADA', 'CANCELADA', 'EN_REVISION', 'CODIFICADA'].includes(ot.estado)).length
-    const esParcial = ots.some(ot => ot.estado === 'EN_REVISION')
-    return `Se liberarán ${liberarCount} OTs para codificación y ${sinCodificarCount} se validarán sin codificar. ${esParcial ? 'Recepción parcial.' : 'Recepción total.'}`
-  }, [ots])
+    if (ots.length === 0) return 'No hay OTs asociadas a esta visita. Estado resultante: Recibida.'
+    const {
+      estadoResultante,
+      otIdsALiberar,
+      enRevisionCount,
+      incompletasCount,
+      canceladasCount,
+      anuladasCount
+    } = receptionOutcome
+    if (estadoResultante === 'EN_REVISION') {
+      return `Estado resultante: En Revisión. Todas las OTs están pendientes de resolución (${enRevisionCount}); no se liberarán OTs.`
+    }
+    const detalles: string[] = []
+    if (otIdsALiberar.length > 0) {
+      detalles.push(`${otIdsALiberar.length} completada(s) pasarán a Disponible`)
+    }
+    if (enRevisionCount > 0) {
+      detalles.push(`${enRevisionCount} en revisión mantendrán su estado`)
+    }
+    if (incompletasCount > 0) {
+      detalles.push(`${incompletasCount} incompleta(s) permanecerán bloqueadas`)
+    }
+    if (canceladasCount > 0) {
+      detalles.push(`${canceladasCount} cancelada(s) mantendrán su estado`)
+    }
+    if (anuladasCount > 0) {
+      detalles.push(`${anuladasCount} anulada(s) quedarán anuladas`)
+    }
+    const estadoLabel =
+      estadoResultante === 'RECIBIDA_PARCIAL'
+        ? 'Recibida Parcial'
+        : estadoResultante === 'SUSPENDIDA_TERRENO'
+          ? 'Suspendida en Terreno'
+          : 'Recibida'
+    return `Estado resultante: ${estadoLabel}. ${detalles.length > 0 ? `${detalles.join('; ')}.` : 'Sin OTs pendientes por liberar.'}`
+  }, [ots.length, receptionOutcome])
 
   const visitEstado = currentVisit?.estado || ''
   const isPostReception = isPostReceptionConsultaState(visitEstado)
@@ -1491,7 +1522,7 @@ const VisitReceptionModal = ({
                     )}
                   </Box>
                 )}
-                {!isConsultaState && (
+                {canRecepcionar && !isEditingPostReception && (
                   <Box
                     data-testid='reception-summary-banner'
                     sx={{
@@ -1500,7 +1531,12 @@ const VisitReceptionModal = ({
                       py: 1.1,
                       bgcolor: 'var(--mui-palette-customColors-tableHeaderBg)',
                       borderLeft: '3px solid',
-                      borderColor: 'text.secondary',
+                      borderColor:
+                        receptionOutcome.estadoResultante === 'RECIBIDA_PARCIAL' ||
+                        receptionOutcome.estadoResultante === 'EN_REVISION' ||
+                        receptionOutcome.estadoResultante === 'SUSPENDIDA_TERRENO'
+                          ? 'warning.main'
+                          : 'success.main',
                       borderRadius: '4px'
                     }}
                   >
@@ -1630,30 +1666,30 @@ const VisitReceptionModal = ({
                   Cerrar
                 </Button>
                 {!isConsultaState && (
-                  <>
-                    <Button
-                      variant='outlined'
-                      color='primary'
-                      size='small'
-                      disabled={soloLectura || saving}
-                      data-testid='reception-save-btn'
-                      onClick={handleSaveOnly}
-                      sx={{ height: 36, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
-                    >
-                      Guardar
-                    </Button>
-                    <Button
-                      variant='contained'
-                      color='primary'
-                      size='small'
-                      disabled={soloLectura || saving || !canRecepcionar}
-                      data-testid='reception-confirm-btn'
-                      onClick={handleRecepcionarVisita}
-                      sx={{ height: 36, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
-                    >
-                      Recepcionar visita
-                    </Button>
-                  </>
+                  <Button
+                    variant='outlined'
+                    color='primary'
+                    size='small'
+                    disabled={soloLectura || saving}
+                    data-testid='reception-save-btn'
+                    onClick={handleSaveOnly}
+                    sx={{ height: 36, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
+                  >
+                    Guardar
+                  </Button>
+                )}
+                {canRecepcionar && (
+                  <Button
+                    variant='contained'
+                    color='primary'
+                    size='small'
+                    disabled={soloLectura || saving}
+                    data-testid='reception-confirm-btn'
+                    onClick={handleRecepcionarVisita}
+                    sx={{ height: 36, borderRadius: '8px', textTransform: 'none', fontWeight: 600 }}
+                  >
+                    Recepcionar visita
+                  </Button>
                 )}
               </>
             )}
