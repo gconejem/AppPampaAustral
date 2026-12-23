@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { promisify } from 'node:util'
 
 const execFileAsync = promisify(execFile)
@@ -125,6 +126,9 @@ function parseMysqlBatch(output) {
 }
 
 export function createMysqlCliConnection(config) {
+  const executable = process.env.SIGUE_DB_CLI ||
+    ['/usr/bin/mariadb', '/usr/bin/mysql'].find(path => existsSync(path)) ||
+    'mariadb'
   return {
     type: 'mysql-cli',
     async query(sql, params = []) {
@@ -139,7 +143,7 @@ export function createMysqlCliConnection(config) {
         '--connect-timeout=10',
         `--execute=${interpolateMysql(sql, params)}`
       ]
-      const { stdout } = await execFileAsync('mysql', args, {
+      const { stdout } = await execFileAsync(executable, args, {
         env: { ...process.env, MYSQL_PWD: config.password },
         timeout: 70000,
         maxBuffer: 32 * 1024 * 1024,
