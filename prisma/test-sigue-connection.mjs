@@ -50,7 +50,10 @@ try {
     ? grantsResponse
     : Array.isArray(grantsResponse[0]) ? grantsResponse[0] : grantsResponse
   console.log(JSON.stringify({ status: 'GRANTS', driver, grants }))
-  const tables = ['LBOTMAE', 'LBRESULT', 'lbotmae', 'lbresult']
+  const tables = [
+    process.env.SIGUE_DB_MASTER_TABLE || 'LBOTMAE',
+    process.env.SIGUE_DB_RESULT_TABLE || 'LBRESULT'
+  ]
   for (const table of tables) {
     const escapedSchema = String(config.database)
     const escapedTable = table
