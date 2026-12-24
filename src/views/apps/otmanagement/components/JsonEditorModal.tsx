@@ -22,6 +22,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import JsonView from 'react18-json-view'
 import { detectModifiedJsonFields, extractOtEditAudit } from '@/lib/ot-edit-audit'
 import type { OtEditAuditMetadata } from '@/lib/ot-edit-audit'
+import { formatDateForBackend, parseDateFromBackend } from '@/utils/dateUtils'
 
 interface JsonEditorModalProps {
   open: boolean
@@ -52,7 +53,8 @@ const pad2 = (n: number) => String(n).padStart(2, '0')
 
 const splitDateAndTimeInputs = (dateValue?: Date | string | null): { fecha: string; hora: string } => {
   if (!dateValue) return { fecha: '', hora: '' }
-  const date = dateValue instanceof Date ? dateValue : new Date(dateValue)
+  const dateString = dateValue instanceof Date ? dateValue.toISOString() : dateValue
+  const date = parseDateFromBackend(dateString)
   if (Number.isNaN(date.getTime())) return { fecha: '', hora: '' }
   return {
     fecha: `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`,
@@ -67,7 +69,7 @@ const combineDateAndTimeToIso = (fecha: string, hora: string): string | null => 
   if (!year || !month || !day) return null
   const localDate = new Date(year, month - 1, day, hours, minutes, 0, 0)
   if (Number.isNaN(localDate.getTime())) return null
-  return localDate.toISOString()
+  return formatDateForBackend(localDate)
 }
 
 const formatAuditDateTime = (dateValue?: Date | string | null): string => {
@@ -79,7 +81,8 @@ const formatAuditDateTime = (dateValue?: Date | string | null): string => {
 
 const formatOriginalGeneration = (dateValue?: Date | string | null): string => {
   if (!dateValue) return '-'
-  const date = dateValue instanceof Date ? dateValue : new Date(dateValue)
+  const dateString = dateValue instanceof Date ? dateValue.toISOString() : dateValue
+  const date = parseDateFromBackend(dateString)
   if (Number.isNaN(date.getTime())) return '-'
   return `${pad2(date.getDate())}-${pad2(date.getMonth() + 1)}-${date.getFullYear()} · ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
 }
@@ -190,10 +193,19 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
   const handleConfirmSave = async () => {
     const descripcion = editDescription.trim()
     if (!ot || !descripcion || jsonError) return
-    const createdAtIso = combineDateAndTimeToIso(fechaGeneracion, horaGeneracion)
-    if (!createdAtIso) {
-      setError('Fecha u hora de generación inválida')
-      return
+    const dateTimeChanged = fechaGeneracion !== initialFecha || horaGeneracion !== initialHora
+    const payload: Record<string, any> = {
+      jsonOT: jsonData,
+      editDescription: descripcion,
+      camposModificados: changedFields
+    }
+    if (dateTimeChanged) {
+      const createdAtIso = combineDateAndTimeToIso(fechaGeneracion, horaGeneracion)
+      if (!createdAtIso) {
+        setError('Fecha u hora de generación inválida')
+        return
+      }
+      payload.createdAt = createdAtIso
     }
     setSaving(true)
     setError(null)
@@ -203,12 +215,7 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          jsonOT: jsonData,
-          createdAt: createdAtIso,
-          editDescription: descripcion,
-          camposModificados: changedFields
-        })
+        body: JSON.stringify(payload)
       })
       if (!response.ok) {
         const errBody = await response.json().catch(() => ({}))

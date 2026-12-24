@@ -128,9 +128,10 @@ export async function GET(request: Request) {
           }
         }
       },
-      orderBy: {
-        createdAt: 'desc'
-      }
+      orderBy: [
+        { createdAt: 'desc' },
+        { numeroCorrelativo: 'desc' }
+      ]
     })
 
     // Filtrar por laboratorista cuando no hay selección explícita de visitas
