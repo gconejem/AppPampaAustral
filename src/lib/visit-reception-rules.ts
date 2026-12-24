@@ -3,6 +3,8 @@ export const BLOCKED_CORRECTION_VISIT_STATES = ['ANULADA', 'ELIMINADA'] as const
 export const MINUTA_FACTURA_ADMIN_STATES = ['MINUTAS_OK', 'FACTURADO', 'PAGADO'] as const
 export const OT_INCOMPLETA_STATES = ['EN_PROCESO', 'AGENDADA', 'INCOMPLETA', 'PENDIENTE'] as const
 export const OT_YA_LIBERADA_STATES = ['DISPONIBLE', 'CODIFICADA'] as const
+export const PRE_RECEPTION_SUSPENSION_SYNC_STATES = ['CREADA', 'AGENDADA', 'COMPLETADA'] as const
+const OT_INACTIVE_SUSPENSION_STATES = ['ANULADA', 'CANCELADA'] as const
 
 const OT_RAW_STATE_MAP: Record<string, string> = {
   C: 'COMPLETADA',
@@ -46,6 +48,42 @@ export const isSuspensionTerrenoOt = (ot: ReceptionOtInput): boolean => {
   const codigo = String(ot.tipoOT?.codigo || '').trim().toUpperCase()
   const docVer = String(ot.fklbdocver || '').trim().toUpperCase()
   return codigo === 'X-1' || docVer.startsWith('X-1')
+}
+
+export const isActiveSuspensionTerrenoOt = (ot: ReceptionOtInput, estadoMap?: Map<string, string>): boolean => {
+  if (!isSuspensionTerrenoOt(ot)) return false
+  const estado = normalizeOtEstado(ot.estado, estadoMap)
+  return !(OT_INACTIVE_SUSPENSION_STATES as readonly string[]).includes(estado)
+}
+
+export const shouldPromoteAgendaToSuspendidaTerreno = (
+  estadoActual: string | null | undefined,
+  ots: ReceptionOtInput[],
+  estadoMap?: Map<string, string>
+): boolean => {
+  if (!estadoActual || !(PRE_RECEPTION_SUSPENSION_SYNC_STATES as readonly string[]).includes(estadoActual)) {
+    return false
+  }
+  const list = Array.isArray(ots) ? ots : []
+  return list.some(ot => isActiveSuspensionTerrenoOt(ot, estadoMap))
+}
+
+export const resolveAgendaEstadoOnComprobante = (
+  estadoActual: string | null | undefined,
+  ots: ReceptionOtInput[],
+  estadoMap?: Map<string, string>
+): string => {
+  const estado = estadoActual || 'AGENDADA'
+  const isPreReception =
+    estado === 'SUSPENDIDA_TERRENO' || (PRE_RECEPTION_SUSPENSION_SYNC_STATES as readonly string[]).includes(estado)
+  if (!isPreReception) {
+    return estado
+  }
+  const list = Array.isArray(ots) ? ots : []
+  if (estado === 'SUSPENDIDA_TERRENO' || list.some(ot => isActiveSuspensionTerrenoOt(ot, estadoMap))) {
+    return 'SUSPENDIDA_TERRENO'
+  }
+  return 'COMPLETADA'
 }
 
 export const resolveVisitReceptionOutcome = (

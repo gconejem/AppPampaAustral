@@ -60,6 +60,7 @@ export async function GET(request: Request) {
         case 'CREADA':
           return 'P'
         case 'COMPLETADA':
+        case 'SUSPENDIDA_TERRENO':
           // En la lista, AppLab considera "terminada" cuando es 'T' (o 'R').
           // Además, no permite iniciar visitas con estado 'T'.
           return 'T'
@@ -361,7 +362,12 @@ export async function GET(request: Request) {
     if (porRecibir === 'true') {
       console.log('Filtrando por visitas por recibir (COMPLETADA o EN_REVISION)')
       filteredAgendas = filteredAgendas.filter(agenda => {
-        return agenda.estado === 'COMPLETADA' || agenda.estado === 'EN_REVISION' || agenda.estado === 'RECIBIDA_OK'
+        return (
+          agenda.estado === 'COMPLETADA' ||
+          agenda.estado === 'SUSPENDIDA_TERRENO' ||
+          agenda.estado === 'EN_REVISION' ||
+          agenda.estado === 'RECIBIDA_OK'
+        )
       })
     }
 

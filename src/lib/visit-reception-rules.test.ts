@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 
-import { normalizeOtEstado, resolveVisitReceptionOutcome } from './visit-reception-rules'
+import {
+  isActiveSuspensionTerrenoOt,
+  normalizeOtEstado,
+  resolveAgendaEstadoOnComprobante,
+  resolveVisitReceptionOutcome,
+  shouldPromoteAgendaToSuspendidaTerreno
+} from './visit-reception-rules'
 
 const run = () => {
   // 1. Todas las OTs Completadas -> RECIBIDA_OK, todas pasan a Disponible
@@ -116,6 +122,37 @@ const run = () => {
   assert.equal(normalizeOtEstado('p'), 'EN_PROCESO')
   assert.equal(normalizeOtEstado('a'), 'AGENDADA')
   assert.equal(normalizeOtEstado('x'), 'CANCELADA')
+  // 8. Sincronización automática de SUSPENDIDA_TERRENO por OT X-1
+  {
+    const otSuspActiva = { id: 'ot-s1', estado: 'C', fklbdocver: 'X-1001', tipoOT: { codigo: 'X-1' } }
+    const otSuspCancelada = { id: 'ot-s2', estado: 'X', fklbdocver: 'X-1001', tipoOT: { codigo: 'X-1' } }
+    const otSuspAnulada = { id: 'ot-s3', estado: 'ANULADA', fklbdocver: 'X-1001', tipoOT: { codigo: 'X-1' } }
+    const otNormal = { id: 'ot-n1', estado: 'C', fklbdocver: 'R-12-03', tipoOT: { codigo: 'R-12-03' } }
+    assert.equal(isActiveSuspensionTerrenoOt(otSuspActiva), true)
+    assert.equal(isActiveSuspensionTerrenoOt(otSuspCancelada), false)
+    assert.equal(isActiveSuspensionTerrenoOt(otSuspAnulada), false)
+    assert.equal(isActiveSuspensionTerrenoOt(otNormal), false)
+    // Promoción desde estados previos a recepción
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('CREADA', [otSuspActiva]), true)
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('AGENDADA', [otSuspActiva]), true)
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('COMPLETADA', [otNormal, otSuspActiva]), true)
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('COMPLETADA', [otNormal, otSuspCancelada, otSuspAnulada]), false)
+    // No sobreescribir estados post-recepción ni cerrados
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('SUSPENDIDA_TERRENO', [otSuspActiva]), false)
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('EN_REVISION', [otSuspActiva]), false)
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('RECIBIDA_PARCIAL', [otSuspActiva]), false)
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('RECIBIDA_OK', [otSuspActiva]), false)
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('CODIFICADA', [otSuspActiva]), false)
+    assert.equal(shouldPromoteAgendaToSuspendidaTerreno('ANULADA', [otSuspActiva]), false)
+    // Resolución al recibir comprobante (UpdateLBRUTAS / ACEPVISITA)
+    assert.equal(resolveAgendaEstadoOnComprobante('AGENDADA', [otSuspActiva]), 'SUSPENDIDA_TERRENO')
+    assert.equal(resolveAgendaEstadoOnComprobante('COMPLETADA', [otSuspActiva]), 'SUSPENDIDA_TERRENO')
+    assert.equal(resolveAgendaEstadoOnComprobante('SUSPENDIDA_TERRENO', []), 'SUSPENDIDA_TERRENO')
+    assert.equal(resolveAgendaEstadoOnComprobante('AGENDADA', [otNormal]), 'COMPLETADA')
+    assert.equal(resolveAgendaEstadoOnComprobante('AGENDADA', [otSuspCancelada]), 'COMPLETADA')
+    assert.equal(resolveAgendaEstadoOnComprobante('RECIBIDA_OK', [otNormal]), 'RECIBIDA_OK')
+    assert.equal(resolveAgendaEstadoOnComprobante('CODIFICADA', [otSuspActiva]), 'CODIFICADA')
+  }
   console.log('ALL visit-reception-rules TESTS PASSED')
 }
 

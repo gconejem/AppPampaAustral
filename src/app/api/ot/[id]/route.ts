@@ -4,6 +4,7 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
 import { OT_AUDIT_KEY, OT_OBSERVACIONES_KEY, appendOtEditAudit, extractOtEditAudit } from '@/lib/ot-edit-audit'
+import { syncAgendaSuspensionEstado } from '@/lib/visit-suspension-sync'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -113,7 +114,9 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
       ordenTrabajo.agenda.servicios = serviciosConProducto
     }
-
+    if (ordenTrabajo.agendaId) {
+      await syncAgendaSuspensionEstado(ordenTrabajo.agendaId)
+    }
     return NextResponse.json(ordenTrabajo)
   } catch (error) {
     console.error('Error al obtener OT:', error)
@@ -220,7 +223,9 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 
       ordenTrabajo.agenda.servicios = serviciosConProducto
     }
-
+    if (ordenTrabajo.agendaId) {
+      await syncAgendaSuspensionEstado(ordenTrabajo.agendaId)
+    }
     return NextResponse.json(ordenTrabajo)
   } catch (error) {
     console.error('Error al actualizar OT:', error)
@@ -315,7 +320,9 @@ export async function PATCH(request: Request, { params }: { params: { id: string
       data: updateData,
       include: baseInclude
     })
-
+    if (ordenTrabajo.agendaId) {
+      await syncAgendaSuspensionEstado(ordenTrabajo.agendaId)
+    }
     return NextResponse.json(ordenTrabajo)
   } catch (error) {
     console.error('Error al actualizar OT:', error)

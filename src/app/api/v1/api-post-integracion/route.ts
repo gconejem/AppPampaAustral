@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
 import { queueVisitCompletionEmail } from '@/lib/visit-email'
+import { resolveComprobanteAgendaEstado, syncAgendasSuspensionEstado } from '@/lib/visit-suspension-sync'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -348,7 +349,7 @@ export async function POST(request: Request) {
       if (errors.length > 0) {
         console.error('[api-post-integracion] NewLBRUTAOT errores:', errors.slice(0, 5))
       }
-
+      await syncAgendasSuspensionEstado(ok.map(item => item?.agendaId))
       return NextResponse.json({ message: 'OTs procesadas', data: ok, errors }, { headers: corsHeaders(origin) })
     }
 
@@ -418,6 +419,7 @@ export async function POST(request: Request) {
       const ok = results.filter(result => result.status === 'fulfilled').map((result: any) => result.value)
       const errors = results.filter(result => result.status === 'rejected').map((result: any) => String(result.reason?.message || result.reason || 'Error'))
       if (errors.length > 0) console.error('[api-post-integracion] UpdateLBRUTAOT errores:', errors.slice(0, 5))
+      await syncAgendasSuspensionEstado(ok.map(item => item?.agendaId))
       return NextResponse.json({ message: 'OTs actualizadas', data: ok, errors }, { headers: corsHeaders(origin) })
     }
 
@@ -456,12 +458,15 @@ export async function POST(request: Request) {
         try {
           const agendaAnterior = await prisma.agenda.findUnique({
             where: { id: agendaId },
-            select: { comprobanteVisitaJSON: true }
+            select: { estado: true, comprobanteVisitaJSON: true }
           })
           const comprobanteAnterior = agendaAnterior?.comprobanteVisitaJSON &&
             typeof agendaAnterior.comprobanteVisitaJSON === 'object'
             ? agendaAnterior.comprobanteVisitaJSON as Record<string, any>
             : {}
+          const estadoComprobante = hasComprobante
+            ? await resolveComprobanteAgendaEstado(agendaId, agendaAnterior?.estado)
+            : undefined
           const agenda = await prisma.agenda.update({
             where: { id: agendaId },
             data: {
@@ -471,9 +476,8 @@ export async function POST(request: Request) {
                     horaSalida: horaSalida ?? null,
                     movilizacion: movilizacion ?? null,
                     kmAdicionales: kmAdicionales ?? null,
-                    // Al finalizar visita en terreno (comprobante), la marcamos como COMPLETADA.
-                    // (RECIBIDA_OK queda para flujos de recepción/revisión posteriores.)
-                    estado: 'COMPLETADA'
+                    // Al finalizar visita en terreno (comprobante), la marcamos como SUSPENDIDA_TERRENO si tiene OT X-1 activa, o COMPLETADA.
+                    estado: estadoComprobante
                   }
                 : {}),
               comprobanteVisitaJSON: {

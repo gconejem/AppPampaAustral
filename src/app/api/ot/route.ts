@@ -11,6 +11,7 @@ import {
   resolveOtEstadoRetiroProbeta
 } from '@/lib/ot-retiro-probeta'
 import { buildOtWhereFilter } from '@/lib/ot-query-filters'
+import { resolveComprobanteAgendaEstado, syncAgendasSuspensionEstado } from '@/lib/visit-suspension-sync'
 
 // Función para obtener el tipo de OT basado en el código de documento
 const getTipoOTFromDocCode = async (fklbdocver: string): Promise<number> => {
@@ -250,15 +251,22 @@ export async function POST(request: Request) {
       // Procesar cada item de aceptación de visita
       for (const item of data.data) {
         if (item.ACEPVISITA) {
+          const agendaId = parseInt(item.CLAVE)
+          const agendaAnterior = await prisma.agenda.findUnique({
+            where: { id: agendaId },
+            select: { estado: true }
+          })
+          const estadoComprobante = await resolveComprobanteAgendaEstado(agendaId, agendaAnterior?.estado)
           // Actualizar directamente la agenda usando la clave como ID
           await prisma.agenda.update({
             where: {
-              id: parseInt(item.CLAVE)
+              id: agendaId
             },
             data: {
               horaLlegada: item.ACEPVISITA.hora_llegada,
               horaSalida: item.ACEPVISITA.hora_salida,
               movilizacion: item.ACEPVISITA.movilizacion,
+              estado: estadoComprobante,
               comprobanteVisitaJSON: item // Guardar el JSON completo de aceptación de visita
             }
           })
@@ -365,7 +373,7 @@ export async function POST(request: Request) {
 
       ordenesTrabajo.push(created)
     }
-
+    await syncAgendasSuspensionEstado(ordenesTrabajo.map(item => item?.agendaId))
     return NextResponse.json(ordenesTrabajo, { status: 201 })
   } catch (error) {
     console.error('Error al procesar OTs:', error)
