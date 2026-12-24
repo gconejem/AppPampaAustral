@@ -95,6 +95,8 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
   const [horaGeneracion, setHoraGeneracion] = useState<string>('')
   const [initialFecha, setInitialFecha] = useState<string>('')
   const [initialHora, setInitialHora] = useState<string>('')
+  const [observacionesOT, setObservacionesOT] = useState<string>('')
+  const [initialObservacionesOT, setInitialObservacionesOT] = useState<string>('')
   const [audit, setAudit] = useState<OtEditAuditMetadata>({ generacionOriginal: '', ediciones: [] })
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -130,7 +132,7 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
       setHistoryDialogOpen(false)
       setEditDescription('')
       try {
-        const { cleanJson, audit: extractedAudit } = extractOtEditAudit(ot.jsonOT, ot.createdAt)
+        const { cleanJson, audit: extractedAudit, observacionesOT: extractedObs } = extractOtEditAudit(ot.jsonOT, ot.createdAt)
         const formattedText = JSON.stringify(cleanJson, null, 2)
         const { fecha, hora } = splitDateAndTimeInputs(ot.createdAt)
         setJsonData(cleanJson)
@@ -140,6 +142,8 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
         setHoraGeneracion(hora)
         setInitialFecha(fecha)
         setInitialHora(hora)
+        setObservacionesOT(extractedObs)
+        setInitialObservacionesOT(extractedObs)
         setAudit(extractedAudit)
       } catch (err) {
         console.error('Error parsing JSON:', err)
@@ -153,7 +157,7 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
     }
   }, [open, ot])
 
-  const changedFields = useMemo(() => {
+  const auditedChangedFields = useMemo(() => {
     const fields: string[] = []
     if (fechaGeneracion !== initialFecha) fields.push('Fecha de generación')
     if (horaGeneracion !== initialHora) fields.push('Hora de generación')
@@ -162,6 +166,12 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
     }
     return fields
   }, [fechaGeneracion, initialFecha, horaGeneracion, initialHora, initialJsonData, jsonData, jsonError])
+
+  const observacionesChanged = observacionesOT !== initialObservacionesOT
+  const changedFields = useMemo(
+    () => (observacionesChanged ? [...auditedChangedFields, 'Observaciones de la OT'] : auditedChangedFields),
+    [auditedChangedFields, observacionesChanged]
+  )
 
   const hasChanges = changedFields.length > 0
   const lastEdit = audit.ediciones.length > 0 ? audit.ediciones[audit.ediciones.length - 1] : null
@@ -179,8 +189,44 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
     }
   }
 
+  const handleSaveObservacionesOnly = async () => {
+    if (!ot) return
+    setSaving(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/ot/${ot.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          observacionesOT
+        })
+      })
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}))
+        throw new Error(errBody.error || 'Error al guardar las observaciones')
+      }
+      const updatedOT = await response.json()
+      const { observacionesOT: updatedObs } = extractOtEditAudit(updatedOT.jsonOT, updatedOT.createdAt)
+      setObservacionesOT(updatedObs)
+      setInitialObservacionesOT(updatedObs)
+      onSave?.()
+      onClose()
+    } catch (err) {
+      console.error('Error saving observaciones:', err)
+      setError(err instanceof Error ? err.message : 'Error al guardar las observaciones')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleRequestSave = () => {
     if (!hasChanges || !ot || jsonError) return
+    if (auditedChangedFields.length === 0 && observacionesChanged) {
+      handleSaveObservacionesOnly()
+      return
+    }
     if (!fechaGeneracion || !horaGeneracion) {
       setError('Debe indicar una fecha y hora de generación válidas')
       return
@@ -196,6 +242,7 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
     const dateTimeChanged = fechaGeneracion !== initialFecha || horaGeneracion !== initialHora
     const payload: Record<string, any> = {
       jsonOT: jsonData,
+      observacionesOT,
       editDescription: descripcion,
       camposModificados: changedFields
     }
@@ -222,7 +269,7 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
         throw new Error(errBody.error || 'Error al actualizar la OT')
       }
       const updatedOT = await response.json()
-      const { cleanJson, audit: updatedAudit } = extractOtEditAudit(updatedOT.jsonOT, updatedOT.createdAt)
+      const { cleanJson, audit: updatedAudit, observacionesOT: updatedObs } = extractOtEditAudit(updatedOT.jsonOT, updatedOT.createdAt)
       const { fecha, hora } = splitDateAndTimeInputs(updatedOT.createdAt)
       setJsonData(cleanJson)
       setInitialJsonData(JSON.parse(JSON.stringify(cleanJson)))
@@ -231,12 +278,13 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
       setHoraGeneracion(hora)
       setInitialFecha(fecha)
       setInitialHora(hora)
+      setObservacionesOT(updatedObs)
+      setInitialObservacionesOT(updatedObs)
       setAudit(updatedAudit)
       setConfirmDialogOpen(false)
       setEditDescription('')
-      setSnackbarMessage('Cambios guardados y registrados correctamente')
-      setSnackbarOpen(true)
       onSave?.()
+      onClose()
     } catch (err) {
       console.error('Error saving OT:', err)
       setError(err instanceof Error ? err.message : 'Error al guardar los cambios')
@@ -532,6 +580,22 @@ const JsonEditorModal = ({ open, onClose, ot, onSave }: JsonEditorModalProps) =>
                 />
               </Box>
             )}
+          </Box>
+          {/* Observaciones de la OT */}
+          <Box sx={{ flexShrink: 0 }}>
+            <Typography variant='caption' color='text.secondary' sx={{ display: 'block', mb: 0.5, fontWeight: 500 }}>
+              Observaciones de la OT
+            </Typography>
+            <TextField
+              fullWidth
+              multiline
+              minRows={2}
+              maxRows={3}
+              size='small'
+              value={observacionesOT}
+              onChange={e => setObservacionesOT(e.target.value)}
+              placeholder='Sin observaciones'
+            />
           </Box>
         </DialogContent>
 

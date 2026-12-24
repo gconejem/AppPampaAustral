@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
-import { OT_AUDIT_KEY, appendOtEditAudit, extractOtEditAudit } from '@/lib/ot-edit-audit'
+import { OT_AUDIT_KEY, OT_OBSERVACIONES_KEY, appendOtEditAudit, extractOtEditAudit } from '@/lib/ot-edit-audit'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -233,8 +233,9 @@ export async function PUT(request: Request, { params }: { params: { id: string }
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   try {
     const rawData = await request.json()
-    const { editDescription, camposModificados, ...restData } = rawData || {}
+    const { editDescription, camposModificados, observacionesOT, ...restData } = rawData || {}
     const hasEditDescription = Object.prototype.hasOwnProperty.call(rawData || {}, 'editDescription')
+    const hasObservacionesOT = Object.prototype.hasOwnProperty.call(rawData || {}, 'observacionesOT')
     const hasJsonOT = Object.prototype.hasOwnProperty.call(restData, 'jsonOT')
     const hasCreatedAt = Object.prototype.hasOwnProperty.call(restData, 'createdAt')
     const hasNumeroTarjeta = Object.prototype.hasOwnProperty.call(restData, 'numeroTarjeta')
@@ -276,20 +277,36 @@ export async function PATCH(request: Request, { params }: { params: { id: string
       const validCampos = Array.isArray(camposModificados)
         ? camposModificados.filter((c: unknown): c is string => typeof c === 'string' && c.trim().length > 0)
         : undefined
-      updateData.jsonOT = appendOtEditAudit(nextCleanJson, existingOT.jsonOT, existingOT.createdAt, {
-        fecha: new Date().toISOString(),
-        usuario,
-        usuarioId,
-        descripcion,
-        camposModificados: validCampos
-      })
-    } else if (hasJsonOT) {
-      // Preservar auditoría existente si otro flujo actualiza jsonOT directamente
-      const { audit: existingAudit } = extractOtEditAudit(existingOT.jsonOT, existingOT.createdAt)
-      const { cleanJson: nextCleanJson } = extractOtEditAudit(restData.jsonOT, existingOT.createdAt)
-      updateData.jsonOT = existingAudit.ediciones.length > 0
-        ? { ...nextCleanJson, [OT_AUDIT_KEY]: existingAudit }
-        : nextCleanJson
+      updateData.jsonOT = appendOtEditAudit(
+        nextCleanJson,
+        existingOT.jsonOT,
+        existingOT.createdAt,
+        {
+          fecha: new Date().toISOString(),
+          usuario,
+          usuarioId,
+          descripcion,
+          camposModificados: validCampos
+        },
+        hasObservacionesOT ? (typeof observacionesOT === 'string' ? observacionesOT : '') : undefined
+      )
+    } else if (hasJsonOT || hasObservacionesOT) {
+      // Preservar auditoría y observaciones existentes cuando se actualiza jsonOT o solo observacionesOT sin modal de edición
+      const { audit: existingAudit, observacionesOT: existingObs, cleanJson: existingCleanJson } = extractOtEditAudit(
+        existingOT.jsonOT,
+        existingOT.createdAt
+      )
+      const nextCleanJson = hasJsonOT
+        ? extractOtEditAudit(restData.jsonOT, existingOT.createdAt).cleanJson
+        : existingCleanJson
+      const nextObs = hasObservacionesOT
+        ? (typeof observacionesOT === 'string' ? observacionesOT : '')
+        : existingObs
+      updateData.jsonOT = {
+        ...nextCleanJson,
+        ...(nextObs ? { [OT_OBSERVACIONES_KEY]: nextObs } : {}),
+        ...(existingAudit.ediciones.length > 0 ? { [OT_AUDIT_KEY]: existingAudit } : {})
+      }
     }
 
     // Solo actualizar los campos que se envían

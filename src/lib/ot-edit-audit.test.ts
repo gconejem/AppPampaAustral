@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict'
-import { OT_AUDIT_KEY, appendOtEditAudit, detectModifiedJsonFields, extractOtEditAudit } from './ot-edit-audit'
+import {
+  OT_AUDIT_KEY,
+  OT_OBSERVACIONES_KEY,
+  appendOtEditAudit,
+  detectModifiedJsonFields,
+  extractOtEditAudit
+} from './ot-edit-audit'
 
 const run = () => {
   const originalDate = '2026-12-22T18:11:00.000Z'
@@ -63,6 +69,24 @@ const run = () => {
     }
   )
   assert.deepEqual(modifiedFields, ['Código de equipo', 'T° ambiente (°C)', 'Controles'])
+
+  // 5. Observaciones de la OT: se persisten fuera del JSON limpio y se preservan en ediciones posteriores
+  const withObs = appendOtEditAudit(
+    { CLAVE: '256001', ESTADO: 'C' },
+    afterSecond,
+    '2026-12-22T18:29:00.000Z',
+    {
+      fecha: '2026-12-22T19:30:00.000Z',
+      usuario: 'usuario.qa',
+      usuarioId: 'u-2',
+      descripcion: 'Se agregó observación interna.',
+      camposModificados: ['Observaciones de la OT']
+    },
+    'Cliente solicitó copia de respaldo'
+  )
+  const extractedObs = extractOtEditAudit(withObs, '2026-12-22T18:29:00.000Z')
+  assert.equal(OT_OBSERVACIONES_KEY in extractedObs.cleanJson, false)
+  assert.equal(extractedObs.observacionesOT, 'Cliente solicitó copia de respaldo')
 
   console.log('ot-edit-audit.test.ts: all assertions passed')
 }

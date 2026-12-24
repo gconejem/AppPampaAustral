@@ -13,6 +13,7 @@ export interface OtEditAuditMetadata {
 }
 
 export const OT_AUDIT_KEY = '_auditoriaEdicion'
+export const OT_OBSERVACIONES_KEY = '_observacionesOT'
 
 const OT_JSON_FIELD_LABELS: Record<string, string> = {
   item: 'Ítem',
@@ -90,7 +91,7 @@ export const detectModifiedJsonFields = (
   const walk = (prev: Record<string, any>, next: Record<string, any>) => {
     const keys = Array.from(new Set([...Object.keys(prev || {}), ...Object.keys(next || {})]))
     for (const key of keys) {
-      if (key === OT_AUDIT_KEY) continue
+      if (key === OT_AUDIT_KEY || key === OT_OBSERVACIONES_KEY) continue
       const prevVal = prev?.[key]
       const nextVal = next?.[key]
       if (isDeepEqual(prevVal, nextVal)) continue
@@ -124,9 +125,10 @@ export const parseOtJson = (rawJson: unknown): Record<string, any> => {
 export const extractOtEditAudit = (
   rawJson: unknown,
   fallbackCreatedAt?: Date | string | null
-): { cleanJson: Record<string, any>; audit: OtEditAuditMetadata } => {
+): { cleanJson: Record<string, any>; audit: OtEditAuditMetadata; observacionesOT: string } => {
   const parsed = parseOtJson(rawJson)
-  const { [OT_AUDIT_KEY]: rawAudit, ...rest } = parsed
+  const { [OT_AUDIT_KEY]: rawAudit, [OT_OBSERVACIONES_KEY]: rawObs, ...rest } = parsed
+  const observacionesOT = typeof rawObs === 'string' ? rawObs : ''
   const fallbackIso =
     fallbackCreatedAt instanceof Date
       ? fallbackCreatedAt.toISOString()
@@ -152,6 +154,7 @@ export const extractOtEditAudit = (
       : fallbackIso
   return {
     cleanJson: rest,
+    observacionesOT,
     audit: {
       generacionOriginal,
       ediciones
@@ -163,10 +166,12 @@ export const appendOtEditAudit = (
   nextCleanJson: Record<string, any>,
   existingRawJson: unknown,
   existingCreatedAt: Date | string | null | undefined,
-  newEntry: Omit<OtEditLogEntry, 'numero'>
+  newEntry: Omit<OtEditLogEntry, 'numero'>,
+  observacionesOT?: string
 ): Record<string, any> => {
-  const { audit } = extractOtEditAudit(existingRawJson, existingCreatedAt)
-  const { [OT_AUDIT_KEY]: _ignored, ...sanitizedNext } = nextCleanJson
+  const { audit, observacionesOT: existingObs } = extractOtEditAudit(existingRawJson, existingCreatedAt)
+  const { [OT_AUDIT_KEY]: _ignoredAudit, [OT_OBSERVACIONES_KEY]: _ignoredObs, ...sanitizedNext } = nextCleanJson
+  const nextObservaciones = observacionesOT !== undefined ? observacionesOT : existingObs
   const nextNumero = audit.ediciones.length + 1
   const nextAudit: OtEditAuditMetadata = {
     generacionOriginal: audit.generacionOriginal,
@@ -186,6 +191,7 @@ export const appendOtEditAudit = (
   }
   return {
     ...sanitizedNext,
+    ...(nextObservaciones ? { [OT_OBSERVACIONES_KEY]: nextObservaciones } : {}),
     [OT_AUDIT_KEY]: nextAudit
   }
 }
