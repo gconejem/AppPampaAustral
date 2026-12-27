@@ -1,4 +1,9 @@
+export const OT_PDF_PAGE_MARGIN = '10mm'
 export const OT_PDF_BORDER_COLOR = '#C0C4CC'
+export const OT_PDF_DIVIDER_COLOR = '#D9DCE2'
+export const OT_PDF_SURFACE_BG = '#F5F6F8'
+export const OT_PDF_SUBTLE_BG = '#FAFBFC'
+export const OT_PDF_ACCENT_COLOR = '#0000A8'
 
 export const OT_NOMBRE_BY_CODIGO: Record<string, string> = {
   'R-12-03': 'Control de Compactación',
@@ -24,15 +29,33 @@ export const getOTDisplayName = (codigo?: string | null, fallback?: string | nul
   return 'Tipo de OT no definido'
 }
 
+export const OT_PDF_BASE_CSS = `
+        @page {
+          size: A4;
+          margin: ${OT_PDF_PAGE_MARGIN};
+        }
+        * {
+          box-sizing: border-box;
+        }
+        body {
+          font-family: Arial, Helvetica, sans-serif;
+          font-size: 9.5px;
+          line-height: 1.35;
+          color: #111111;
+          margin: 0;
+          padding: 0;
+        }
+`
+
 export const OT_PDF_HEADER_CSS = `
         .ot-header {
           display: flex;
           align-items: stretch;
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          margin-bottom: 8px;
+          margin-bottom: 12px;
           min-height: 82px;
           box-sizing: border-box;
-          font-family: Arial, sans-serif;
+          font-family: Arial, Helvetica, sans-serif;
         }
         .ot-header-logo {
           width: 22%;
@@ -119,6 +142,7 @@ export const OT_PDF_HEADER_CSS = `
 export interface RenderOTHeaderOptions {
   logoBase64: string
   otNumber: string
+  numberLabel?: string
   codigo: string
   titles: string[]
   subtitle?: string
@@ -131,6 +155,7 @@ export interface RenderOTHeaderOptions {
 export const renderOTHeaderHTML = ({
   logoBase64,
   otNumber,
+  numberLabel = 'OT Nº',
   codigo,
   titles,
   subtitle,
@@ -160,7 +185,7 @@ export const renderOTHeaderHTML = ({
           ${refHtml}
         </div>
         <div class="ot-header-meta">
-          <div class="ot-header-number">OT Nº ${otNumber}</div>
+          <div class="ot-header-number">${numberLabel} ${otNumber}</div>
           <div class="ot-header-meta-line">Código: ${codigo}</div>
           <div class="ot-header-meta-line">Fecha de emisión:${fechaEmision ? ` ${fechaEmision}` : ''}</div>
           <div class="ot-header-meta-line">Fecha de aprobación:${fechaAprobacion ? ` ${fechaAprobacion}` : ''}</div>

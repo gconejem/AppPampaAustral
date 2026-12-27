@@ -3,19 +3,66 @@ import fs from 'fs'
 import puppeteer from 'puppeteer'
 import { prisma } from '@/lib/prisma'
 import { hasVisitComprobante } from '@/lib/visit-reception-rules'
+import {
+  OT_PDF_BASE_CSS,
+  OT_PDF_BORDER_COLOR,
+  OT_PDF_DIVIDER_COLOR,
+  OT_PDF_HEADER_CSS,
+  OT_PDF_PAGE_MARGIN,
+  OT_PDF_SURFACE_BG,
+  getOTDisplayName,
+  renderOTHeaderHTML
+} from '@/lib/ot-pdf-header'
 import { parseDateFromBackend } from '@/utils/dateUtils'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
+const formatUbicacionObra = (comuna?: string | null, region?: string | null): string => {
+    const parts: string[] = []
+    const comunaTrim = String(comuna || '').trim()
+    const regionTrim = String(region || '').trim()
+    if (comunaTrim) {
+        parts.push(/^comuna\b/i.test(comunaTrim) ? comunaTrim : `Comuna de ${comunaTrim}`)
+    }
+    if (regionTrim) {
+        parts.push(/^regi[oó]n\b/i.test(regionTrim) ? regionTrim : `Región de ${regionTrim}`)
+    }
+    return parts.join(' · ')
+}
+
+const formatEstadoOT = (estado?: string | null): string => {
+    const raw = String(estado || '').trim()
+    if (!raw) return 'Completado'
+    const clean = raw.replace(/_/g, ' ').toLowerCase()
+    return clean.charAt(0).toUpperCase() + clean.slice(1)
+}
+
+const resolveFirmaSrc = (acepVisita: Record<string, any>, comprobanteData: Record<string, any>): string => {
+    const raw =
+        acepVisita.firma ??
+        acepVisita.firma_persona_recibe ??
+        acepVisita.imagen_firma ??
+        acepVisita.signature ??
+        comprobanteData.firma ??
+        ''
+    const str = String(raw || '').trim()
+    if (!str) return ''
+    if (str.startsWith('data:image/') || str.startsWith('http://') || str.startsWith('https://')) {
+        return str
+    }
+    return ''
+}
+
 // Función para renderizar el HTML del PDF para Comprobante de Visita (R-12-47)
 function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
-    const comprobanteData = agenda.comprobanteVisitaJSON as any || {}
+    const comprobanteData = (agenda.comprobanteVisitaJSON as any) || {}
     const acepVisita = comprobanteData.ACEPVISITA || {}
 
     // Información del cliente y obra
     const cliente = agenda.cliente
     const obra = agenda.obra
+    const ubicacionObra = formatUbicacionObra(obra?.comuna, obra?.region)
 
     // Información del laboratorista (principal o primer usuario asignado)
     const laboratorista =
@@ -25,17 +72,22 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
     const horaLlegada = acepVisita.hora_llegada || agenda.horaLlegada || ''
     const horaSalida = acepVisita.hora_salida || agenda.horaSalida || ''
     const movilizacionRaw = String(acepVisita.movilizacion ?? agenda.movilizacion ?? '').trim().toLowerCase()
-    const movilizacionLabel = movilizacionRaw === 'si' || movilizacionRaw === 'sí' ? 'Si' : 'No'
+    const movilizacionLabel = movilizacionRaw === 'si' || movilizacionRaw === 'sí' ? 'Sí' : 'No'
     const kmRaw = acepVisita.kms_adicionales ?? acepVisita.km_adicionales ?? agenda.kmAdicionales
     const kmAdicionalesLabel = kmRaw !== undefined && kmRaw !== null && String(kmRaw).trim() !== '' ? String(kmRaw) : 'N/A'
 
-    // Fecha de la visita
+    // Persona que recibe y firma
+    const nombrePersonaRecibe = String(
+        acepVisita.nombre_persona_recibe ?? acepVisita.nombrePersonaRecibe ?? ''
+    ).trim()
+    const rutPersonaRecibe = String(acepVisita.rut_persona_recibe ?? acepVisita.rutPersonaRecibe ?? '').trim()
+    const firmaSrc = resolveFirmaSrc(acepVisita, comprobanteData)
+
+    // Fecha de la visita en formato DD/MM/AAAA
     const fechaVisita = agenda.fechaInicio ? parseDateFromBackend(agenda.fechaInicio) : new Date()
-    const fechaFormateada = fechaVisita.toLocaleDateString('es-CL', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric'
-    })
+    const fechaFormateada = `${String(fechaVisita.getDate()).padStart(2, '0')}/${String(
+        fechaVisita.getMonth() + 1
+    ).padStart(2, '0')}/${fechaVisita.getFullYear()}`
 
     // Información de las órdenes de trabajo
     const ordenesTrabajo = agenda.ordenesTrabajo || []
@@ -46,282 +98,222 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 10mm;
+        ${OT_PDF_BASE_CSS}
+        ${OT_PDF_HEADER_CSS}
+        .details-block {
+          margin-top: 4px;
+          margin-bottom: 16px;
         }
-        
-        body {
-          font-family: Arial, sans-serif;
+        .detail-row {
+          display: flex;
+          align-items: flex-start;
+          padding: 8px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+        }
+        .detail-label {
+          width: 110px;
+          font-weight: bold;
+          color: #111111;
+          flex-shrink: 0;
+        }
+        .detail-value {
+          flex: 1;
+          color: #1A1A1A;
+        }
+        .detail-subvalue {
           font-size: 9px;
-          line-height: 1.2;
-          margin: 0;
-          padding: 0;
+          color: #555555;
+          margin-top: 2px;
         }
-        
-        .header {
-          display: flex;
-          align-items: stretch;
-          border: 1px solid #000;
-          margin-bottom: 2px;
-          min-height: 60px;
-        }
-        
-        .logo-section {
-          width: 120px;
-          text-align: center;
-          border-right: 1px solid #000;
-          padding: 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-          align-items: center;
-        }
-        
-        .logo {
-          width: 80px;
-          height: auto;
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 10px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .title {
-          font-weight: bold;
-          font-size: 16px;
-          margin-bottom: 5px;
-        }
-        
-        .subtitle {
-          font-size: 12px;
-          margin-bottom: 5px;
-        }
-        
-        .method {
-          font-size: 10px;
-          font-style: italic;
-        }
-        
-        .document-info {
-          width: 140px;
-          border-left: 1px solid #000;
-          padding: 5px;
-          font-size: 8px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .info-row {
-          margin-bottom: 2px;
-        }
-        
-        .info-label {
-          font-weight: bold;
-        }
-        
-        .section {
-          border: 1px solid #000;
-          margin-bottom: 2px;
-          padding: 5px;
-        }
-        
-        .section-title {
-          font-weight: bold;
-          margin-bottom: 3px;
-        }
-        
-        .field-row {
-          display: flex;
-          margin-bottom: 2px;
-        }
-        
-        .field-label {
-          width: 80px;
-          font-weight: bold;
-        }
-        
-        .field-value {
-          flex: 1;
-          border-bottom: 1px solid #000;
-          min-height: 12px;
-          padding-left: 5px;
-        }
-        
-        .field-row-inline {
-          display: flex;
-          margin-bottom: 2px;
-        }
-        
-        .field-inline {
+        .detail-grid-3 {
           display: flex;
           align-items: center;
-          margin-right: 20px;
+          padding: 8px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
-        
-        .field-inline-label {
+        .detail-grid-col {
+          flex: 1;
+          display: flex;
+          align-items: baseline;
+          gap: 8px;
+        }
+        .detail-grid-label {
           font-weight: bold;
-          margin-right: 5px;
+          color: #111111;
         }
-        
-        .field-inline-value {
-          border-bottom: 1px solid #000;
-          min-width: 60px;
-          min-height: 12px;
-          padding-left: 5px;
+        .detail-grid-value {
+          color: #1A1A1A;
         }
-        
         .table {
           width: 100%;
           border-collapse: collapse;
-          margin-top: 5px;
+          margin-top: 12px;
         }
-        
         .table th,
         .table td {
-          border: 1px solid #000;
-          padding: 3px;
-          text-align: left;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
+          padding: 8px 10px;
+          font-size: 9.5px;
+          vertical-align: middle;
         }
-        
         .table th {
-          background-color: #f0f0f0;
+          background-color: ${OT_PDF_SURFACE_BG};
           font-weight: bold;
+          color: #111111;
           text-align: center;
         }
-        
-        .table td {
-          text-align: center;
-        }
-        
+        .table th:nth-child(2),
+        .table th:nth-child(5),
         .table td:nth-child(2),
         .table td:nth-child(5) {
           text-align: left;
         }
-        
-        .company-name {
-          font-weight: bold;
-          margin-bottom: 2px;
+        .table td:nth-child(1),
+        .table td:nth-child(3),
+        .table td:nth-child(4) {
           text-align: center;
         }
-        
-        .company-subtitle {
-          font-size: 8px;
+        .signature-section {
+          margin-top: 42px;
+          width: 260px;
+        }
+        .signature-box {
+          height: 62px;
+          display: flex;
+          align-items: flex-end;
+          justify-content: center;
+          padding-bottom: 6px;
+        }
+        .signature-img {
+          max-width: 220px;
+          max-height: 56px;
+          object-fit: contain;
+        }
+        .signature-line {
+          border-top: 1px solid #8A8F99;
+          padding-top: 6px;
           text-align: center;
+          font-size: 9.5px;
+          color: #1A1A1A;
+          margin-bottom: 10px;
+        }
+        .signature-meta-row {
+          display: flex;
+          margin-bottom: 4px;
+          font-size: 9.5px;
+        }
+        .signature-meta-label {
+          width: 68px;
+          font-weight: bold;
+          color: #111111;
+          flex-shrink: 0;
+        }
+        .signature-meta-value {
+          flex: 1;
+          color: #1A1A1A;
         }
       </style>
     </head>
     <body>
       <!-- Header -->
-      <div class="header">
-        <div class="logo-section">
-          <img src="${logoBase64}" alt="Logo" class="logo">
-          <div class="company-name">PAMPAUSTRAL Ltda.</div>
-          <div class="company-subtitle">Laboratorio Oficial Acreditado INN - CHILE</div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        numberLabel: 'Visita N°',
+        otNumber: String(agenda.id),
+        codigo: 'R-12-47',
+        titles: ['ACEPTACIÓN VISITA TERRENO'],
+        fechaEmision: '',
+        fechaAprobacion: '',
+        revision: '2'
+      })}
+
+      <!-- Información de la Visita -->
+      <div class="details-block">
+        <div class="detail-row">
+          <div class="detail-label">Cliente:</div>
+          <div class="detail-value">${cliente?.rut || ''} - ${cliente?.nombreCliente || ''}</div>
         </div>
-        
-        <div class="title-section">
-          <div class="title">ACEPTACIÓN VISITA TERRENO</div>
-        </div>
-        
-        <div class="document-info">
-          <div class="info-row">
-            <span class="info-label">R-12-47</span>
-          </div>
-          <div class="info-row">
-            <span class="info-label">Autor:</span> Katherine Rivas Castillo
-          </div>
-          <div class="info-row">
-            <span class="info-label">Aprobado por:</span> Juan Salas Sepúlveda
-          </div>
-          <div class="info-row">
-            <span class="info-label">Fecha Aprobación:</span> 04-08-2022
-          </div>
-          <div class="info-row">
-            <span class="info-label">Versión:</span> 2
+        <div class="detail-row">
+          <div class="detail-label">Obra:</div>
+          <div class="detail-value">
+            <div>${obra?.numeroObra || ''} - ${obra?.nombreObra || ''}</div>
+            ${ubicacionObra ? `<div class="detail-subvalue">${ubicacionObra}</div>` : ''}
           </div>
         </div>
-      </div>
-      
-      <!-- Información del Cliente y Obra -->
-      <div class="section">
-        <div class="field-row">
-          <div class="field-label">Cliente:</div>
-          <div class="field-value">${cliente?.rut || ''} - ${cliente?.nombreCliente || ''}</div>
+        <div class="detail-row">
+          <div class="detail-label">Laboratorista:</div>
+          <div class="detail-value">${laboratorista}</div>
         </div>
-        <div class="field-row">
-          <div class="field-label">Obra:</div>
-          <div class="field-value">${obra?.numeroObra || ''} - ${obra?.nombreObra || ''}</div>
-        </div>
-      </div>
-      
-      <!-- Detalles de la Visita -->
-      <div class="section">
-        <div class="field-row-inline">
-          <div class="field-inline">
-            <span class="field-inline-label">Laboratorista</span>
-            <div class="field-inline-value">${laboratorista}</div>
+        <div class="detail-grid-3">
+          <div class="detail-grid-col">
+            <span class="detail-grid-label">Fecha:</span>
+            <span class="detail-grid-value">${fechaFormateada}</span>
           </div>
-          <div class="field-inline">
-            <span class="field-inline-label">Fecha:</span>
-            <div class="field-inline-value">${fechaFormateada}</div>
+          <div class="detail-grid-col">
+            <span class="detail-grid-label">Hora llegada:</span>
+            <span class="detail-grid-value">${horaLlegada}</span>
           </div>
-          <div class="field-inline">
-            <span class="field-inline-label">Hora llegada:</span>
-            <div class="field-inline-value">${horaLlegada}</div>
+          <div class="detail-grid-col">
+            <span class="detail-grid-label">Hora salida:</span>
+            <span class="detail-grid-value">${horaSalida}</span>
           </div>
         </div>
-        <div class="field-row-inline">
-          <div class="field-inline">
-            <span class="field-inline-label">Hora Salida:</span>
-            <div class="field-inline-value">${horaSalida}</div>
+        <div class="detail-grid-3">
+          <div class="detail-grid-col">
+            <span class="detail-grid-label">Movilización:</span>
+            <span class="detail-grid-value">${movilizacionLabel}</span>
           </div>
-          <div class="field-inline">
-            <span class="field-inline-label">Movilización:</span>
-            <div class="field-inline-value">${movilizacionLabel}</div>
+          <div class="detail-grid-col">
+            <span class="detail-grid-label">Km adicionales:</span>
+            <span class="detail-grid-value">${kmAdicionalesLabel}</span>
           </div>
-          <div class="field-inline">
-            <span class="field-inline-label">Km. Adicionales:</span>
-            <div class="field-inline-value">${kmAdicionalesLabel}</div>
-          </div>
+          <div class="detail-grid-col"></div>
         </div>
       </div>
-      
+
       <!-- Tabla de Órdenes de Trabajo -->
-      <div class="section">
-        <table class="table">
-          <thead>
+      <table class="table">
+        <thead>
+          <tr>
+            <th style="width: 13%;">N° OT</th>
+            <th style="width: 35%;">Descripción</th>
+            <th style="width: 14%;">Tipo</th>
+            <th style="width: 16%;">Estado</th>
+            <th style="width: 22%;">Observaciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${ordenesTrabajo.map((ot: any) => {
+            const numeroOT = ot.numeroCorrelativo != null ? String(ot.numeroCorrelativo).padStart(6, '0') : ot.clave || ot.id
+            const descripcionOT = getOTDisplayName(ot.tipoOT?.codigo, ot.tipoOT?.descripcion || ot.tipoOT?.codigo)
+            const estadoOT = formatEstadoOT(ot.estadoOT?.estado || ot.estado)
+            return `
             <tr>
-              <th>N° OT</th>
-              <th>Descripción</th>
-              <th>Tipo</th>
-              <th>Estado</th>
-              <th>Observaciones</th>
+              <td>${numeroOT}</td>
+              <td>${descripcionOT}</td>
+              <td>Digital</td>
+              <td>${estadoOT}</td>
+              <td>Sin Obs.</td>
             </tr>
-          </thead>
-          <tbody>
-            ${ordenesTrabajo.map((ot: any) => {
-              const numeroOT = ot.numeroCorrelativo != null ? String(ot.numeroCorrelativo).padStart(6, '0') : ot.clave || ot.id
-              const descripcionOT = ot.tipoOT?.descripcion || ot.tipoOT?.codigo || ''
-              const estadoOT = ot.estadoOT?.estado || ot.estado || 'Completado'
-              return `
-              <tr>
-                <td>${numeroOT}</td>
-                <td>${descripcionOT}</td>
-                <td>Digital</td>
-                <td>${estadoOT}</td>
-                <td>Sin Obs.</td>
-              </tr>
-            `
-            }).join('')}
-          </tbody>
-        </table>
+          `
+          }).join('')}
+        </tbody>
+      </table>
+
+      <!-- Firma de quien recibe -->
+      <div class="signature-section">
+        <div class="signature-box">
+          ${firmaSrc ? `<img src="${firmaSrc}" alt="Firma de quien recibe" class="signature-img">` : ''}
+        </div>
+        <div class="signature-line">Firma de quien recibe</div>
+        <div class="signature-meta-row">
+          <div class="signature-meta-label">Nombre:</div>
+          <div class="signature-meta-value">${nombrePersonaRecibe}</div>
+        </div>
+        <div class="signature-meta-row">
+          <div class="signature-meta-label">RUT:</div>
+          <div class="signature-meta-value">${rutPersonaRecibe}</div>
+        </div>
       </div>
     </body>
     </html>
@@ -393,7 +385,12 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
         const pdfBuffer = await page.pdf({
             format: 'A4',
-            margin: { top: '5mm', right: '5mm', bottom: '5mm', left: '5mm' },
+            margin: {
+                top: OT_PDF_PAGE_MARGIN,
+                right: OT_PDF_PAGE_MARGIN,
+                bottom: OT_PDF_PAGE_MARGIN,
+                left: OT_PDF_PAGE_MARGIN
+            },
             printBackground: true,
             preferCSSPageSize: true
         })

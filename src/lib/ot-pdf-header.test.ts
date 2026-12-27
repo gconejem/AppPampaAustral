@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import {
+  OT_PDF_BASE_CSS,
   OT_PDF_BORDER_COLOR,
+  OT_PDF_DIVIDER_COLOR,
   OT_PDF_HEADER_CSS,
+  OT_PDF_PAGE_MARGIN,
+  OT_PDF_SURFACE_BG,
   getOTDisplayName,
   renderOTHeaderHTML
 } from './ot-pdf-header'
@@ -21,10 +25,14 @@ const run = () => {
   assert.equal(getOTDisplayName('DESCONOCIDO', 'Personalizado'), 'Personalizado')
   assert.equal(getOTDisplayName(null, null), 'Tipo de OT no definido')
 
-  // 2. Verificar CSS con líneas en gris y sin bordes negros
+  // 2. Verificar CSS base y encabezado con márgenes 10mm, líneas en gris y sin bordes negros
+  assert.ok(OT_PDF_BASE_CSS.includes(`margin: ${OT_PDF_PAGE_MARGIN};`))
+  assert.equal(OT_PDF_DIVIDER_COLOR, '#D9DCE2')
+  assert.equal(OT_PDF_SURFACE_BG, '#F5F6F8')
   assert.ok(OT_PDF_HEADER_CSS.includes(`border: 1px solid ${OT_PDF_BORDER_COLOR};`))
   assert.ok(OT_PDF_HEADER_CSS.includes(`border-right: 1px solid ${OT_PDF_BORDER_COLOR};`))
   assert.ok(OT_PDF_HEADER_CSS.includes(`border-left: 1px solid ${OT_PDF_BORDER_COLOR};`))
+  assert.ok(OT_PDF_HEADER_CSS.includes('margin-bottom: 12px;'))
   assert.ok(!OT_PDF_HEADER_CSS.includes('#000;'))
 
   // 3. Verificar HTML con logo base64, leyenda, OT Nº y fechas vacías por defecto
@@ -57,6 +65,23 @@ const run = () => {
   })
   assert.ok(htmlFallback.includes('<div class="ot-header-logo-fallback">PAMPA AUSTRAL</div>'))
   assert.ok(!htmlFallback.includes('<img'))
+
+  // 5. Verificar soporte de Visita N° para Aceptación Visita Terreno (R-12-47)
+  const htmlVisita = renderOTHeaderHTML({
+    logoBase64: 'data:image/png;base64,BBBB',
+    numberLabel: 'Visita N°',
+    otNumber: '261',
+    codigo: 'R-12-47',
+    titles: ['ACEPTACIÓN VISITA TERRENO'],
+    fechaEmision: '',
+    fechaAprobacion: '',
+    revision: '2'
+  })
+  assert.ok(htmlVisita.includes('<div class="ot-header-number">Visita N° 261</div>'))
+  assert.ok(htmlVisita.includes('Código: R-12-47'))
+  assert.ok(htmlVisita.includes('<div class="ot-header-meta-line">Fecha de emisión:</div>'))
+  assert.ok(htmlVisita.includes('<div class="ot-header-meta-line">Fecha de aprobación:</div>'))
+  assert.ok(htmlVisita.includes('<div class="ot-header-meta-line">Revisión: 2</div>'))
 
   console.log('ot-pdf-header.test.ts: ALL PASSED')
 }

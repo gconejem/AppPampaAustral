@@ -6,7 +6,18 @@ import { prisma } from '@/lib/prisma'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 import { parseDateFromBackend } from '@/utils/dateUtils'
-import { OT_PDF_BORDER_COLOR, OT_PDF_HEADER_CSS, getOTDisplayName, renderOTHeaderHTML } from '@/lib/ot-pdf-header'
+import {
+  OT_PDF_ACCENT_COLOR,
+  OT_PDF_BASE_CSS,
+  OT_PDF_BORDER_COLOR,
+  OT_PDF_DIVIDER_COLOR,
+  OT_PDF_HEADER_CSS,
+  OT_PDF_PAGE_MARGIN,
+  OT_PDF_SUBTLE_BG,
+  OT_PDF_SURFACE_BG,
+  getOTDisplayName,
+  renderOTHeaderHTML
+} from '@/lib/ot-pdf-header'
 
 const getOTNumber = (ot: any) => {
   if (ot.numeroCorrelativo != null) {
@@ -79,78 +90,58 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 10mm;
-        }
-        
-        body {
-          font-family: Arial, sans-serif;
-          font-size: 9px;
-          line-height: 1.2;
-          margin: 0;
-          padding: 0;
-        }
-        
+        ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        
-        
         .info-section {
-          border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 8px;
-          margin-bottom: 5px;
-          font-size: 9px;
+          margin-bottom: 12px;
+          font-size: 9.5px;
           line-height: 1.4;
         }
-        
         .info-line {
-          margin-bottom: 4px;
+          padding: 5px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          color: #1A1A1A;
         }
-        
         .info-line:last-child {
           margin-bottom: 0;
         }
-        
         .info-label {
           font-weight: bold;
+          color: #111111;
           display: inline;
         }
-        
         .info-two-column {
           display: flex;
           justify-content: space-between;
+          gap: 16px;
         }
-        
         .info-left, .info-right {
           flex: 1;
         }
-        
         .info-right {
           text-align: right;
         }
-        
         .data-table {
           width: 100%;
           border-collapse: collapse;
           margin-top: 10px;
         }
-        
         .data-table th,
         .data-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 3px 2px;
+          padding: 4px 3px;
           text-align: center;
-          font-size: 7px;
+          font-size: 7.5px;
           vertical-align: middle;
+          color: #1A1A1A;
         }
-        
         .data-table th {
-          background-color: #f0f0f0;
+          background-color: ${OT_PDF_SURFACE_BG};
+          color: #111111;
           font-weight: bold;
-          font-size: 7px;
-          line-height: 1.1;
+          font-size: 7.5px;
+          line-height: 1.15;
         }
-        
         .data-table td {
           max-width: 60px;
           word-wrap: break-word;
@@ -166,31 +157,30 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         .dr-bottom {
           padding: 3px 2px;
         }
-        
         .checklist {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 8px;
-          margin-top: 10px;
+          border-radius: 2px;
+          padding: 10px 12px;
+          margin-top: 12px;
         }
-        
         .checklist-title {
           font-weight: bold;
-          font-size: 11px;
+          font-size: 10.5px;
+          color: #111111;
           margin-bottom: 8px;
         }
-        
         .checklist-item {
           margin-bottom: 4px;
-          font-size: 8px;
-          line-height: 1.3;
+          font-size: 8.5px;
+          line-height: 1.35;
+          color: #1A1A1A;
         }
-        
         .checklist-question {
           display: inline;
         }
-        
         .checklist-answer {
           font-weight: bold;
+          color: #111111;
           margin-left: 5px;
         }
       </style>
@@ -370,59 +360,36 @@ function renderRetiroProbetasHTML(ot: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 10mm;
-        }
-        
-        body {
-          font-family: Arial, sans-serif;
-          font-size: 10px;
-          line-height: 1.3;
-          margin: 0;
-          padding: 0;
-        }
-        
+        ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        
         .info-section {
-          margin-bottom: 15px;
-          font-size: 10px;
-          line-height: 1.6;
+          margin-bottom: 14px;
+          font-size: 9.5px;
+          line-height: 1.45;
         }
-        
         .info-line {
-          margin-bottom: 8px;
-          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding-bottom: 3px;
+          padding: 7px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          color: #1A1A1A;
         }
-        
         .info-line:last-child {
-          border-bottom: none;
           margin-bottom: 0;
         }
-        
         .info-label {
           font-weight: bold;
+          color: #111111;
           display: inline;
         }
-        
         .info-row {
           display: flex;
-          margin-bottom: 8px;
+          gap: 16px;
+          padding: 7px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
-        
         .info-field {
           flex: 1;
-          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding-bottom: 3px;
-          margin-right: 20px;
+          color: #1A1A1A;
         }
-        
-        .info-field:last-child {
-          margin-right: 0;
-        }
-        
         .info-field-half {
           flex: 0.5;
         }
@@ -548,120 +515,94 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 8mm;
-        }
-        
-        body {
-          font-family: Arial, sans-serif;
-          font-size: 8px;
-          line-height: 1.2;
-          margin: 0;
-          padding: 0;
-        }
-        
+        ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        
         .info-section {
-          margin-bottom: 8px;
-          font-size: 8px;
+          margin-bottom: 10px;
+          font-size: 9px;
           line-height: 1.4;
         }
-        
         .info-line {
-          margin-bottom: 4px;
-          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding-bottom: 2px;
+          padding: 5px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          color: #1A1A1A;
         }
-        
         .info-line:last-child {
-          border-bottom: none;
           margin-bottom: 0;
         }
-        
         .info-label {
           font-weight: bold;
+          color: #111111;
           display: inline;
         }
-        
         .info-row {
           display: flex;
-          margin-bottom: 4px;
+          gap: 14px;
+          padding: 5px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
-        
         .info-field {
           flex: 1;
-          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding-bottom: 2px;
-          margin-right: 15px;
+          color: #1A1A1A;
         }
-        
-        .info-field:last-child {
-          margin-right: 0;
-        }
-        
         .info-field-narrow {
           flex: 0.6;
         }
-        
         .equipment-table {
           width: 100%;
           border-collapse: collapse;
-          margin: 8px 0;
-          font-size: 8px;
+          margin: 10px 0;
+          font-size: 8.5px;
         }
-        
         .equipment-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 4px 6px;
+          padding: 5px 6px;
           text-align: center;
+          color: #1A1A1A;
         }
-        
         .equipment-table .label {
           font-weight: bold;
-          background-color: #f0f0f0;
+          color: #111111;
+          background-color: ${OT_PDF_SURFACE_BG};
         }
-        
         .probetas-section {
           display: flex;
-          margin: 8px 0;
-          gap: 20px;
+          margin: 10px 0;
+          gap: 16px;
         }
-        
         .probetas-table {
           border-collapse: collapse;
-          font-size: 8px;
+          font-size: 8.5px;
         }
-        
         .probetas-table th,
         .probetas-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 4px 8px;
+          padding: 5px 8px;
           text-align: center;
+          color: #1A1A1A;
         }
-        
         .probetas-table th {
-          background-color: #f0f0f0;
+          background-color: ${OT_PDF_SURFACE_BG};
+          color: #111111;
           font-weight: bold;
         }
-        
         .observaciones-box {
           flex: 1;
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 8px;
+          border-radius: 2px;
+          padding: 8px 10px;
           min-height: 60px;
         }
-        
         .obs-title {
           font-weight: bold;
+          color: #111111;
           margin-bottom: 5px;
         }
-        
         .note-section {
           margin-top: 10px;
-          font-size: 7px;
-          line-height: 1.3;
+          font-size: 7.5px;
+          line-height: 1.35;
+          color: #555555;
         }
       </style>
     </head>
@@ -944,157 +885,123 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 8mm;
-        }
-        
-        body {
-          font-family: Arial, sans-serif;
-          font-size: 9px;
-          line-height: 1.2;
-          margin: 0;
-          padding: 0;
-        }
-        
+        ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        
         .info-section {
-          margin-bottom: 8px;
-          font-size: 9px;
+          margin-bottom: 10px;
+          font-size: 9.5px;
           line-height: 1.4;
         }
-        
         .info-line {
-          margin-bottom: 4px;
-          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding-bottom: 2px;
+          padding: 6px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          color: #1A1A1A;
         }
-        
         .info-line:last-child {
-          border-bottom: none;
           margin-bottom: 0;
         }
-        
         .info-label {
           font-weight: bold;
+          color: #111111;
           display: inline;
         }
-        
         .info-row {
           display: flex;
-          margin-bottom: 4px;
+          gap: 16px;
+          padding: 6px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
-        
         .info-field {
           flex: 1;
-          margin-right: 20px;
+          color: #1A1A1A;
         }
-        
-        .info-field:last-child {
-          margin-right: 0;
-        }
-        
         .muestras-title {
           font-weight: bold;
-          font-size: 14px;
-          margin: 15px 0 8px 0;
+          font-size: 10.5px;
+          color: #111111;
+          margin: 14px 0 6px 0;
         }
-        
         .muestras-table {
           width: 100%;
           border-collapse: collapse;
-          margin-bottom: 15px;
+          margin-bottom: 14px;
           font-size: 8px;
         }
-        
         .muestras-table th,
         .muestras-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 4px;
+          padding: 5px 4px;
           vertical-align: top;
+          color: #1A1A1A;
         }
-        
         .muestras-table th {
-          background-color: #f0f0f0;
+          background-color: ${OT_PDF_SURFACE_BG};
+          color: #111111;
           font-weight: bold;
           text-align: center;
         }
-        
         .muestra-row {
           page-break-inside: avoid;
         }
-        
         .numero-cell {
           width: 30px;
           text-align: center;
           font-weight: bold;
           vertical-align: middle;
         }
-        
         .tarjeta-cell {
           width: 80px;
         }
-        
         .area-cell {
           width: 60px;
         }
-        
         .ensayos-cell {
           width: 180px;
         }
-        
         .item-cell {
           width: 80px;
         }
-        
         .tipo-cell {
           width: 80px;
         }
-        
         .procedencia-cell {
           width: 120px;
         }
-        
         .sector-cell {
           width: 100px;
         }
-        
         .obs-cell {
           width: 120px;
         }
-        
         .field-label {
           font-weight: bold;
+          color: #111111;
           display: block;
           margin-bottom: 2px;
         }
-        
         .field-value {
           display: block;
         }
-        
         .ensayos-list {
           list-style: none;
           padding: 0;
           margin: 0;
         }
-        
         .ensayos-list li {
           margin-bottom: 2px;
-          font-size: 7px;
-          line-height: 1.1;
+          font-size: 7.5px;
+          line-height: 1.2;
         }
-        
         .observaciones-finales {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 8px;
-          margin-top: 10px;
-          min-height: 40px;
+          border-radius: 2px;
+          padding: 8px 10px;
+          margin-top: 12px;
+          min-height: 44px;
         }
-        
         .obs-title {
           font-weight: bold;
+          color: #111111;
           margin-bottom: 5px;
         }
       </style>
@@ -1248,169 +1155,134 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 8mm;
-        }
-        
-        body {
-          font-family: Arial, sans-serif;
-          font-size: 9px;
-          line-height: 1.2;
-          margin: 0;
-          padding: 0;
-        }
-        
+        ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        
         .info-section {
-          margin-bottom: 8px;
-          font-size: 9px;
+          margin-bottom: 10px;
+          font-size: 9.5px;
           line-height: 1.4;
         }
-        
         .info-line {
-          margin-bottom: 4px;
-          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding-bottom: 2px;
+          padding: 6px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          color: #1A1A1A;
         }
-        
         .info-line:last-child {
-          border-bottom: none;
           margin-bottom: 0;
         }
-        
         .info-label {
           font-weight: bold;
+          color: #111111;
           display: inline;
         }
-        
         .info-row {
           display: flex;
-          margin-bottom: 4px;
+          gap: 16px;
+          padding: 6px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
-        
         .info-field {
           flex: 1;
-          margin-right: 20px;
+          color: #1A1A1A;
         }
-        
-        .info-field:last-child {
-          margin-right: 0;
-        }
-        
         .info-field-small {
           flex: 0.6;
         }
-        
         .testigos-table {
           width: 100%;
           border-collapse: collapse;
-          margin: 10px 0;
-          font-size: 8px;
+          margin: 12px 0;
+          font-size: 8.5px;
         }
-        
         .testigos-table th,
         .testigos-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 4px;
+          padding: 5px 4px;
           vertical-align: top;
           text-align: center;
+          color: #1A1A1A;
         }
-        
         .testigos-table th {
-          background-color: #f0f0f0;
+          background-color: ${OT_PDF_SURFACE_BG};
+          color: #111111;
           font-weight: bold;
         }
-        
         .testigo-row {
           page-break-inside: avoid;
         }
-        
         .numero-col {
           width: 30px;
         }
-        
         .ubicacion-col {
           width: 80px;
         }
-        
         .fecha-col {
           width: 70px;
         }
-        
         .faja-col {
           width: 60px;
         }
-        
         .frente-col {
           width: 80px;
         }
-        
         .entre-col {
           width: 70px;
         }
-        
         .espesor-col {
           width: 60px;
         }
-        
         .obs-col {
           width: 80px;
         }
-        
         .additional-info {
           display: grid;
           grid-template-columns: repeat(2, 1fr);
-          gap: 20px;
-          margin: 15px 0;
-          font-size: 8px;
+          gap: 18px;
+          margin: 14px 0;
+          font-size: 8.5px;
         }
-        
         .info-grid {
           display: grid;
           grid-template-columns: auto 1fr;
           gap: 5px 10px;
           align-items: stretch;
         }
-        
         .grid-label {
           font-weight: bold;
+          color: #111111;
           text-align: right;
         }
-        
         .grid-value {
-          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           padding-bottom: 2px;
           min-height: 14px;
+          color: #1A1A1A;
         }
-        
         .informacion-section {
-          margin: 15px 0;
+          margin: 14px 0;
         }
-        
         .informacion-title {
           font-weight: bold;
-          margin-bottom: 10px;
+          font-size: 10.5px;
+          color: #111111;
+          margin-bottom: 8px;
         }
-        
         .tiempo-codigo-row {
           display: flex;
-          gap: 50px;
-          margin-bottom: 15px;
+          gap: 40px;
+          margin-bottom: 12px;
         }
-        
         .empty-box {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
+          border-radius: 2px;
           height: 80px;
-          margin: 15px 0;
+          margin: 12px 0;
         }
-        
         .legal-note {
-          font-size: 7px;
-          line-height: 1.2;
-          margin-top: 15px;
-          font-style: italic;
+          font-size: 7.5px;
+          line-height: 1.3;
+          margin-top: 12px;
+          color: #555555;
         }
       </style>
     </head>
@@ -1593,124 +1465,105 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 8mm;
-        }
-        
-        body {
-          font-family: Arial, sans-serif;
-          font-size: 9px;
-          line-height: 1.2;
-          margin: 0;
-          padding: 0;
-        }
-        
+        ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        
         .references {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 5px;
-          margin-bottom: 5px;
+          border-radius: 2px;
+          background-color: ${OT_PDF_SUBTLE_BG};
+          padding: 7px 10px;
+          margin-bottom: 10px;
           font-size: 8px;
+          color: #444444;
         }
-        
         .ref-title {
           font-weight: bold;
+          color: #111111;
           margin-bottom: 3px;
         }
-        
         .info-section {
-          margin-bottom: 8px;
-          font-size: 9px;
+          margin-bottom: 10px;
+          font-size: 9.5px;
           line-height: 1.4;
         }
-        
         .info-line {
-          margin-bottom: 4px;
+          padding: 5px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          color: #1A1A1A;
         }
-        
         .info-label {
           font-weight: bold;
+          color: #111111;
           display: inline;
         }
-        
         .info-row {
           display: flex;
-          margin-bottom: 4px;
+          gap: 16px;
+          padding: 5px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
-        
         .info-field {
           flex: 1;
-          margin-right: 20px;
+          color: #1A1A1A;
         }
-        
-        .info-field:last-child {
-          margin-right: 0;
-        }
-        
         .info-field-small {
           flex: 0.6;
         }
-        
         .ensayos-section {
           display: flex;
-          gap: 30px;
+          gap: 24px;
           margin: 10px 0;
           font-size: 9px;
+          color: #1A1A1A;
         }
-        
         .ensayo-item {
           display: flex;
-          align-items: stretch;
-          gap: 5px;
+          align-items: center;
+          gap: 6px;
         }
-        
         .checkbox {
           width: 12px;
           height: 12px;
           border: 1px solid ${OT_PDF_BORDER_COLOR};
+          border-radius: 2px;
           display: inline-block;
           text-align: center;
           line-height: 10px;
           font-size: 8px;
         }
-        
         .checked {
-          background-color: #000;
-          color: white;
+          background-color: ${OT_PDF_ACCENT_COLOR};
+          border-color: ${OT_PDF_ACCENT_COLOR};
+          color: #FFFFFF;
         }
-        
         .muestras-title {
           font-weight: bold;
-          font-size: 12px;
-          margin: 15px 0 8px 0;
+          font-size: 10.5px;
+          color: #111111;
+          margin: 14px 0 6px 0;
         }
-        
         .muestras-table {
           width: 100%;
           border-collapse: collapse;
-          margin-bottom: 15px;
-          font-size: 7px;
+          margin-bottom: 14px;
+          font-size: 7.5px;
         }
-        
         .muestras-table th,
         .muestras-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 3px;
+          padding: 4px 3px;
           vertical-align: top;
           text-align: center;
+          color: #1A1A1A;
         }
-        
         .muestras-table th {
-          background-color: #f0f0f0;
+          background-color: ${OT_PDF_SURFACE_BG};
+          color: #111111;
           font-weight: bold;
         }
-        
         .muestra-row {
           page-break-inside: avoid;
         }
-        
         .num-col { width: 25px; }
         .tarjeta-col { width: 60px; }
         .tipo-ligante-col { width: 80px; }
@@ -1723,16 +1576,16 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
         .proposito-col { width: 80px; }
         .cantidad-col { width: 70px; }
         .obs-col { width: 80px; }
-        
         .observaciones-finales {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 8px;
-          margin-top: 10px;
+          border-radius: 2px;
+          padding: 8px 10px;
+          margin-top: 12px;
           min-height: 60px;
         }
-        
         .obs-title {
           font-weight: bold;
+          color: #111111;
           margin-bottom: 5px;
         }
       </style>
@@ -1891,108 +1744,87 @@ function renderOrdenTrabajoGeneralHTML(ot: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 8mm;
-        }
-        
-        body {
-          font-family: Arial, sans-serif;
-          font-size: 10px;
-          line-height: 1.3;
-          margin: 0;
-          padding: 0;
-        }
-        
+        ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        
         .info-section {
-          margin-bottom: 10px;
-          font-size: 10px;
+          margin-bottom: 12px;
+          font-size: 9.5px;
           line-height: 1.4;
         }
-        
         .info-line {
-          margin-bottom: 5px;
+          padding: 6px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          color: #1A1A1A;
         }
-        
         .info-label {
           font-weight: bold;
+          color: #111111;
           display: inline;
         }
-        
         .info-row {
           display: flex;
-          margin-bottom: 5px;
+          gap: 20px;
+          padding: 6px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
-        
         .info-field {
           flex: 1;
-          margin-right: 30px;
+          color: #1A1A1A;
         }
-        
-        .info-field:last-child {
-          margin-right: 0;
-        }
-        
         .muestras-title {
           font-weight: bold;
-          font-size: 14px;
-          margin: 20px 0 10px 0;
+          font-size: 10.5px;
+          color: #111111;
+          margin: 14px 0 6px 0;
         }
-        
         .muestras-table {
           width: 100%;
           border-collapse: collapse;
-          margin-bottom: 20px;
+          margin-bottom: 16px;
           font-size: 9px;
         }
-        
         .muestras-table th,
         .muestras-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 8px;
+          padding: 7px 8px;
           vertical-align: top;
+          color: #1A1A1A;
         }
-        
         .muestras-table th {
-          background-color: #f0f0f0;
+          background-color: ${OT_PDF_SURFACE_BG};
+          color: #111111;
           font-weight: bold;
           text-align: center;
         }
-        
         .muestra-row {
           page-break-inside: avoid;
         }
-        
         .numero-col {
-          width: 30px;
+          width: 34px;
           text-align: center;
         }
-        
         .servicio-col {
           width: 60%;
         }
-        
         .observaciones-col {
           width: 40%;
         }
-        
         .observaciones-finales {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 10px;
-          margin-top: 20px;
-          min-height: 100px;
+          border-radius: 2px;
+          padding: 10px 12px;
+          margin-top: 14px;
+          min-height: 90px;
         }
-        
         .obs-title {
           font-weight: bold;
-          margin-bottom: 8px;
+          color: #111111;
+          margin-bottom: 6px;
         }
-        
         .obs-content {
           white-space: pre-line;
           line-height: 1.4;
+          color: #1A1A1A;
         }
       </style>
     </head>
@@ -2087,26 +1919,13 @@ function renderGenericOTHTML(ot: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 8mm;
-        }
-        
-        body { 
-          font-family: Arial, sans-serif; 
-          font-size: 10px;
-          line-height: 1.3;
-          margin: 0;
-          padding: 0;
-        }
-        
+        ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        
-        .info-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 20px; }
-        .info-item { padding: 10px; border: 1px solid ${OT_PDF_BORDER_COLOR}; }
-        .label { font-weight: bold; }
-        .json-data { margin-top: 20px; padding: 15px; background-color: #f5f5f5; border-radius: 5px; }
-        .json-content { white-space: pre-wrap; font-family: monospace; font-size: 10px; }
+        .info-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 16px; }
+        .info-item { padding: 8px 10px; border: 1px solid ${OT_PDF_BORDER_COLOR}; border-radius: 2px; color: #1A1A1A; }
+        .label { font-weight: bold; color: #111111; margin-bottom: 2px; }
+        .json-data { margin-top: 14px; padding: 10px 12px; background-color: ${OT_PDF_SUBTLE_BG}; border: 1px solid ${OT_PDF_BORDER_COLOR}; border-radius: 2px; }
+        .json-content { white-space: pre-wrap; font-family: monospace; font-size: 9px; color: #1A1A1A; }
       </style>
     </head>
     <body>
@@ -2187,89 +2006,71 @@ function renderCancelacionVisitaHTML(ot: any, logoBase64: string) {
     <head>
       <meta charset="UTF-8">
       <style>
-        @page {
-          size: A4;
-          margin: 15mm;
-        }
-        
-        body {
-          font-family: Arial, sans-serif;
-          font-size: 10px;
-          line-height: 1.3;
-          margin: 0;
-          padding: 0;
-          color: #000;
-        }
-        
+        ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        
         .client-info {
-          border: 1px solid ${OT_PDF_BORDER_COLOR};
-          margin-bottom: 10px;
-          padding: 8px;
+          margin-bottom: 6px;
         }
-        
         .client-row {
           display: flex;
-          margin-bottom: 8px;
+          padding: 7px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          color: #1A1A1A;
         }
-        
         .client-row strong {
           display: inline-block;
-          width: 80px;
-          margin-right: 10px;
+          width: 110px;
+          color: #111111;
+          flex-shrink: 0;
         }
-        
         .work-info {
           display: flex;
-          margin-bottom: 15px;
+          gap: 20px;
+          padding: 7px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          margin-bottom: 6px;
         }
-        
-        .work-left {
-          flex: 1;
-          margin-right: 20px;
-        }
-        
+        .work-left,
         .work-right {
           flex: 1;
         }
-        
         .work-row {
           display: flex;
-          margin-bottom: 8px;
+          color: #1A1A1A;
         }
-        
         .work-row strong {
           display: inline-block;
-          width: 100px;
-          margin-right: 10px;
+          width: 110px;
+          color: #111111;
+          flex-shrink: 0;
         }
-        
         .motivo-section {
-          margin-top: 20px;
+          margin-top: 4px;
         }
-        
         .motivo-row {
           display: flex;
-          margin-bottom: 10px;
+          padding: 7px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           align-items: flex-start;
+          color: #1A1A1A;
         }
-        
         .motivo-row strong {
           display: inline-block;
           width: 150px;
-          margin-right: 10px;
+          color: #111111;
+          flex-shrink: 0;
         }
-        
         .observaciones-section {
-          margin-top: 15px;
+          margin-top: 14px;
+          color: #111111;
         }
-        
         .observaciones-content {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 8px;
-          min-height: 60px;
-          margin-top: 5px;
+          border-radius: 2px;
+          padding: 10px 12px;
+          min-height: 70px;
+          margin-top: 6px;
+          color: #1A1A1A;
         }
       </style>
     </head>
@@ -2412,7 +2213,12 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
     const pdfBuffer = await page.pdf({
       format: 'A4',
-      margin: { top: '5mm', right: '5mm', bottom: '5mm', left: '5mm' },
+      margin: {
+        top: OT_PDF_PAGE_MARGIN,
+        right: OT_PDF_PAGE_MARGIN,
+        bottom: OT_PDF_PAGE_MARGIN,
+        left: OT_PDF_PAGE_MARGIN
+      },
       printBackground: true,
       preferCSSPageSize: true
     })
