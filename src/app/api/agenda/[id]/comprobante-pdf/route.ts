@@ -4,6 +4,10 @@ import puppeteer from 'puppeteer'
 import { prisma } from '@/lib/prisma'
 import { hasVisitComprobante } from '@/lib/visit-reception-rules'
 import {
+  extractComprobanteOtStatusSnapshot,
+  resolveComprobanteOtEstado
+} from '@/lib/comprobante-visita-ot-status'
+import {
   OT_PDF_BASE_CSS,
   OT_PDF_BORDER_COLOR,
   OT_PDF_DIVIDER_COLOR,
@@ -31,13 +35,6 @@ const formatUbicacionObra = (comuna?: string | null, region?: string | null): st
     return parts.join(' · ')
 }
 
-const formatEstadoOT = (estado?: string | null): string => {
-    const raw = String(estado || '').trim()
-    if (!raw) return 'Completado'
-    const clean = raw.replace(/_/g, ' ').toLowerCase()
-    return clean.charAt(0).toUpperCase() + clean.slice(1)
-}
-
 const resolveFirmaSrc = (acepVisita: Record<string, any>, comprobanteData: Record<string, any>): string => {
     const raw =
         acepVisita.firma ??
@@ -58,6 +55,7 @@ const resolveFirmaSrc = (acepVisita: Record<string, any>, comprobanteData: Recor
 function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
     const comprobanteData = (agenda.comprobanteVisitaJSON as any) || {}
     const acepVisita = comprobanteData.ACEPVISITA || {}
+    const estadoOtsSnapshot = extractComprobanteOtStatusSnapshot(comprobanteData)
 
     // Información del cliente y obra
     const cliente = agenda.cliente
@@ -286,7 +284,7 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
           ${ordenesTrabajo.map((ot: any) => {
             const numeroOT = ot.numeroCorrelativo != null ? String(ot.numeroCorrelativo).padStart(6, '0') : ot.clave || ot.id
             const descripcionOT = getOTDisplayName(ot.tipoOT?.codigo, ot.tipoOT?.descripcion || ot.tipoOT?.codigo)
-            const estadoOT = formatEstadoOT(ot.estadoOT?.estado || ot.estado)
+            const estadoOT = resolveComprobanteOtEstado(ot, estadoOtsSnapshot)
             return `
             <tr>
               <td>${numeroOT}</td>

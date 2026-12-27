@@ -3,6 +3,11 @@ import { GET as getOrdenTrabajoPdf } from '@/app/api/ot/[id]/pdf/route'
 import { sendEmail } from '@/lib/email-simple'
 import { getServiceCompletionEmailTemplate } from '@/lib/email-templates'
 import { prisma } from '@/lib/prisma'
+import {
+  COMPROBANTE_OT_SNAPSHOT_KEY,
+  buildComprobanteOtStatusSnapshot,
+  extractComprobanteOtStatusSnapshot
+} from '@/lib/comprobante-visita-ot-status'
 
 type EmailNotification = {
   status: 'sending' | 'sent' | 'failed'
@@ -79,6 +84,29 @@ export const sendVisitCompletionEmail = async (agendaId: number) => {
     if (Number.isFinite(elapsed) && elapsed < 15 * 60 * 1000) return
   }
   const recipient = process.env.VISIT_COMPLETION_EMAIL_RECIPIENT || QA_RECIPIENT
+  // Congelar snapshot de estados App Terreno antes de generar el PDF adjunto al cliente
+  if (!extractComprobanteOtStatusSnapshot(agenda.comprobanteVisitaJSON)) {
+    const allAgendaOts = await prisma.ordenTrabajo.findMany({
+      where: { agendaId },
+      select: { id: true, clave: true, estado: true, jsonOT: true, estadoOT: { select: { estado: true } } }
+    })
+    const snapshot = buildComprobanteOtStatusSnapshot(allAgendaOts)
+    if (Object.keys(snapshot).length > 0) {
+      const currentComprobante =
+        agenda.comprobanteVisitaJSON && typeof agenda.comprobanteVisitaJSON === 'object'
+          ? (agenda.comprobanteVisitaJSON as Record<string, any>)
+          : {}
+      await prisma.agenda.update({
+        where: { id: agendaId },
+        data: {
+          comprobanteVisitaJSON: {
+            ...currentComprobante,
+            [COMPROBANTE_OT_SNAPSHOT_KEY]: snapshot
+          }
+        }
+      })
+    }
+  }
   await updateNotification(agendaId, { status: 'sending', recipient, startedAt: new Date().toISOString() })
   try {
     const attachments: Array<{

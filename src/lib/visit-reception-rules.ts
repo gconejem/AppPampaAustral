@@ -157,7 +157,8 @@ const COMPROBANTE_METADATA_ONLY_KEYS = new Set([
   'historialCambiosEstado',
   'historialCorreccionesVisita',
   'notificacionEmail',
-  'cargosHabilitadosParaMinuta'
+  'cargosHabilitadosParaMinuta',
+  'estadoOtsAppTerreno'
 ])
 
 export const hasVisitComprobante = (comprobanteVisitaJSON: unknown): boolean => {

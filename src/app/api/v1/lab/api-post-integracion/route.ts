@@ -4,6 +4,11 @@ import { prisma } from '@/lib/prisma'
 import { normalizeOrdenTrabajoTarjetas } from '@/lib/orden-trabajo-tarjetas'
 import { queueVisitCompletionEmail } from '@/lib/visit-email'
 import { resolveComprobanteAgendaEstado, syncAgendasSuspensionEstado } from '@/lib/visit-suspension-sync'
+import {
+  COMPROBANTE_OT_SNAPSHOT_KEY,
+  buildComprobanteOtStatusSnapshot,
+  extractComprobanteOtStatusSnapshot
+} from '@/lib/comprobante-visita-ot-status'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -452,6 +457,17 @@ export async function POST(request: Request) {
           const estadoComprobante = hasComprobante
             ? await resolveComprobanteAgendaEstado(agendaId, agendaAnterior?.estado)
             : undefined
+          const snapshotExistente = extractComprobanteOtStatusSnapshot(comprobanteAnterior)
+          const estadoOtsAppTerreno =
+            snapshotExistente ||
+            (hasComprobante
+              ? buildComprobanteOtStatusSnapshot(
+                  await prisma.ordenTrabajo.findMany({
+                    where: { agendaId },
+                    select: { id: true, clave: true, estado: true, jsonOT: true, estadoOT: { select: { estado: true } } }
+                  })
+                )
+              : null)
           const agenda = await prisma.agenda.update({
             where: { id: agendaId },
             data: {
@@ -468,6 +484,9 @@ export async function POST(request: Request) {
               // Guardamos siempre el JSON para trazabilidad preservando auditoría y notificación previas
               comprobanteVisitaJSON: {
                 ...item,
+                ...(estadoOtsAppTerreno && Object.keys(estadoOtsAppTerreno).length > 0
+                  ? { [COMPROBANTE_OT_SNAPSHOT_KEY]: estadoOtsAppTerreno }
+                  : {}),
                 ...(comprobanteAnterior.notificacionEmail
                   ? { notificacionEmail: comprobanteAnterior.notificacionEmail }
                   : {}),
