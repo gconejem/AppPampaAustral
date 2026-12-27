@@ -8,6 +8,10 @@ import {
   resolveComprobanteOtEstado
 } from '@/lib/comprobante-visita-ot-status'
 import {
+  extractAcepVisitaObject,
+  extractComprobanteReceptorInfo
+} from '@/lib/comprobante-visita-receptor'
+import {
   OT_PDF_BASE_CSS,
   OT_PDF_BORDER_COLOR,
   OT_PDF_DIVIDER_COLOR,
@@ -35,27 +39,11 @@ const formatUbicacionObra = (comuna?: string | null, region?: string | null): st
     return parts.join(' · ')
 }
 
-const resolveFirmaSrc = (acepVisita: Record<string, any>, comprobanteData: Record<string, any>): string => {
-    const raw =
-        acepVisita.firma ??
-        acepVisita.firma_persona_recibe ??
-        acepVisita.imagen_firma ??
-        acepVisita.signature ??
-        comprobanteData.firma ??
-        ''
-    const str = String(raw || '').trim()
-    if (!str) return ''
-    if (str.startsWith('data:image/') || str.startsWith('http://') || str.startsWith('https://')) {
-        return str
-    }
-    return ''
-}
-
 // Función para renderizar el HTML del PDF para Comprobante de Visita (R-12-47)
 function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
-    const comprobanteData = (agenda.comprobanteVisitaJSON as any) || {}
-    const acepVisita = comprobanteData.ACEPVISITA || {}
-    const estadoOtsSnapshot = extractComprobanteOtStatusSnapshot(comprobanteData)
+    const { acepVisita } = extractAcepVisitaObject(agenda.comprobanteVisitaJSON)
+    const estadoOtsSnapshot = extractComprobanteOtStatusSnapshot(agenda.comprobanteVisitaJSON)
+    const receptorInfo = extractComprobanteReceptorInfo(agenda)
 
     // Información del cliente y obra
     const cliente = agenda.cliente
@@ -75,11 +63,9 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
     const kmAdicionalesLabel = kmRaw !== undefined && kmRaw !== null && String(kmRaw).trim() !== '' ? String(kmRaw) : 'N/A'
 
     // Persona que recibe y firma
-    const nombrePersonaRecibe = String(
-        acepVisita.nombre_persona_recibe ?? acepVisita.nombrePersonaRecibe ?? ''
-    ).trim()
-    const rutPersonaRecibe = String(acepVisita.rut_persona_recibe ?? acepVisita.rutPersonaRecibe ?? '').trim()
-    const firmaSrc = resolveFirmaSrc(acepVisita, comprobanteData)
+    const nombrePersonaRecibe = receptorInfo.nombre
+    const rutPersonaRecibe = receptorInfo.rut
+    const firmaSrc = receptorInfo.firmaSrc
 
     // Fecha de la visita en formato DD/MM/AAAA
     const fechaVisita = agenda.fechaInicio ? parseDateFromBackend(agenda.fechaInicio) : new Date()
@@ -336,7 +322,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
                 ordenesTrabajo: {
                     include: {
                         tipoOT: true,
-                        estadoOT: true
+                        estadoOT: true,
+                        aceptacionVisita: true
                     }
                 }
             }
