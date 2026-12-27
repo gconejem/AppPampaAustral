@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import {
+  OT_PDF_BORDER_COLOR,
+  OT_PDF_HEADER_CSS,
+  getOTDisplayName,
+  renderOTHeaderHTML
+} from './ot-pdf-header'
+
+const run = () => {
+  // 1. Verificar mapa oficial de códigos y nombres de OT
+  assert.equal(getOTDisplayName('R-12-03'), 'Control de Compactación')
+  assert.equal(getOTDisplayName('R-12-39'), 'Muestreo de Hormigón Fresco')
+  assert.equal(getOTDisplayName('R-12-99'), 'Retiro de Probeta Hormigón')
+  assert.equal(getOTDisplayName('R-12-27'), 'Muestreo de Materiales')
+  assert.equal(getOTDisplayName('R-12-58'), 'Testigos')
+  assert.equal(getOTDisplayName('R-12-31'), 'Extracción Asfáltica')
+  assert.equal(getOTDisplayName('R-12-69'), 'Dosificación')
+  assert.equal(getOTDisplayName('R-12-34'), 'General')
+  assert.equal(getOTDisplayName('X-1 001'), 'Suspendido en Terreno')
+  assert.equal(getOTDisplayName('X-1'), 'Suspendido en Terreno')
+  assert.equal(getOTDisplayName('DESCONOCIDO', 'Personalizado'), 'Personalizado')
+  assert.equal(getOTDisplayName(null, null), 'Tipo de OT no definido')
+
+  // 2. Verificar CSS con líneas en gris y sin bordes negros
+  assert.ok(OT_PDF_HEADER_CSS.includes(`border: 1px solid ${OT_PDF_BORDER_COLOR};`))
+  assert.ok(OT_PDF_HEADER_CSS.includes(`border-right: 1px solid ${OT_PDF_BORDER_COLOR};`))
+  assert.ok(OT_PDF_HEADER_CSS.includes(`border-left: 1px solid ${OT_PDF_BORDER_COLOR};`))
+  assert.ok(!OT_PDF_HEADER_CSS.includes('#000;'))
+
+  // 3. Verificar HTML con logo base64, leyenda, OT Nº y fechas vacías por defecto
+  const htmlWithLogo = renderOTHeaderHTML({
+    logoBase64: 'data:image/png;base64,AAAA',
+    otNumber: '001275',
+    codigo: 'R-12-03',
+    titles: ['ORDEN DE TRABAJO', 'CONTROL DE COMPACTACIÓN'],
+    subtitle: 'Método Nuclear',
+    referenceHtml: 'Según 8.502.1 - 8.502.2 Diciembre 2003 MC-V8'
+  })
+  assert.ok(htmlWithLogo.includes('<img src="data:image/png;base64,AAAA" alt="Logo PAMPA AUSTRAL">'))
+  assert.ok(htmlWithLogo.includes('Laboratorio Oficial Acreditado<br>INN - CHILE'))
+  assert.ok(htmlWithLogo.includes('<div class="ot-header-number">OT Nº 001275</div>'))
+  assert.ok(htmlWithLogo.includes('Código: R-12-03'))
+  assert.ok(htmlWithLogo.includes('<div class="ot-header-meta-line">Fecha de emisión:</div>'))
+  assert.ok(htmlWithLogo.includes('<div class="ot-header-meta-line">Fecha de aprobación:</div>'))
+  assert.ok(htmlWithLogo.includes('<div class="ot-header-meta-line">Revisión: N° 00</div>'))
+  assert.ok(htmlWithLogo.includes('<div class="ot-header-title-line">ORDEN DE TRABAJO</div>'))
+  assert.ok(htmlWithLogo.includes('<div class="ot-header-title-line">CONTROL DE COMPACTACIÓN</div>'))
+  assert.ok(htmlWithLogo.includes('<div class="ot-header-subtitle">Método Nuclear</div>'))
+  assert.ok(htmlWithLogo.includes('<div class="ot-header-reference">Según 8.502.1 - 8.502.2 Diciembre 2003 MC-V8</div>'))
+
+  // 4. Verificar fallback cuando no hay logo
+  const htmlFallback = renderOTHeaderHTML({
+    logoBase64: '',
+    otNumber: '000042',
+    codigo: 'R-12-69',
+    titles: ['ORDEN DE TRABAJO', 'DOSIFICACIÓN']
+  })
+  assert.ok(htmlFallback.includes('<div class="ot-header-logo-fallback">PAMPA AUSTRAL</div>'))
+  assert.ok(!htmlFallback.includes('<img'))
+
+  console.log('ot-pdf-header.test.ts: ALL PASSED')
+}
+
+run()

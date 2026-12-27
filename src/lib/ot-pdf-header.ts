@@ -1,0 +1,170 @@
+export const OT_PDF_BORDER_COLOR = '#C0C4CC'
+
+export const OT_NOMBRE_BY_CODIGO: Record<string, string> = {
+  'R-12-03': 'Control de Compactación',
+  'R-12-39': 'Muestreo de Hormigón Fresco',
+  'R-12-99': 'Retiro de Probeta Hormigón',
+  'R-12-27': 'Muestreo de Materiales',
+  'R-12-58': 'Testigos',
+  'R-12-31': 'Extracción Asfáltica',
+  'R-12-69': 'Dosificación',
+  'R-12-34': 'General',
+  'X-1 001': 'Suspendido en Terreno',
+  'X-1': 'Suspendido en Terreno'
+}
+
+export const getOTDisplayName = (codigo?: string | null, fallback?: string | null): string => {
+  const normalized = (codigo || '').trim().toUpperCase()
+  if (normalized && OT_NOMBRE_BY_CODIGO[normalized]) {
+    return OT_NOMBRE_BY_CODIGO[normalized]
+  }
+  if (fallback && fallback.trim()) {
+    return fallback.trim()
+  }
+  return 'Tipo de OT no definido'
+}
+
+export const OT_PDF_HEADER_CSS = `
+        .ot-header {
+          display: flex;
+          align-items: stretch;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
+          margin-bottom: 8px;
+          min-height: 82px;
+          box-sizing: border-box;
+          font-family: Arial, sans-serif;
+        }
+        .ot-header-logo {
+          width: 22%;
+          border-right: 1px solid ${OT_PDF_BORDER_COLOR};
+          padding: 6px 8px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          text-align: center;
+          box-sizing: border-box;
+        }
+        .ot-header-logo img {
+          max-width: 100%;
+          max-height: 46px;
+          width: auto;
+          height: auto;
+          object-fit: contain;
+        }
+        .ot-header-logo-fallback {
+          font-weight: bold;
+          font-size: 13px;
+          color: #0000A8;
+          letter-spacing: 0.4px;
+        }
+        .ot-header-logo-caption {
+          font-size: 7.5px;
+          line-height: 1.25;
+          color: #222222;
+          margin-top: 4px;
+        }
+        .ot-header-title {
+          width: 48%;
+          padding: 8px 10px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          text-align: center;
+          box-sizing: border-box;
+        }
+        .ot-header-title-line {
+          font-weight: bold;
+          font-size: 12.5px;
+          line-height: 1.25;
+          color: #111111;
+        }
+        .ot-header-subtitle {
+          font-size: 10px;
+          line-height: 1.3;
+          color: #111111;
+          margin-top: 2px;
+        }
+        .ot-header-reference {
+          font-size: 8.5px;
+          line-height: 1.25;
+          color: #444444;
+          margin-top: 2px;
+        }
+        .ot-header-meta {
+          width: 30%;
+          border-left: 1px solid ${OT_PDF_BORDER_COLOR};
+          padding: 8px 10px;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          text-align: left;
+          box-sizing: border-box;
+        }
+        .ot-header-number {
+          font-weight: bold;
+          font-size: 14px;
+          line-height: 1.2;
+          color: #0000A8;
+          margin-bottom: 4px;
+        }
+        .ot-header-meta-line {
+          font-size: 8.5px;
+          line-height: 1.38;
+          color: #1A1A1A;
+        }
+`
+
+export interface RenderOTHeaderOptions {
+  logoBase64: string
+  otNumber: string
+  codigo: string
+  titles: string[]
+  subtitle?: string
+  referenceHtml?: string
+  fechaEmision?: string
+  fechaAprobacion?: string
+  revision?: string
+}
+
+export const renderOTHeaderHTML = ({
+  logoBase64,
+  otNumber,
+  codigo,
+  titles,
+  subtitle,
+  referenceHtml,
+  fechaEmision = '',
+  fechaAprobacion = '',
+  revision = 'N° 00'
+}: RenderOTHeaderOptions): string => {
+  const logoHtml = logoBase64
+    ? `<img src="${logoBase64}" alt="Logo PAMPA AUSTRAL">`
+    : '<div class="ot-header-logo-fallback">PAMPA AUSTRAL</div>'
+  const titlesHtml = titles
+    .filter(Boolean)
+    .map(line => `<div class="ot-header-title-line">${line}</div>`)
+    .join('')
+  const subtitleHtml = subtitle ? `<div class="ot-header-subtitle">${subtitle}</div>` : ''
+  const refHtml = referenceHtml ? `<div class="ot-header-reference">${referenceHtml}</div>` : ''
+  return `
+      <div class="ot-header">
+        <div class="ot-header-logo">
+          ${logoHtml}
+          <div class="ot-header-logo-caption">Laboratorio Oficial Acreditado<br>INN - CHILE</div>
+        </div>
+        <div class="ot-header-title">
+          ${titlesHtml}
+          ${subtitleHtml}
+          ${refHtml}
+        </div>
+        <div class="ot-header-meta">
+          <div class="ot-header-number">OT Nº ${otNumber}</div>
+          <div class="ot-header-meta-line">Código: ${codigo}</div>
+          <div class="ot-header-meta-line">Fecha de emisión:${fechaEmision ? ` ${fechaEmision}` : ''}</div>
+          <div class="ot-header-meta-line">Fecha de aprobación:${fechaAprobacion ? ` ${fechaAprobacion}` : ''}</div>
+          <div class="ot-header-meta-line">Revisión: ${revision}</div>
+        </div>
+      </div>`
+}

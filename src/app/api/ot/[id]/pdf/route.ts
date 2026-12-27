@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma'
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 import { parseDateFromBackend } from '@/utils/dateUtils'
+import { OT_PDF_BORDER_COLOR, OT_PDF_HEADER_CSS, getOTDisplayName, renderOTHeaderHTML } from '@/lib/ot-pdf-header'
 
 const getOTNumber = (ot: any) => {
   if (ot.numeroCorrelativo != null) {
@@ -91,71 +92,11 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           padding: 0;
         }
         
-        .header {
-          display: flex;
-          align-items: stretch;
-          border: 1px solid #000;
-          margin-bottom: 2px;
-          min-height: 60px;
-        }
-        
-        .logo-section {
-          width: 120px;
-          text-align: center;
-          border-right: 1px solid #000;
-          padding: 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .logo {
-          width: 80px;
-          height: auto;
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 10px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .title {
-          font-weight: bold;
-          font-size: 16px;
-          margin-bottom: 5px;
-        }
-        
-        .subtitle {
-          font-size: 12px;
-          margin-bottom: 5px;
-        }
-        
-        .method {
-          font-size: 10px;
-          font-style: italic;
-        }
-        
-        .document-info {
-          width: 140px;
-          border-left: 1px solid #000;
-          padding: 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .doc-number {
-          font-weight: bold;
-          margin-bottom: 3px;
-        }
+        ${OT_PDF_HEADER_CSS}
         
         
         .info-section {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 8px;
           margin-bottom: 5px;
           font-size: 9px;
@@ -196,7 +137,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         
         .data-table th,
         .data-table td {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 3px 2px;
           text-align: center;
           font-size: 7px;
@@ -220,14 +161,14 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         }
         .dr-top {
           padding: 3px 2px;
-          border-bottom: 1px solid #999;
+          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
         }
         .dr-bottom {
           padding: 3px 2px;
         }
         
         .checklist {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 8px;
           margin-top: 10px;
         }
@@ -256,26 +197,14 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
     </head>
     <body>
       <!-- Header -->
-      <div class="header">
-        <div class="logo-section">
-          ${logoBase64 ? `<img src="${logoBase64}" class="logo" alt="Logo">` : ''}
-        </div>
-        <div class="title-section">
-          <div class="title">ORDEN DE TRABAJO</div>
-          <div class="title">CONTROL DE COMPACTACIÓN</div>
-          <div class="subtitle">Método Nuclear</div>
-          <div class="method">Según 8.502.1 - 8.502.2 Diciembre 2003 MC-V8</div>
-        </div>
-        <div class="document-info">
-          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 12px;">
-            <span>${ot.tipoOT?.codigo || 'R-12-03'}</span>
-            <span>OT N°</span>
-          </div>
-          <div>Fecha de emisión: 01-11-2025</div>
-          <div>Fecha de aprobación:</div>
-          <div>Revisión: N° 00</div>
-        </div>
-      </div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        otNumber: String(getOTNumber(ot)),
+        codigo: ot.tipoOT?.codigo || 'R-12-03',
+        titles: ['ORDEN DE TRABAJO', 'CONTROL DE COMPACTACIÓN'],
+        subtitle: 'Método Nuclear',
+        referenceHtml: 'Según 8.502.1 - 8.502.2 Diciembre 2003 MC-V8'
+      })}
 
       <!-- Info Section -->
       <div class="info-section">
@@ -454,64 +383,7 @@ function renderRetiroProbetasHTML(ot: any, logoBase64: string) {
           padding: 0;
         }
         
-        .header {
-          display: flex;
-          align-items: stretch;
-          border: 1px solid #000;
-          margin-bottom: 10px;
-          min-height: 60px;
-        }
-        
-        .logo-section {
-          width: 120px;
-          text-align: center;
-          border-right: 1px solid #000;
-          padding: 10px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .logo {
-          width: 80px;
-          height: auto;
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 15px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .title {
-          font-weight: bold;
-          font-size: 16px;
-          margin-bottom: 8px;
-        }
-        
-        .code {
-          font-weight: bold;
-          font-size: 14px;
-          margin-bottom: 5px;
-        }
-        
-        .subtitle {
-          font-size: 11px;
-          font-style: italic;
-        }
-        
-        .document-info {
-          width: 140px;
-          border-left: 1px solid #000;
-          padding: 10px 5px;
-          font-size: 9px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
+        ${OT_PDF_HEADER_CSS}
         
         .info-section {
           margin-bottom: 15px;
@@ -521,7 +393,7 @@ function renderRetiroProbetasHTML(ot: any, logoBase64: string) {
         
         .info-line {
           margin-bottom: 8px;
-          border-bottom: 1px solid #000;
+          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
           padding-bottom: 3px;
         }
         
@@ -542,7 +414,7 @@ function renderRetiroProbetasHTML(ot: any, logoBase64: string) {
         
         .info-field {
           flex: 1;
-          border-bottom: 1px solid #000;
+          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
           padding-bottom: 3px;
           margin-right: 20px;
         }
@@ -558,25 +430,13 @@ function renderRetiroProbetasHTML(ot: any, logoBase64: string) {
     </head>
     <body>
       <!-- Header -->
-      <div class="header">
-        <div class="logo-section">
-          ${logoBase64 ? `<img src="${logoBase64}" class="logo" alt="Logo">` : ''}
-        </div>
-        <div class="title-section">
-          <div class="title">RETIRO DE PROBETAS</div>
-          <div class="code">R-12-99</div>
-          <div class="subtitle">Confección y curado en Obra<br>(NCh 1017-2009)</div>
-        </div>
-        <div class="document-info">
-          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 12px;">
-            <span>R-12-99</span>
-            <span>OT N°</span>
-          </div>
-          <div>Fecha de emisión: 01-11-2025</div>
-          <div>Fecha de aprobación:</div>
-          <div>Revisión: N° 00</div>
-        </div>
-      </div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        otNumber: String(getOTNumber(ot)),
+        codigo: ot.tipoOT?.codigo || 'R-12-99',
+        titles: ['ORDEN DE TRABAJO', 'RETIRO DE PROBETA HORMIGÓN'],
+        referenceHtml: 'Confección y curado en Obra<br>(NCh 1017-2009)'
+      })}
 
       <!-- Info Section -->
       <div class="info-section">
@@ -701,59 +561,7 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
           padding: 0;
         }
         
-        .header {
-          display: flex;
-          align-items: stretch;
-          border: 1px solid #000;
-          margin-bottom: 8px;
-          min-height: 60px;
-        }
-        
-        .logo-section {
-          width: 100px;
-          text-align: center;
-          border-right: 1px solid #000;
-          padding: 8px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .logo {
-          width: 70px;
-          height: auto;
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 10px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .title {
-          font-weight: bold;
-          font-size: 14px;
-          margin-bottom: 5px;
-        }
-        
-        .references {
-          font-size: 7px;
-          line-height: 1.1;
-          margin-bottom: 3px;
-        }
-        
-        .document-info {
-          width: 140px;
-          border-left: 1px solid #000;
-          padding: 8px 5px;
-          font-size: 8px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
+        ${OT_PDF_HEADER_CSS}
         
         .info-section {
           margin-bottom: 8px;
@@ -763,7 +571,7 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
         
         .info-line {
           margin-bottom: 4px;
-          border-bottom: 1px solid #000;
+          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
           padding-bottom: 2px;
         }
         
@@ -784,7 +592,7 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
         
         .info-field {
           flex: 1;
-          border-bottom: 1px solid #000;
+          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
           padding-bottom: 2px;
           margin-right: 15px;
         }
@@ -805,7 +613,7 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
         }
         
         .equipment-table td {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 4px 6px;
           text-align: center;
         }
@@ -828,7 +636,7 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
         
         .probetas-table th,
         .probetas-table td {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 4px 8px;
           text-align: center;
         }
@@ -840,7 +648,7 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
         
         .observaciones-box {
           flex: 1;
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 8px;
           min-height: 60px;
         }
@@ -859,29 +667,14 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
     </head>
     <body>
       <!-- Header -->
-      <div class="header">
-        <div class="logo-section">
-          ${logoBase64 ? `<img src="${logoBase64}" class="logo" alt="Logo">` : ''}
-        </div>
-        <div class="title-section">
-          <div class="title">MUESTREO HORMIGÓN FRESCO</div>
-          <div class="references">
-            <strong>REFERENCIAS:</strong> Extracción de muestra del hormigón<br>
-            fresco (NCh 171:2008) Requisitos generales de calidad (NCh<br>
-            170:2016);Confección y curado en Obra (NCh 1017:2009)<br>
-            Determinación de la docilidad (NCh 1019:Of 2009)
-          </div>
-        </div>
-        <div class="document-info">
-          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 12px;">
-            <span>R-12-39</span>
-            <span>OT N°</span>
-          </div>
-          <div>Fecha de emisión: 01-11-2025</div>
-          <div>Fecha de aprobación:</div>
-          <div>Revisión: N° 00</div>
-        </div>
-      </div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        otNumber: String(getOTNumber(ot)),
+        codigo: ot.tipoOT?.codigo || 'R-12-39',
+        titles: ['ORDEN DE TRABAJO', 'MUESTREO DE HORMIGÓN FRESCO'],
+        referenceHtml:
+          '<strong>REFERENCIAS:</strong> Extracción de muestra del hormigón<br>fresco (NCh 171:2008) Requisitos generales de calidad (NCh<br>170:2016); Confección y curado en Obra (NCh 1017:2009)<br>Determinación de la docilidad (NCh 1019:Of 2009)'
+      })}
 
       <!-- Client and Work Info -->
       <div class="info-section">
@@ -1164,53 +957,7 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
           padding: 0;
         }
         
-        .header {
-          display: flex;
-          align-items: stretch;
-          border: 1px solid #000;
-          margin-bottom: 8px;
-          min-height: 60px;
-        }
-        
-        .logo-section {
-          width: 100px;
-          text-align: center;
-          border-right: 1px solid #000;
-          padding: 8px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .logo {
-          width: 70px;
-          height: auto;
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 15px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .title {
-          font-weight: bold;
-          font-size: 18px;
-          margin-bottom: 5px;
-        }
-        
-        .document-info {
-          width: 140px;
-          border-left: 1px solid #000;
-          padding: 8px 5px;
-          font-size: 8px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
+        ${OT_PDF_HEADER_CSS}
         
         .info-section {
           margin-bottom: 8px;
@@ -1220,7 +967,7 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
         
         .info-line {
           margin-bottom: 4px;
-          border-bottom: 1px solid #000;
+          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
           padding-bottom: 2px;
         }
         
@@ -1263,7 +1010,7 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
         
         .muestras-table th,
         .muestras-table td {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 4px;
           vertical-align: top;
         }
@@ -1340,7 +1087,7 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
         }
         
         .observaciones-finales {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 8px;
           margin-top: 10px;
           min-height: 40px;
@@ -1354,23 +1101,12 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
     </head>
     <body>
       <!-- Header -->
-      <div class="header">
-        <div class="logo-section">
-          ${logoBase64 ? `<img src="${logoBase64}" class="logo" alt="Logo">` : ''}
-        </div>
-        <div class="title-section">
-          <div class="title">MUESTREO DE MATERIALES</div>
-        </div>
-        <div class="document-info">
-          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 12px;">
-            <span>R-12-27</span>
-            <span>OT N°</span>
-          </div>
-          <div>Fecha de emisión: 01-11-2025</div>
-          <div>Fecha de aprobación:</div>
-          <div>Revisión: N° 00</div>
-        </div>
-      </div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        otNumber: String(getOTNumber(ot)),
+        codigo: ot.tipoOT?.codigo || 'R-12-27',
+        titles: ['ORDEN DE TRABAJO', 'MUESTREO DE MATERIALES']
+      })}
 
       <!-- Client and Work Info -->
       <div class="info-section">
@@ -1525,59 +1261,7 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
           padding: 0;
         }
         
-        .header {
-          display: flex;
-          align-items: stretch;
-          border: 1px solid #000;
-          margin-bottom: 8px;
-          min-height: 60px;
-        }
-        
-        .logo-section {
-          width: 100px;
-          text-align: center;
-          border-right: 1px solid #000;
-          padding: 8px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .logo {
-          width: 70px;
-          height: auto;
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 10px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .title {
-          font-weight: bold;
-          font-size: 14px;
-          margin-bottom: 3px;
-        }
-        
-        .subtitle {
-          font-size: 8px;
-          font-style: italic;
-          line-height: 1.1;
-        }
-        
-        .document-info {
-          width: 140px;
-          border-left: 1px solid #000;
-          padding: 8px 5px;
-          font-size: 8px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
+        ${OT_PDF_HEADER_CSS}
         
         .info-section {
           margin-bottom: 8px;
@@ -1587,7 +1271,7 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
         
         .info-line {
           margin-bottom: 4px;
-          border-bottom: 1px solid #000;
+          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
           padding-bottom: 2px;
         }
         
@@ -1628,7 +1312,7 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
         
         .testigos-table th,
         .testigos-table td {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 4px;
           vertical-align: top;
           text-align: center;
@@ -1696,7 +1380,7 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
         }
         
         .grid-value {
-          border-bottom: 1px solid #000;
+          border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
           padding-bottom: 2px;
           min-height: 14px;
         }
@@ -1717,7 +1401,7 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
         }
         
         .empty-box {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           height: 80px;
           margin: 15px 0;
         }
@@ -1732,28 +1416,13 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
     </head>
     <body>
       <!-- Header -->
-      <div class="header">
-        <div class="logo-section">
-          ${logoBase64 ? `<img src="${logoBase64}" class="logo" alt="Logo">` : ''}
-        </div>
-        <div class="title-section">
-          <div class="title">ORDEN DE TRABAJO</div>
-          <div class="title">MUESTREO DE TESTIGOS</div>
-          <div class="subtitle">
-            Según Normas NCh 1171/1-2012 (Hormigón)<br>
-            ASTM D3549/D3549M-17 (Asfalto)
-          </div>
-        </div>
-        <div class="document-info">
-          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 12px;">
-            <span>R-12-58</span>
-            <span>OT N°</span>
-          </div>
-          <div>Fecha de emisión: 01-11-2025</div>
-          <div>Fecha de aprobación:</div>
-          <div>Revisión: N° 00</div>
-        </div>
-      </div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        otNumber: String(getOTNumber(ot)),
+        codigo: ot.tipoOT?.codigo || 'R-12-58',
+        titles: ['ORDEN DE TRABAJO', 'TESTIGOS'],
+        referenceHtml: 'Según Normas NCh 1171/1-2012 (Hormigón)<br>ASTM D3549/D3549M-17 (Asfalto)'
+      })}
 
       <!-- Client and Work Info -->
       <div class="info-section">
@@ -1937,56 +1606,10 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
           padding: 0;
         }
         
-        .header {
-          display: flex;
-          align-items: stretch;
-          border: 1px solid #000;
-          margin-bottom: 5px;
-          min-height: 60px;
-        }
-        
-        .logo-section {
-          width: 100px;
-          text-align: center;
-          border-right: 1px solid #000;
-          padding: 8px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .logo {
-          width: 70px;
-          height: auto;
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 10px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .title {
-          font-weight: bold;
-          font-size: 14px;
-          margin-bottom: 3px;
-        }
-        
-        .document-info {
-          width: 140px;
-          border-left: 1px solid #000;
-          padding: 8px 5px;
-          font-size: 8px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
+        ${OT_PDF_HEADER_CSS}
         
         .references {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 5px;
           margin-bottom: 5px;
           font-size: 8px;
@@ -2046,7 +1669,7 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
         .checkbox {
           width: 12px;
           height: 12px;
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           display: inline-block;
           text-align: center;
           line-height: 10px;
@@ -2073,7 +1696,7 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
         
         .muestras-table th,
         .muestras-table td {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 3px;
           vertical-align: top;
           text-align: center;
@@ -2102,7 +1725,7 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
         .obs-col { width: 80px; }
         
         .observaciones-finales {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 8px;
           margin-top: 10px;
           min-height: 60px;
@@ -2116,24 +1739,12 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
     </head>
     <body>
       <!-- Header -->
-      <div class="header">
-        <div class="logo-section">
-          ${logoBase64 ? `<img src="${logoBase64}" class="logo" alt="Logo">` : ''}
-        </div>
-        <div class="title-section">
-          <div class="title">ORDEN DE TRABAJO</div>
-          <div class="title">TOMA DE MUESTRA DE EXTRACCIÓN</div>
-        </div>
-        <div class="document-info">
-          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 12px;">
-            <span>R-12-31</span>
-            <span>OT N°</span>
-          </div>
-          <div>Fecha de emisión: 01-11-2025</div>
-          <div>Fecha de aprobación:</div>
-          <div>Revisión: N° 00</div>
-        </div>
-      </div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        otNumber: String(getOTNumber(ot)),
+        codigo: ot.tipoOT?.codigo || 'R-12-31',
+        titles: ['ORDEN DE TRABAJO', 'EXTRACCIÓN ASFÁLTICA']
+      })}
 
       <!-- References -->
       <div class="references">
@@ -2293,53 +1904,7 @@ function renderOrdenTrabajoGeneralHTML(ot: any, logoBase64: string) {
           padding: 0;
         }
         
-        .header {
-          display: flex;
-          align-items: stretch;
-          border: 1px solid #000;
-          margin-bottom: 10px;
-          min-height: 60px;
-        }
-        
-        .logo-section {
-          width: 100px;
-          text-align: center;
-          border-right: 1px solid #000;
-          padding: 10px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .logo {
-          width: 70px;
-          height: auto;
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 15px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .title {
-          font-weight: bold;
-          font-size: 16px;
-          margin-bottom: 3px;
-        }
-        
-        .document-info {
-          width: 140px;
-          border-left: 1px solid #000;
-          padding: 10px 5px;
-          font-size: 9px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
+        ${OT_PDF_HEADER_CSS}
         
         .info-section {
           margin-bottom: 10px;
@@ -2385,7 +1950,7 @@ function renderOrdenTrabajoGeneralHTML(ot: any, logoBase64: string) {
         
         .muestras-table th,
         .muestras-table td {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 8px;
           vertical-align: top;
         }
@@ -2414,7 +1979,7 @@ function renderOrdenTrabajoGeneralHTML(ot: any, logoBase64: string) {
         }
         
         .observaciones-finales {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 10px;
           margin-top: 20px;
           min-height: 100px;
@@ -2433,23 +1998,12 @@ function renderOrdenTrabajoGeneralHTML(ot: any, logoBase64: string) {
     </head>
     <body>
       <!-- Header -->
-      <div class="header">
-        <div class="logo-section">
-          ${logoBase64 ? `<img src="${logoBase64}" class="logo" alt="Logo">` : ''}
-        </div>
-        <div class="title-section">
-          <div class="title">ORDEN DE TRABAJO GENERAL</div>
-        </div>
-        <div class="document-info">
-          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 12px;">
-            <span>R-12-34</span>
-            <span>OT N°</span>
-          </div>
-          <div>Fecha de emisión: 01-11-2025</div>
-          <div>Fecha de aprobación:</div>
-          <div>Revisión: N° 00</div>
-        </div>
-      </div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        otNumber: String(getOTNumber(ot)),
+        codigo: ot.tipoOT?.codigo || 'R-12-34',
+        titles: ['ORDEN DE TRABAJO', 'GENERAL']
+      })}
 
       <!-- Client and Work Info -->
       <div class="info-section">
@@ -2546,80 +2100,22 @@ function renderGenericOTHTML(ot: any, logoBase64: string) {
           padding: 0;
         }
         
-        .header {
-          display: flex;
-          align-items: stretch;
-          border: 1px solid #000;
-          margin-bottom: 10px;
-          min-height: 60px;
-        }
-        
-        .logo-section {
-          width: 100px;
-          text-align: center;
-          border-right: 1px solid #000;
-          padding: 10px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .logo { 
-          width: 70px; 
-          height: auto; 
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 15px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .title { 
-          font-size: 16px; 
-          font-weight: bold; 
-          margin-bottom: 3px; 
-        }
-        
-        .document-info {
-          width: 140px;
-          border-left: 1px solid #000;
-          padding: 10px 5px;
-          font-size: 9px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
+        ${OT_PDF_HEADER_CSS}
         
         .info-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 20px; }
-        .info-item { padding: 10px; border: 1px solid #ccc; }
+        .info-item { padding: 10px; border: 1px solid ${OT_PDF_BORDER_COLOR}; }
         .label { font-weight: bold; }
         .json-data { margin-top: 20px; padding: 15px; background-color: #f5f5f5; border-radius: 5px; }
         .json-content { white-space: pre-wrap; font-family: monospace; font-size: 10px; }
       </style>
     </head>
     <body>
-      <div class="header">
-        <div class="logo-section">
-          ${logoBase64 ? `<img src="${logoBase64}" class="logo" alt="Logo">` : ''}
-        </div>
-        <div class="title-section">
-          <div class="title">ORDEN DE TRABAJO</div>
-          <div class="title">${ot.tipoOT?.descripcion || 'Tipo de OT no definido'}</div>
-        </div>
-        <div class="document-info">
-          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 12px;">
-            <span>${ot.tipoOT?.codigo || 'R-XX-XX'}</span>
-            <span>OT N°</span>
-          </div>
-          <div>Fecha de emisión: 01-11-2025</div>
-          <div>Fecha de aprobación:</div>
-          <div>Revisión: N° 00</div>
-        </div>
-      </div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        otNumber: String(getOTNumber(ot)),
+        codigo: ot.tipoOT?.codigo || 'R-XX-XX',
+        titles: ['ORDEN DE TRABAJO', getOTDisplayName(ot.tipoOT?.codigo, ot.tipoOT?.descripcion).toUpperCase()]
+      })}
 
       <div class="info-grid">
         <div class="info-item">
@@ -2705,73 +2201,10 @@ function renderCancelacionVisitaHTML(ot: any, logoBase64: string) {
           color: #000;
         }
         
-        .header {
-          display: flex;
-          border: 2px solid #000;
-          margin-bottom: 10px;
-        }
-        
-        .logo-section {
-          width: 150px;
-          text-align: center;
-          border-right: 2px solid #000;
-          padding: 10px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .logo {
-          width: 120px;
-          height: auto;
-          margin: 0 auto;
-        }
-        
-        .logo-text {
-          font-size: 8px;
-          margin-top: 5px;
-          text-align: center;
-        }
-        
-        .title-section {
-          flex: 1;
-          text-align: center;
-          padding: 20px 10px;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-        
-        .main-title {
-          font-weight: bold;
-          font-size: 18px;
-          margin-bottom: 8px;
-          letter-spacing: 1px;
-        }
-        
-        .subtitle {
-          font-size: 12px;
-          margin-bottom: 5px;
-        }
-        
-        .ot-info {
-          width: 200px;
-          border-left: 2px solid #000;
-          padding: 8px;
-          font-size: 9px;
-        }
-        
-        .ot-info div {
-          margin-bottom: 3px;
-        }
-        
-        .ot-info strong {
-          display: inline-block;
-          width: 80px;
-        }
+        ${OT_PDF_HEADER_CSS}
         
         .client-info {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           margin-bottom: 10px;
           padding: 8px;
         }
@@ -2833,7 +2266,7 @@ function renderCancelacionVisitaHTML(ot: any, logoBase64: string) {
         }
         
         .observaciones-content {
-          border: 1px solid #000;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
           padding: 8px;
           min-height: 60px;
           margin-top: 5px;
@@ -2841,27 +2274,13 @@ function renderCancelacionVisitaHTML(ot: any, logoBase64: string) {
       </style>
     </head>
     <body>
-      <div class="header">
-        <div class="logo-section">
-          ${logoBase64 ? `<img src="${logoBase64}" alt="Logo PAMPA AUSTRAL" class="logo">` : ''}
-          <div class="logo-text">Laboratorio Oficial Acreditado INS - Chil.E</div>
-        </div>
-        
-        <div class="title-section">
-          <div class="main-title">CANCELACIÓN DE VISITA</div>
-          <div class="subtitle">Por Laboratorista en Terreno</div>
-        </div>
-        
-        <div class="ot-info">
-          <div style="display: flex; justify-content: space-between; font-weight: bold; font-size: 12px;">
-            <span>X-1</span>
-            <span>OT N°</span>
-          </div>
-          <div>Fecha de emisión: 01-11-2025</div>
-          <div>Fecha de aprobación:</div>
-          <div>Revisión: N° 00</div>
-        </div>
-      </div>
+      ${renderOTHeaderHTML({
+        logoBase64,
+        otNumber: String(getOTNumber(ot)),
+        codigo: ot.tipoOT?.codigo || 'X-1 001',
+        titles: ['ORDEN DE TRABAJO', 'SUSPENDIDO EN TERRENO'],
+        subtitle: 'Por Laboratorista en Terreno'
+      })}
       
       <div class="client-info">
         <div class="client-row">
@@ -2961,7 +2380,8 @@ export async function GET(request: Request, { params }: { params: { id: string }
       case 'R-12-34': // Orden de Trabajo General
         html = renderOrdenTrabajoGeneralHTML(ot, logoBase64)
         break
-      case 'X-1': // Cancelación de Visita
+      case 'X-1': // Suspendido en Terreno
+      case 'X-1 001':
         html = renderCancelacionVisitaHTML(ot, logoBase64)
         break
       default:
