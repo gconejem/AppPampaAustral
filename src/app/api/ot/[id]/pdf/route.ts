@@ -364,6 +364,8 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
       entreText = control.entre_2
     }
 
+    const fajaLadoRaw = String(control.faja_lado ?? '').trim()
+    const fajaText = fajaLadoRaw || (control.faja_na === true || control.faja_na === 'true' ? 'No Aplica' : '')
     const rowTipoControl =
       normalizeTipoControl(control?.tipo_control ?? control?.tipoControl) ??
       (controlTypes.size === 1 ? Array.from(controlTypes)[0] : null)
@@ -384,7 +386,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
                 <td>${control.calle_pasaje || ''}</td>
                 <td>${control.frente_a || ''}</td>
                 <td>${entreText}</td>
-                <td>${control.faja_lado || ''}</td>
+                <td>${fajaText}</td>
                 <td>${control.profundidad || ''}</td>
                 <td>${control.capa || ''}</td>
                 <td>${control.dch ?? ''}</td>
@@ -1491,12 +1493,14 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
       }
     }
 
+    const fajaLadoRaw = String(control.faja_lado ?? '').trim()
+    const fajaText = fajaLadoRaw || (control.faja_na === true || control.faja_na === 'true' ? 'No Aplica' : '')
     return `
               <tr class="testigo-row">
                 <td class="numero-col">${control.numero || ''}</td>
                 <td class="ubicacion-col">${control.ubicacion || ''}</td>
                 <td class="fecha-col">${control.fecha_confeccion || ''}</td>
-                <td class="faja-col">${control.faja_lado || ''}</td>
+                <td class="faja-col">${fajaText}</td>
                 <td class="frente-col">${control.frente_a || 'No Aplica'}</td>
                 <td class="entre-col">${entreText}</td>
                 <td class="espesor-col">${control.espesor || ''}</td>
