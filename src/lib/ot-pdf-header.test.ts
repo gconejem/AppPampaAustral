@@ -9,6 +9,7 @@ import {
   OT_PDF_PAGE_MARGINS,
   OT_PDF_SURFACE_BG,
   formatProctorClienteNotice,
+  formatUbicacionObra,
   getOTDisplayName,
   isTruthyPdfFlag,
   renderOTFooterTemplate,
@@ -134,6 +135,12 @@ const run = () => {
   )
   assert.equal(formatProctorClienteNotice({ proctor_cliente: 'false', autoriza: 'X' }), null)
   assert.equal(formatProctorClienteNotice({}), null)
+
+  // 8. Verificar formato de ubicación de obra (Comuna · Región sin duplicar prefijos)
+  assert.equal(formatUbicacionObra('Quillón', 'Ñuble'), 'Comuna de Quillón · Región de Ñuble')
+  assert.equal(formatUbicacionObra('Comuna de Chillán', 'Región de Ñuble'), 'Comuna de Chillán · Región de Ñuble')
+  assert.equal(formatUbicacionObra('', 'Biobío'), 'Región de Biobío')
+  assert.equal(formatUbicacionObra(null, null), '')
 
   console.log('ot-pdf-header.test.ts: ALL PASSED')
 }

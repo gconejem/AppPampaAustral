@@ -223,3 +223,16 @@ export const formatProctorClienteNotice = (respuesta: Record<string, any> | null
   const referenciaInforme = String(respuesta.referencia_informe ?? '').trim() || '—'
   return `Resultados entregados por cliente, Autorizado por: ${autoriza}, Fecha Análisis: ${fechaAnalisis}, Referencia Informe: ${referenciaInforme}`
 }
+
+export const formatUbicacionObra = (comuna?: string | null, region?: string | null): string => {
+  const parts: string[] = []
+  const comunaTrim = String(comuna || '').trim()
+  const regionTrim = String(region || '').trim()
+  if (comunaTrim) {
+    parts.push(/^comuna\b/i.test(comunaTrim) ? comunaTrim : `Comuna de ${comunaTrim}`)
+  }
+  if (regionTrim) {
+    parts.push(/^regi[oó]n\b/i.test(regionTrim) ? regionTrim : `Región de ${regionTrim}`)
+  }
+  return parts.join(' · ')
+}
