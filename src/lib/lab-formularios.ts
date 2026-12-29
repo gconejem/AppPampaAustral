@@ -731,3 +731,67 @@ export const LAB_FORMULARIOS: LabFormulario[] = [
     IDREPORT: 'Suspendido'
   }
 ]
+
+export type LabFormularioOptionItem = {
+  posicion?: number
+  texto?: string
+  erp?: string
+}
+
+type LabFormularioOptionGroup = {
+  nombre?: string
+  tipo?: string
+  opciones?: LabFormularioOptionItem[]
+}
+
+const parsedOptionsCache = new Map<string, LabFormularioOptionGroup[]>()
+
+export const getLabFormularioOptions = (claveOrFormulario: string, groupName: string): LabFormularioOptionItem[] => {
+  const key = claveOrFormulario.trim().toUpperCase()
+  let groups = parsedOptionsCache.get(key)
+  if (!groups) {
+    const form = LAB_FORMULARIOS.find(f => f.CLAVE.toUpperCase() === key || f.FORMULARIO.toUpperCase() === key)
+    if (form?.OPCIONES) {
+      try {
+        const parsed = JSON.parse(form.OPCIONES) as { opciones?: LabFormularioOptionGroup[] }
+        groups = Array.isArray(parsed.opciones) ? parsed.opciones : []
+      } catch {
+        groups = []
+      }
+    } else {
+      groups = []
+    }
+    parsedOptionsCache.set(key, groups)
+  }
+  const normalizedGroup = groupName.trim().toLowerCase()
+  const group = groups.find(g => String(g.nombre || '').trim().toLowerCase() === normalizedGroup)
+  return Array.isArray(group?.opciones) ? group.opciones : []
+}
+
+export const resolveLabFormularioOptionText = (
+  claveOrFormulario: string,
+  groupName: string,
+  rawValue: unknown
+): string => {
+  const value = String(rawValue ?? '').trim()
+  if (!value) return ''
+  const normalized = value.toUpperCase()
+  const options = getLabFormularioOptions(claveOrFormulario, groupName)
+  const match = options.find(opt => String(opt.erp || '').trim().toUpperCase() === normalized)
+  return match?.texto?.trim() || value
+}
+
+export const formatLabFormularioOptionWithCode = (
+  claveOrFormulario: string,
+  groupName: string,
+  rawValue: unknown
+): string => {
+  const value = String(rawValue ?? '').trim()
+  if (!value) return ''
+  const normalized = value.toUpperCase()
+  const options = getLabFormularioOptions(claveOrFormulario, groupName)
+  const match = options.find(opt => String(opt.erp || '').trim().toUpperCase() === normalized)
+  if (!match?.texto?.trim()) return value
+  const code = String(match.erp || value).trim()
+  return `${code} · ${match.texto.trim()}`
+}

@@ -20,6 +20,7 @@ import {
   renderOTFooterTemplate,
   renderOTHeaderHTML
 } from '@/lib/ot-pdf-header'
+import { formatLabFormularioOptionWithCode, resolveLabFormularioOptionText } from '@/lib/lab-formularios'
 
 const getOTNumber = (ot: any) => {
   if (ot.numeroCorrelativo != null) {
@@ -95,8 +96,14 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
   const fechaControl = `${String(fechaControlDate.getDate()).padStart(2, '0')}/${String(fechaControlDate.getMonth() + 1).padStart(2, '0')}/${fechaControlDate.getFullYear()}`
   const marcaModelo = [equipoInfo.marca, equipoInfo.modelo].map(v => String(v || '').trim()).filter(Boolean).join(' ')
   const densimetroText = [String(equipoInfo.codigoEquipo || '').trim(), marcaModelo].filter(Boolean).join(' · ')
+  const rawItem = String(equipoInfo.item || '').trim()
+  const resolvedItemText = resolveLabFormularioOptionText('R-12-03001', 'Item', rawItem)
+  const formattedItem = formatLabFormularioOptionWithCode('R-12-03001', 'Item', rawItem)
   const itemExtra = String(respuesta?.item_nombre || respuesta?.itemNombre || respuesta?.descripcion_item || '').trim()
-  const itemText = [String(equipoInfo.item || '').trim(), itemExtra].filter(Boolean).join(' · ')
+  const itemText =
+    itemExtra && itemExtra.toLowerCase() !== resolvedItemText.toLowerCase()
+      ? [formattedItem, itemExtra].filter(Boolean).join(' · ')
+      : formattedItem
   const conteoParts: string[] = []
   if (equipoInfo.conteoEstandarD !== '' && equipoInfo.conteoEstandarD != null) conteoParts.push(`D: ${equipoInfo.conteoEstandarD}`)
   if (equipoInfo.conteoEstandarH !== '' && equipoInfo.conteoEstandarH != null) conteoParts.push(`H: ${equipoInfo.conteoEstandarH}`)
@@ -559,7 +566,7 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
     numTarjeta: respuesta?.num_tarjeta || '',
     numeroGuia: respuesta?.numero_guia || '',
     tipoMuestra: respuesta?.tipo_muestra || '',
-    tipoProbeta: respuesta?.tipo_probeta || '',
+    tipoProbeta: resolveLabFormularioOptionText('R-12-39010', 'Tipo de Probeta', respuesta?.tipo_probeta),
     codigoMoldes: respuesta?.codigo_moldes || '',
     fechaIngreso: respuesta?.fecha_ingreso || '',
     horaMuestreo: respuesta?.hora_muestreo || '',
@@ -576,7 +583,7 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
     volumenHormigon: respuesta?.volumen_hormigon || '',
     cantidadProbetas: respuesta?.cantidad_probetas || '',
     conoAsentamiento: respuesta?.cono_asentamiento || '',
-    ensayoSolicitado: respuesta?.ensayo_solicitado || '',
+    ensayoSolicitado: resolveLabFormularioOptionText('R-12-39010', 'Ensayo Solicitado', respuesta?.ensayo_solicitado),
     horaLlegadaObra: respuesta?.hora_llegada_obra || '',
     horaSalidaPlanta: respuesta?.hora_salida_planta || '',
     horaInicioDescarga: respuesta?.hora_inicio_descarga || '',
