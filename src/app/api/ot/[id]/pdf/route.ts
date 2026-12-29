@@ -67,10 +67,10 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
   if (controlTypes.size === 0 && topTipoControl) controlTypes.add(topTipoControl)
   const controlColumnHeader =
     controlTypes.size === 1 && controlTypes.has('proctor')
-      ? 'DMCS<br>(Kg/m3)'
+      ? 'DMCS<span class="th-unit">(kg/m³)</span>'
       : controlTypes.size === 1 && controlTypes.has('densidad_relativa')
-        ? 'DR<br>(Kg/m3)'
-        : 'DMCS / DR<br>(Kg/m3)'
+        ? 'DR<span class="th-unit">(kg/m³)</span>'
+        : 'DMCS / DR<span class="th-unit">(kg/m³)</span>'
 
   // Información del equipo y medición
   const equipoInfo = {
@@ -80,10 +80,37 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
     numeroSerie: respuesta?.numero_de_serie || '',
     codigoEquipo: respuesta?.codigo_equipo || '',
     tipoMedicion: respuesta?.tipo_medicion || '60 seg',
-    conteoEstandarD: respuesta?.conteo_estandar_d || '',
-    conteoEstandarH: respuesta?.conteo_estandar_h || '',
+    conteoEstandarD: respuesta?.conteo_estandar_d ?? '',
+    conteoEstandarH: respuesta?.conteo_estandar_h ?? '',
     descripSuelo: respuesta?.descrip_suelo || '',
     itemObs: respuesta?.item_obs || ''
+  }
+  const ubicacionParts: string[] = []
+  const comunaTrim = String(obra?.comuna || '').trim()
+  const regionTrim = String(obra?.region || '').trim()
+  if (comunaTrim) ubicacionParts.push(/^comuna\b/i.test(comunaTrim) ? comunaTrim : `Comuna de ${comunaTrim}`)
+  if (regionTrim) ubicacionParts.push(/^regi[oó]n\b/i.test(regionTrim) ? regionTrim : `Región de ${regionTrim}`)
+  const ubicacionObra = ubicacionParts.join(' · ')
+  const fechaControlDate = parseDateFromBackend(ot.createdAt)
+  const fechaControl = `${String(fechaControlDate.getDate()).padStart(2, '0')}/${String(fechaControlDate.getMonth() + 1).padStart(2, '0')}/${fechaControlDate.getFullYear()}`
+  const marcaModelo = [equipoInfo.marca, equipoInfo.modelo].map(v => String(v || '').trim()).filter(Boolean).join(' ')
+  const densimetroText = [String(equipoInfo.codigoEquipo || '').trim(), marcaModelo].filter(Boolean).join(' · ')
+  const itemExtra = String(respuesta?.item_nombre || respuesta?.itemNombre || respuesta?.descripcion_item || '').trim()
+  const itemText = [String(equipoInfo.item || '').trim(), itemExtra].filter(Boolean).join(' · ')
+  const conteoParts: string[] = []
+  if (equipoInfo.conteoEstandarD !== '' && equipoInfo.conteoEstandarD != null) conteoParts.push(`D: ${equipoInfo.conteoEstandarD}`)
+  if (equipoInfo.conteoEstandarH !== '' && equipoInfo.conteoEstandarH != null) conteoParts.push(`H: ${equipoInfo.conteoEstandarH}`)
+  const conteoEstandarText = conteoParts.join(' · ')
+  const formatDecimal = (val: unknown): string => {
+    if (val === null || val === undefined || val === '') return ''
+    return String(val).replace('.', ',')
+  }
+  const formatChecklistAnswer = (val: unknown): string => {
+    const raw = String(val ?? '').trim()
+    const lower = raw.toLowerCase()
+    if (lower === 'si' || lower === 'sí') return 'Sí'
+    if (lower === 'no') return 'No'
+    return raw
   }
 
   return `
@@ -95,31 +122,51 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
         .info-section {
-          margin-bottom: 8px;
+          margin-bottom: 10px;
           font-size: 9pt;
           line-height: 1.25;
         }
-        .info-line {
-          padding: 2.5px 0;
+        .info-row-full {
+          display: flex;
+          align-items: flex-start;
+          padding: 3.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
         }
-        .info-line:last-child {
-          margin-bottom: 0;
-        }
-        .info-label {
+        .info-label-fixed {
+          width: 132px;
+          flex-shrink: 0;
           font-weight: bold;
           color: #111111;
-          display: inline;
         }
-        .info-two-column {
-          display: flex;
-          justify-content: flex-start;
-          gap: 12px;
+        .info-label-right {
+          width: 108px;
+          flex-shrink: 0;
+          font-weight: bold;
+          color: #111111;
         }
-        .info-left, .info-right {
+        .info-value {
           flex: 1;
-          text-align: left;
+          color: #1A1A1A;
+        }
+        .info-subvalue {
+          font-size: 7pt;
+          line-height: 1.25;
+          color: #555555;
+          margin-top: 1px;
+        }
+        .info-columns {
+          display: grid;
+          grid-template-columns: 1.15fr 0.85fr;
+          column-gap: 16px;
+          align-items: start;
+        }
+        .info-col-row {
+          display: flex;
+          align-items: flex-start;
+          padding: 3.5px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
+          color: #1A1A1A;
         }
         .data-table {
           width: 100%;
@@ -129,7 +176,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         .data-table th,
         .data-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 3px 2px;
+          padding: 3.5px 3px;
           text-align: center;
           font-size: 8pt;
           line-height: 1.2;
@@ -142,6 +189,20 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           font-weight: bold;
           font-size: 8pt;
           line-height: 1.15;
+        }
+        .data-table th .th-unit {
+          display: block;
+          font-weight: normal;
+          font-size: 7pt;
+          color: #555555;
+          margin-top: 1px;
+        }
+        .data-table th:nth-child(2),
+        .data-table th:nth-child(3),
+        .data-table td:nth-child(2),
+        .data-table td:nth-child(3) {
+          text-align: left;
+          padding-left: 5px;
         }
         .data-table td {
           word-wrap: break-word;
@@ -158,9 +219,6 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           padding: 2px 2px;
         }
         .checklist {
-          border: 1px solid ${OT_PDF_BORDER_COLOR};
-          border-radius: 2px;
-          padding: 7px 10px;
           margin-top: 10px;
         }
         .checklist-title {
@@ -168,21 +226,29 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           font-size: 9pt;
           line-height: 1.25;
           color: #111111;
-          margin-bottom: 4px;
+          padding-bottom: 3.5px;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
         .checklist-item {
-          margin-bottom: 2px;
+          display: flex;
+          justify-content: space-between;
+          align-items: baseline;
+          gap: 12px;
+          padding: 3px 12px 3px 0;
+          border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           font-size: 9pt;
           line-height: 1.25;
           color: #1A1A1A;
         }
         .checklist-question {
-          display: inline;
+          flex: 1;
         }
         .checklist-answer {
           font-weight: bold;
           color: #111111;
-          margin-left: 5px;
+          text-align: right;
+          white-space: nowrap;
+          flex-shrink: 0;
         }
       </style>
     </head>
@@ -199,47 +265,62 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
 
       <!-- Info Section -->
       <div class="info-section">
-        <div class="info-line">
-          <span class="info-label">Cliente:</span> ${cliente?.rut || ''} - ${cliente?.nombreCliente || 'Sin cliente'}
+        <div class="info-row-full">
+          <div class="info-label-fixed">Cliente:</div>
+          <div class="info-value">${cliente?.rut || ''} - ${cliente?.nombreCliente || 'Sin cliente'}</div>
         </div>
-        <div class="info-line">
-          <span class="info-label">Obra:</span> ${obra?.numeroObra || ''} - ${obra?.nombreObra || 'Sin obra'} - Comuna de ${obra?.comuna || 'Sin comuna'} - Región ${obra?.region || 'Sin región'}
-        </div>
-        <div class="info-line info-two-column">
-          <div class="info-left">
-            <span class="info-label">Fecha Control:</span> ${parseDateFromBackend(ot.createdAt).toLocaleDateString('es-CL')}
-          </div>
-          <div class="info-right">
-            <span class="info-label">Laboratorista:</span> ${ot.user?.name || 'Sin asignar'}
+        <div class="info-row-full">
+          <div class="info-label-fixed">Obra:</div>
+          <div class="info-value">
+            <div>${obra?.numeroObra || ''} - ${obra?.nombreObra || 'Sin obra'}</div>
+            ${ubicacionObra ? `<div class="info-subvalue">${ubicacionObra}</div>` : ''}
           </div>
         </div>
-        <div class="info-line info-two-column">
-          <div class="info-left">
-            <span class="info-label">Densímetro:</span> ${equipoInfo.codigoEquipo} Marca:${equipoInfo.marca} Modelo:${equipoInfo.modelo}
+        <div class="info-columns">
+          <div class="info-col-left">
+            <div class="info-col-row">
+              <div class="info-label-fixed">Fecha control:</div>
+              <div class="info-value">${fechaControl}</div>
+            </div>
+            <div class="info-col-row">
+              <div class="info-label-fixed">Densímetro:</div>
+              <div class="info-value">${densimetroText}</div>
+            </div>
+            <div class="info-col-row">
+              <div class="info-label-fixed">N° de serie:</div>
+              <div class="info-value">${equipoInfo.numeroSerie}</div>
+            </div>
+            <div class="info-col-row">
+              <div class="info-label-fixed">Conteo estándar:</div>
+              <div class="info-value">${conteoEstandarText}</div>
+            </div>
+            <div class="info-col-row">
+              <div class="info-label-fixed">Descrip. visual suelo:</div>
+              <div class="info-value">${equipoInfo.descripSuelo}</div>
+            </div>
           </div>
-          <div class="info-right">
-            <span class="info-label">Item:</span> ${equipoInfo.item} &nbsp;&nbsp;&nbsp;&nbsp; ${equipoInfo.itemObs || ''}
+          <div class="info-col-right">
+            <div class="info-col-row">
+              <div class="info-label-right">Laboratorista:</div>
+              <div class="info-value">${ot.user?.name || 'Sin asignar'}</div>
+            </div>
+            <div class="info-col-row">
+              <div class="info-label-right">Ítem:</div>
+              <div class="info-value">${itemText}</div>
+            </div>
+            <div class="info-col-row">
+              <div class="info-label-right">Obs. al ítem:</div>
+              <div class="info-value">${equipoInfo.itemObs || ''}</div>
+            </div>
+            <div class="info-col-row">
+              <div class="info-label-right">Tiempo medición:</div>
+              <div class="info-value">${equipoInfo.tipoMedicion}</div>
+            </div>
           </div>
         </div>
-        <div class="info-line info-two-column">
-          <div class="info-left">
-            <span class="info-label">N° de Serie:</span> ${equipoInfo.numeroSerie}
-          </div>
-          <div class="info-right">
-            <span class="info-label">Obs. al item:</span> ${equipoInfo.itemObs || ''}
-          </div>
-        </div>
-        <div class="info-line">
-          <span class="info-label">Conteo Estándar:</span> D:${equipoInfo.conteoEstandarD} H:${equipoInfo.conteoEstandarH}
-        </div>
-        <div class="info-line">
-          <span class="info-label">Tiempo Medición:</span> ${equipoInfo.tipoMedicion}
-        </div>
-        <div class="info-line">
-          <span class="info-label">Descrip. visual suelo:</span> ${equipoInfo.descripSuelo}
-        </div>
-        <div class="info-line">
-          <span class="info-label">Observaciones:</span> ${respuesta?.observaciones || 'Sin observaciones'}
+        <div class="info-row-full">
+          <div class="info-label-fixed">Observaciones:</div>
+          <div class="info-value">${respuesta?.observaciones || 'Sin observaciones'}</div>
         </div>
       </div>
 
@@ -254,12 +335,12 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
             <th>Faja o Lado</th>
             <th>Prof. de Ensayo</th>
             <th>Capa</th>
-            <th>D.C.H.<br>(Kg/m3)</th>
-            <th>W%</th>
-            <th>D.C.S.<br>(Kg/m3)</th>
+            <th>D.C.H.<span class="th-unit">(kg/m³)</span></th>
+            <th>W<span class="th-unit">(%)</span></th>
+            <th>D.C.S.<span class="th-unit">(kg/m³)</span></th>
             <th>${controlColumnHeader}</th>
-            <th>COMP.<br>(%)</th>
-            <th>Exp.<br>(%)</th>
+            <th>COMP.<span class="th-unit">(%)</span></th>
+            <th>Exig.<span class="th-unit">(%)</span></th>
           </tr>
         </thead>
         <tbody>
@@ -299,12 +380,12 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
                 <td>${control.faja_lado || ''}</td>
                 <td>${control.profundidad || ''}</td>
                 <td>${control.capa || ''}</td>
-                <td>${control.dch || ''}</td>
-                <td>${control.w || ''}</td>
-                <td>${control.dcs || ''}</td>
+                <td>${control.dch ?? ''}</td>
+                <td>${formatDecimal(control.w)}</td>
+                <td>${control.dcs ?? ''}</td>
                 ${controlValueCell}
-                <td>${control.comp || ''}</td>
-                <td>${control.exig || ''}</td>
+                <td>${formatDecimal(control.comp)}</td>
+                <td>${control.exig ?? ''}</td>
               </tr>
             `
   }).join('') : `
@@ -315,16 +396,16 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         </tbody>
       </table>
 
-      <!-- Lista de Chequeo -->
+      <!-- Lista de chequeo -->
       <div class="checklist">
-        <div class="checklist-title">Lista de Chequeo</div>
+        <div class="checklist-title">Lista de chequeo</div>
         ${respuesta?.lista_chequeo && respuesta.lista_chequeo.length > 0 ? respuesta.lista_chequeo.map((item: any) => `
           <div class="checklist-item">
             <span class="checklist-question">${item.texto}</span>
-            <span class="checklist-answer">${item.valor}</span>
+            <span class="checklist-answer">${formatChecklistAnswer(item.valor)}</span>
           </div>
         `).join('') : `
-          <div class="checklist-item">Sin lista de chequeo disponible</div>
+          <div class="checklist-item"><span class="checklist-question">Sin lista de chequeo disponible</span></div>
         `}
       </div>
     </body>
