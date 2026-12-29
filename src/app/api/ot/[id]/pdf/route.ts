@@ -32,7 +32,7 @@ const getOTNumber = (ot: any) => {
 }
 
 // Función para renderizar el HTML del PDF para Control de Compactación (R-12-03)
-function renderControlCompactacionHTML(ot: any, logoBase64: string) {
+function renderControlCompactacionHTML(ot: any, logoBase64: string, isClientVersion = false) {
   const jsonData = ot.jsonOT || {}
   const { cliente, obra } = ot.agenda || {}
 
@@ -220,6 +220,20 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           text-align: left;
           padding-left: 5px;
         }
+        .data-table-cliente th:nth-child(1),
+        .data-table-cliente td:nth-child(1) { width: 6%; }
+        .data-table-cliente th:nth-child(2),
+        .data-table-cliente td:nth-child(2) { width: 26%; }
+        .data-table-cliente th:nth-child(3),
+        .data-table-cliente td:nth-child(3) { width: 21%; }
+        .data-table-cliente th:nth-child(4),
+        .data-table-cliente td:nth-child(4) { width: 18%; }
+        .data-table-cliente th:nth-child(5),
+        .data-table-cliente td:nth-child(5) { width: 11%; }
+        .data-table-cliente th:nth-child(6),
+        .data-table-cliente td:nth-child(6) { width: 10%; }
+        .data-table-cliente th:nth-child(7),
+        .data-table-cliente td:nth-child(7) { width: 8%; }
         .data-table td {
           word-wrap: break-word;
           overflow-wrap: break-word;
@@ -298,6 +312,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
               <div class="info-label-fixed">Fecha control:</div>
               <div class="info-value">${fechaControl}</div>
             </div>
+            ${!isClientVersion ? `
             <div class="info-col-row">
               <div class="info-label-fixed">Densímetro:</div>
               <div class="info-value">${densimetroText}</div>
@@ -313,7 +328,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
             <div class="info-col-row">
               <div class="info-label-fixed">Descrip. visual suelo:</div>
               <div class="info-value">${equipoInfo.descripSuelo}</div>
-            </div>
+            </div>` : ''}
           </div>
           <div class="info-col-right">
             <div class="info-col-row">
@@ -328,21 +343,23 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
               <div class="info-label-right">Obs. al ítem:</div>
               <div class="info-value">${equipoInfo.itemObs || ''}</div>
             </div>
+            ${!isClientVersion ? `
             <div class="info-col-row">
               <div class="info-label-right">Tiempo medición:</div>
               <div class="info-value">${equipoInfo.tipoMedicion}</div>
-            </div>
+            </div>` : ''}
           </div>
         </div>
+        ${!isClientVersion ? `
         <div class="info-row-full">
           <div class="info-label-fixed">Observaciones:</div>
           <div class="info-value">${respuesta?.observaciones || 'Sin observaciones'}</div>
-        </div>
+        </div>` : ''}
         ${proctorClienteNotice ? `<div class="client-results-notice">${proctorClienteNotice}</div>` : ''}
       </div>
 
       <!-- Data Table -->
-      <table class="data-table">
+      <table class="data-table${isClientVersion ? ' data-table-cliente' : ''}">
         <thead>
           <tr>
             <th>N°</th>
@@ -352,12 +369,13 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
             <th>Faja o Lado</th>
             <th>Prof. de Ensayo</th>
             <th>Capa</th>
+            ${!isClientVersion ? `
             <th>D.C.H.<span class="th-unit">(kg/m³)</span></th>
             <th>W<span class="th-unit">(%)</span></th>
             <th>D.C.S.<span class="th-unit">(kg/m³)</span></th>
             <th>${controlColumnHeader}</th>
             <th>COMP.<span class="th-unit">(%)</span></th>
-            <th>Exig.<span class="th-unit">(%)</span></th>
+            <th>Exig.<span class="th-unit">(%)</span></th>` : ''}
           </tr>
         </thead>
         <tbody>
@@ -399,22 +417,24 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
                 <td>${fajaText}</td>
                 <td>${control.profundidad || ''}</td>
                 <td>${control.capa || ''}</td>
+                ${!isClientVersion ? `
                 <td>${control.dch ?? ''}</td>
                 <td>${formatDecimal(control.w)}</td>
                 <td>${control.dcs ?? ''}</td>
                 ${controlValueCell}
                 <td>${formatDecimal(control.comp)}</td>
-                <td>${control.exig ?? ''}</td>
+                <td>${control.exig ?? ''}</td>` : ''}
               </tr>
             `
   }).join('') : `
             <tr>
-              <td colspan="13" style="text-align: center; padding: 20px;">Sin datos de controles</td>
+              <td colspan="${isClientVersion ? 7 : 13}" style="text-align: center; padding: 20px;">Sin datos de controles</td>
             </tr>
           `}
         </tbody>
       </table>
 
+      ${!isClientVersion ? `
       <!-- Lista de chequeo -->
       <div class="checklist">
         <div class="checklist-title">Lista de chequeo</div>
@@ -426,7 +446,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         `).join('') : `
           <div class="checklist-item"><span class="checklist-question">Sin lista de chequeo disponible</span></div>
         `}
-      </div>
+      </div>` : ''}
     </body>
     </html>
   `
@@ -2306,12 +2326,14 @@ export async function GET(request: Request, { params }: { params: { id: string }
       ? 'data:image/png;base64,' + fs.readFileSync(logoPath).toString('base64')
       : ''
 
+    const url = new URL(request.url)
+    const isClientVersion = (url.searchParams.get('version') || '').trim().toLowerCase() === 'cliente'
     let html = ''
 
     // Generar HTML según el tipo de OT
     switch (ot.tipoOT?.codigo) {
       case 'R-12-03': // Control de Compactación
-        html = renderControlCompactacionHTML(ot, logoBase64)
+        html = renderControlCompactacionHTML(ot, logoBase64, isClientVersion)
         break
       case 'R-12-99': // Retiro de Probetas
         html = renderRetiroProbetasHTML(ot, logoBase64)
@@ -2341,7 +2363,6 @@ export async function GET(request: Request, { params }: { params: { id: string }
     }
 
     // Si la URL tiene ?preview=1, devolver HTML en lugar de PDF
-    const url = new URL(request.url)
     if (url.searchParams.get('preview') === '1') {
       return new NextResponse(html, {
         headers: { 'Content-Type': 'text/html; charset=utf-8' }
@@ -2375,7 +2396,10 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
     // Generar nombre del archivo
     const tipoCode = ot.tipoOT?.codigo || 'OT'
-    const fileName = `${tipoCode}_${getOTNumber(ot)}.pdf`
+    const fileName =
+      isClientVersion && tipoCode === 'R-12-03'
+        ? `${tipoCode}_${getOTNumber(ot)}_cliente.pdf`
+        : `${tipoCode}_${getOTNumber(ot)}.pdf`
 
     return new NextResponse(Buffer.from(pdfBuffer), {
       headers: {
