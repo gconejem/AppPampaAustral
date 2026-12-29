@@ -4,9 +4,12 @@ import {
   OT_PDF_BORDER_COLOR,
   OT_PDF_DIVIDER_COLOR,
   OT_PDF_HEADER_CSS,
+  OT_PDF_PAGE_FORMAT,
   OT_PDF_PAGE_MARGIN,
+  OT_PDF_PAGE_MARGINS,
   OT_PDF_SURFACE_BG,
   getOTDisplayName,
+  renderOTFooterTemplate,
   renderOTHeaderHTML
 } from './ot-pdf-header'
 
@@ -25,14 +28,22 @@ const run = () => {
   assert.equal(getOTDisplayName('DESCONOCIDO', 'Personalizado'), 'Personalizado')
   assert.equal(getOTDisplayName(null, null), 'Tipo de OT no definido')
 
-  // 2. Verificar CSS base y encabezado con márgenes 10mm, líneas en gris y sin bordes negros
-  assert.ok(OT_PDF_BASE_CSS.includes(`margin: ${OT_PDF_PAGE_MARGIN};`))
+  // 2. Verificar CSS base y encabezado con hoja Carta, márgenes 12mm, tipografía Arial 9pt/7pt e interlineado 1.25
+  assert.equal(OT_PDF_PAGE_FORMAT, 'Letter')
+  assert.equal(OT_PDF_PAGE_MARGIN, '12mm')
+  assert.deepEqual(OT_PDF_PAGE_MARGINS, { top: '12mm', right: '12mm', bottom: '15mm', left: '12mm' })
+  assert.ok(OT_PDF_BASE_CSS.includes('size: letter;'))
+  assert.ok(OT_PDF_BASE_CSS.includes('margin: 12mm 12mm 15mm 12mm;'))
+  assert.ok(OT_PDF_BASE_CSS.includes('font-family: Arial, Helvetica, sans-serif;'))
+  assert.ok(OT_PDF_BASE_CSS.includes('font-size: 9pt;'))
+  assert.ok(OT_PDF_BASE_CSS.includes('line-height: 1.25;'))
   assert.equal(OT_PDF_DIVIDER_COLOR, '#D9DCE2')
   assert.equal(OT_PDF_SURFACE_BG, '#F5F6F8')
   assert.ok(OT_PDF_HEADER_CSS.includes(`border: 1px solid ${OT_PDF_BORDER_COLOR};`))
   assert.ok(OT_PDF_HEADER_CSS.includes(`border-right: 1px solid ${OT_PDF_BORDER_COLOR};`))
   assert.ok(OT_PDF_HEADER_CSS.includes(`border-left: 1px solid ${OT_PDF_BORDER_COLOR};`))
-  assert.ok(OT_PDF_HEADER_CSS.includes('margin-bottom: 12px;'))
+  assert.ok(OT_PDF_HEADER_CSS.includes('margin-bottom: 10px;'))
+  assert.ok(OT_PDF_HEADER_CSS.includes('font-size: 7pt;'))
   assert.ok(!OT_PDF_HEADER_CSS.includes('#000;'))
 
   // 3. Verificar HTML con logo base64, leyenda, OT Nº y fechas vacías por defecto
@@ -82,6 +93,14 @@ const run = () => {
   assert.ok(htmlVisita.includes('<div class="ot-header-meta-line">Fecha de emisión:</div>'))
   assert.ok(htmlVisita.includes('<div class="ot-header-meta-line">Fecha de aprobación:</div>'))
   assert.ok(htmlVisita.includes('<div class="ot-header-meta-line">Revisión: 2</div>'))
+
+  // 6. Verificar pie de página con recuento "1 de n" abajo a la derecha en Arial 7pt
+  const footerHtml = renderOTFooterTemplate()
+  assert.ok(footerHtml.includes('font-family:Arial,Helvetica,sans-serif;'))
+  assert.ok(footerHtml.includes('font-size:7pt;'))
+  assert.ok(footerHtml.includes('text-align:right;'))
+  assert.ok(footerHtml.includes('padding:0 12mm 0 12mm;'))
+  assert.ok(footerHtml.includes('<span class="pageNumber"></span> de <span class="totalPages"></span>'))
 
   console.log('ot-pdf-header.test.ts: ALL PASSED')
 }

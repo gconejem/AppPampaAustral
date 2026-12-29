@@ -12,10 +12,12 @@ import {
   OT_PDF_BORDER_COLOR,
   OT_PDF_DIVIDER_COLOR,
   OT_PDF_HEADER_CSS,
-  OT_PDF_PAGE_MARGIN,
+  OT_PDF_PAGE_FORMAT,
+  OT_PDF_PAGE_MARGINS,
   OT_PDF_SUBTLE_BG,
   OT_PDF_SURFACE_BG,
   getOTDisplayName,
+  renderOTFooterTemplate,
   renderOTHeaderHTML
 } from '@/lib/ot-pdf-header'
 
@@ -93,12 +95,12 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
         .info-section {
-          margin-bottom: 12px;
-          font-size: 9.5px;
-          line-height: 1.4;
+          margin-bottom: 8px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .info-line {
-          padding: 5px 0;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
         }
@@ -112,26 +114,25 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         }
         .info-two-column {
           display: flex;
-          justify-content: space-between;
-          gap: 16px;
+          justify-content: flex-start;
+          gap: 12px;
         }
         .info-left, .info-right {
           flex: 1;
-        }
-        .info-right {
-          text-align: right;
+          text-align: left;
         }
         .data-table {
           width: 100%;
           border-collapse: collapse;
-          margin-top: 10px;
+          margin-top: 8px;
         }
         .data-table th,
         .data-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 4px 3px;
+          padding: 3px 2px;
           text-align: center;
-          font-size: 7.5px;
+          font-size: 8pt;
+          line-height: 1.2;
           vertical-align: middle;
           color: #1A1A1A;
         }
@@ -139,11 +140,10 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           background-color: ${OT_PDF_SURFACE_BG};
           color: #111111;
           font-weight: bold;
-          font-size: 7.5px;
+          font-size: 8pt;
           line-height: 1.15;
         }
         .data-table td {
-          max-width: 60px;
           word-wrap: break-word;
           overflow-wrap: break-word;
         }
@@ -151,28 +151,29 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           padding: 0;
         }
         .dr-top {
-          padding: 3px 2px;
+          padding: 2px 2px;
           border-bottom: 1px solid ${OT_PDF_BORDER_COLOR};
         }
         .dr-bottom {
-          padding: 3px 2px;
+          padding: 2px 2px;
         }
         .checklist {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
           border-radius: 2px;
-          padding: 10px 12px;
-          margin-top: 12px;
+          padding: 7px 10px;
+          margin-top: 10px;
         }
         .checklist-title {
           font-weight: bold;
-          font-size: 10.5px;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #111111;
-          margin-bottom: 8px;
+          margin-bottom: 4px;
         }
         .checklist-item {
-          margin-bottom: 4px;
-          font-size: 8.5px;
-          line-height: 1.35;
+          margin-bottom: 2px;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #1A1A1A;
         }
         .checklist-question {
@@ -204,9 +205,6 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
         <div class="info-line">
           <span class="info-label">Obra:</span> ${obra?.numeroObra || ''} - ${obra?.nombreObra || 'Sin obra'} - Comuna de ${obra?.comuna || 'Sin comuna'} - Región ${obra?.region || 'Sin región'}
         </div>
-        
-        <br>
-        
         <div class="info-line info-two-column">
           <div class="info-left">
             <span class="info-label">Fecha Control:</span> ${parseDateFromBackend(ot.createdAt).toLocaleDateString('es-CL')}
@@ -363,12 +361,12 @@ function renderRetiroProbetasHTML(ot: any, logoBase64: string) {
         ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
         .info-section {
-          margin-bottom: 14px;
-          font-size: 9.5px;
-          line-height: 1.45;
+          margin-bottom: 10px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .info-line {
-          padding: 7px 0;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
         }
@@ -382,8 +380,8 @@ function renderRetiroProbetasHTML(ot: any, logoBase64: string) {
         }
         .info-row {
           display: flex;
-          gap: 16px;
-          padding: 7px 0;
+          gap: 12px;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
         .info-field {
@@ -518,12 +516,12 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
         ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
         .info-section {
-          margin-bottom: 10px;
-          font-size: 9px;
-          line-height: 1.4;
+          margin-bottom: 6px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .info-line {
-          padding: 5px 0;
+          padding: 2px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
         }
@@ -537,8 +535,8 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
         }
         .info-row {
           display: flex;
-          gap: 14px;
-          padding: 5px 0;
+          gap: 12px;
+          padding: 2px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
         .info-field {
@@ -551,12 +549,13 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
         .equipment-table {
           width: 100%;
           border-collapse: collapse;
-          margin: 10px 0;
-          font-size: 8.5px;
+          margin: 6px 0;
+          font-size: 8pt;
+          line-height: 1.25;
         }
         .equipment-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 5px 6px;
+          padding: 3px 5px;
           text-align: center;
           color: #1A1A1A;
         }
@@ -567,17 +566,18 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
         }
         .probetas-section {
           display: flex;
-          margin: 10px 0;
-          gap: 16px;
+          margin: 8px 0;
+          gap: 12px;
         }
         .probetas-table {
           border-collapse: collapse;
-          font-size: 8.5px;
+          font-size: 8pt;
+          line-height: 1.25;
         }
         .probetas-table th,
         .probetas-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 5px 8px;
+          padding: 3px 6px;
           text-align: center;
           color: #1A1A1A;
         }
@@ -590,19 +590,31 @@ function renderMuestreoHormigonFrescoHTML(ot: any, logoBase64: string) {
           flex: 1;
           border: 1px solid ${OT_PDF_BORDER_COLOR};
           border-radius: 2px;
-          padding: 8px 10px;
-          min-height: 60px;
+          padding: 6px 8px;
+          min-height: 52px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .obs-title {
           font-weight: bold;
           color: #111111;
-          margin-bottom: 5px;
+          margin-bottom: 3px;
         }
         .note-section {
-          margin-top: 10px;
-          font-size: 7.5px;
-          line-height: 1.35;
-          color: #555555;
+          margin-top: 8px;
+          padding: 6px 8px;
+          border: 1px solid ${OT_PDF_BORDER_COLOR};
+          border-radius: 2px;
+          background-color: ${OT_PDF_SUBTLE_BG};
+          font-size: 7pt;
+          line-height: 1.25;
+          color: #333333;
+        }
+        .note-section p {
+          margin: 0 0 3px 0;
+        }
+        .note-section p:last-child {
+          margin-bottom: 0;
         }
       </style>
     </head>
@@ -888,12 +900,12 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
         ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
         .info-section {
-          margin-bottom: 10px;
-          font-size: 9.5px;
-          line-height: 1.4;
+          margin-bottom: 8px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .info-line {
-          padding: 6px 0;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
         }
@@ -907,8 +919,8 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
         }
         .info-row {
           display: flex;
-          gap: 16px;
-          padding: 6px 0;
+          gap: 12px;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
         .info-field {
@@ -917,22 +929,26 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
         }
         .muestras-title {
           font-weight: bold;
-          font-size: 10.5px;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #111111;
-          margin: 14px 0 6px 0;
+          margin: 8px 0 4px 0;
         }
         .muestras-table {
           width: 100%;
           border-collapse: collapse;
-          margin-bottom: 14px;
-          font-size: 8px;
+          margin-bottom: 10px;
+          font-size: 8pt;
+          line-height: 1.2;
         }
         .muestras-table th,
         .muestras-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 5px 4px;
+          padding: 3.5px 3px;
           vertical-align: top;
           color: #1A1A1A;
+          word-wrap: break-word;
+          overflow-wrap: break-word;
         }
         .muestras-table th {
           background-color: ${OT_PDF_SURFACE_BG};
@@ -944,40 +960,40 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
           page-break-inside: avoid;
         }
         .numero-cell {
-          width: 30px;
+          width: 4%;
           text-align: center;
           font-weight: bold;
           vertical-align: middle;
         }
         .tarjeta-cell {
-          width: 80px;
+          width: 11%;
         }
         .area-cell {
-          width: 60px;
+          width: 10%;
         }
         .ensayos-cell {
-          width: 180px;
+          width: 24%;
         }
         .item-cell {
-          width: 80px;
+          width: 8%;
         }
         .tipo-cell {
-          width: 80px;
+          width: 9%;
         }
         .procedencia-cell {
-          width: 120px;
+          width: 13%;
         }
         .sector-cell {
-          width: 100px;
+          width: 8%;
         }
         .obs-cell {
-          width: 120px;
+          width: 13%;
         }
         .field-label {
           font-weight: bold;
           color: #111111;
           display: block;
-          margin-bottom: 2px;
+          margin-bottom: 1px;
         }
         .field-value {
           display: block;
@@ -989,20 +1005,22 @@ function renderMuestreoMaterialesHTML(ot: any, logoBase64: string) {
         }
         .ensayos-list li {
           margin-bottom: 2px;
-          font-size: 7.5px;
+          font-size: 8pt;
           line-height: 1.2;
         }
         .observaciones-finales {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
           border-radius: 2px;
-          padding: 8px 10px;
-          margin-top: 12px;
-          min-height: 44px;
+          padding: 6px 8px;
+          margin-top: 8px;
+          min-height: 40px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .obs-title {
           font-weight: bold;
           color: #111111;
-          margin-bottom: 5px;
+          margin-bottom: 3px;
         }
       </style>
     </head>
@@ -1158,12 +1176,12 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
         ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
         .info-section {
-          margin-bottom: 10px;
-          font-size: 9.5px;
-          line-height: 1.4;
+          margin-bottom: 8px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .info-line {
-          padding: 6px 0;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
         }
@@ -1177,8 +1195,8 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
         }
         .info-row {
           display: flex;
-          gap: 16px;
-          padding: 6px 0;
+          gap: 12px;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
         .info-field {
@@ -1191,16 +1209,19 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
         .testigos-table {
           width: 100%;
           border-collapse: collapse;
-          margin: 12px 0;
-          font-size: 8.5px;
+          margin: 8px 0;
+          font-size: 8pt;
+          line-height: 1.2;
         }
         .testigos-table th,
         .testigos-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 5px 4px;
+          padding: 3.5px 3px;
           vertical-align: top;
           text-align: center;
           color: #1A1A1A;
+          word-wrap: break-word;
+          overflow-wrap: break-word;
         }
         .testigos-table th {
           background-color: ${OT_PDF_SURFACE_BG};
@@ -1211,40 +1232,41 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
           page-break-inside: avoid;
         }
         .numero-col {
-          width: 30px;
+          width: 5%;
         }
         .ubicacion-col {
-          width: 80px;
+          width: 16%;
         }
         .fecha-col {
-          width: 70px;
+          width: 12%;
         }
         .faja-col {
-          width: 60px;
+          width: 11%;
         }
         .frente-col {
-          width: 80px;
+          width: 16%;
         }
         .entre-col {
-          width: 70px;
+          width: 14%;
         }
         .espesor-col {
-          width: 60px;
+          width: 11%;
         }
         .obs-col {
-          width: 80px;
+          width: 15%;
         }
         .additional-info {
           display: grid;
           grid-template-columns: repeat(2, 1fr);
-          gap: 18px;
-          margin: 14px 0;
-          font-size: 8.5px;
+          gap: 12px;
+          margin: 10px 0;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .info-grid {
           display: grid;
           grid-template-columns: auto 1fr;
-          gap: 5px 10px;
+          gap: 3px 8px;
           align-items: stretch;
         }
         .grid-label {
@@ -1259,29 +1281,32 @@ function renderMuestreoTestigosHTML(ot: any, logoBase64: string) {
           color: #1A1A1A;
         }
         .informacion-section {
-          margin: 14px 0;
+          margin: 10px 0;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .informacion-title {
           font-weight: bold;
-          font-size: 10.5px;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #111111;
-          margin-bottom: 8px;
+          margin-bottom: 4px;
         }
         .tiempo-codigo-row {
           display: flex;
-          gap: 40px;
-          margin-bottom: 12px;
+          gap: 24px;
+          margin-bottom: 8px;
         }
         .empty-box {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
           border-radius: 2px;
-          height: 80px;
-          margin: 12px 0;
+          height: 70px;
+          margin: 8px 0;
         }
         .legal-note {
-          font-size: 7.5px;
-          line-height: 1.3;
-          margin-top: 12px;
+          font-size: 7pt;
+          line-height: 1.25;
+          margin-top: 8px;
           color: #555555;
         }
       </style>
@@ -1471,23 +1496,24 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
           border-radius: 2px;
           background-color: ${OT_PDF_SUBTLE_BG};
-          padding: 7px 10px;
-          margin-bottom: 10px;
-          font-size: 8px;
+          padding: 5px 8px;
+          margin-bottom: 8px;
+          font-size: 7pt;
+          line-height: 1.25;
           color: #444444;
         }
         .ref-title {
           font-weight: bold;
           color: #111111;
-          margin-bottom: 3px;
+          margin-bottom: 2px;
         }
         .info-section {
-          margin-bottom: 10px;
-          font-size: 9.5px;
-          line-height: 1.4;
+          margin-bottom: 8px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .info-line {
-          padding: 5px 0;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
         }
@@ -1498,8 +1524,8 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
         }
         .info-row {
           display: flex;
-          gap: 16px;
-          padding: 5px 0;
+          gap: 12px;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
         .info-field {
@@ -1511,9 +1537,10 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
         }
         .ensayos-section {
           display: flex;
-          gap: 24px;
-          margin: 10px 0;
-          font-size: 9px;
+          gap: 18px;
+          margin: 6px 0;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #1A1A1A;
         }
         .ensayo-item {
@@ -1529,7 +1556,7 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
           display: inline-block;
           text-align: center;
           line-height: 10px;
-          font-size: 8px;
+          font-size: 7pt;
         }
         .checked {
           background-color: ${OT_PDF_ACCENT_COLOR};
@@ -1538,23 +1565,27 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
         }
         .muestras-title {
           font-weight: bold;
-          font-size: 10.5px;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #111111;
-          margin: 14px 0 6px 0;
+          margin: 8px 0 4px 0;
         }
         .muestras-table {
           width: 100%;
           border-collapse: collapse;
-          margin-bottom: 14px;
-          font-size: 7.5px;
+          margin-bottom: 10px;
+          font-size: 8pt;
+          line-height: 1.2;
         }
         .muestras-table th,
         .muestras-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 4px 3px;
+          padding: 3px 2px;
           vertical-align: top;
           text-align: center;
           color: #1A1A1A;
+          word-wrap: break-word;
+          overflow-wrap: break-word;
         }
         .muestras-table th {
           background-color: ${OT_PDF_SURFACE_BG};
@@ -1564,29 +1595,31 @@ function renderExtraccionAsfálticaHTML(ot: any, logoBase64: string) {
         .muestra-row {
           page-break-inside: avoid;
         }
-        .num-col { width: 25px; }
-        .tarjeta-col { width: 60px; }
-        .tipo-ligante-col { width: 80px; }
-        .muestra-cliente-col { width: 70px; }
-        .agregado-col { width: 70px; }
-        .km-inicial-col { width: 50px; }
-        .km-final-col { width: 50px; }
-        .punto-km-col { width: 60px; }
-        .faja-col { width: 80px; }
-        .proposito-col { width: 80px; }
-        .cantidad-col { width: 70px; }
-        .obs-col { width: 80px; }
+        .num-col { width: 4%; }
+        .tarjeta-col { width: 7%; }
+        .tipo-ligante-col { width: 10%; }
+        .muestra-cliente-col { width: 9%; }
+        .agregado-col { width: 9%; }
+        .km-inicial-col { width: 7%; }
+        .km-final-col { width: 7%; }
+        .punto-km-col { width: 8%; }
+        .faja-col { width: 10%; }
+        .proposito-col { width: 10%; }
+        .cantidad-col { width: 9%; }
+        .obs-col { width: 10%; }
         .observaciones-finales {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
           border-radius: 2px;
-          padding: 8px 10px;
-          margin-top: 12px;
-          min-height: 60px;
+          padding: 6px 8px;
+          margin-top: 8px;
+          min-height: 52px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .obs-title {
           font-weight: bold;
           color: #111111;
-          margin-bottom: 5px;
+          margin-bottom: 3px;
         }
       </style>
     </head>
@@ -1747,12 +1780,12 @@ function renderOrdenTrabajoGeneralHTML(ot: any, logoBase64: string) {
         ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
         .info-section {
-          margin-bottom: 12px;
-          font-size: 9.5px;
-          line-height: 1.4;
+          margin-bottom: 8px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .info-line {
-          padding: 6px 0;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
         }
@@ -1763,8 +1796,8 @@ function renderOrdenTrabajoGeneralHTML(ot: any, logoBase64: string) {
         }
         .info-row {
           display: flex;
-          gap: 20px;
-          padding: 6px 0;
+          gap: 14px;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
         .info-field {
@@ -1773,20 +1806,22 @@ function renderOrdenTrabajoGeneralHTML(ot: any, logoBase64: string) {
         }
         .muestras-title {
           font-weight: bold;
-          font-size: 10.5px;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #111111;
-          margin: 14px 0 6px 0;
+          margin: 8px 0 4px 0;
         }
         .muestras-table {
           width: 100%;
           border-collapse: collapse;
-          margin-bottom: 16px;
-          font-size: 9px;
+          margin-bottom: 10px;
+          font-size: 8pt;
+          line-height: 1.25;
         }
         .muestras-table th,
         .muestras-table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 7px 8px;
+          padding: 4px 6px;
           vertical-align: top;
           color: #1A1A1A;
         }
@@ -1812,18 +1847,21 @@ function renderOrdenTrabajoGeneralHTML(ot: any, logoBase64: string) {
         .observaciones-finales {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
           border-radius: 2px;
-          padding: 10px 12px;
-          margin-top: 14px;
-          min-height: 90px;
+          padding: 6px 8px;
+          margin-top: 10px;
+          min-height: 70px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .obs-title {
           font-weight: bold;
           color: #111111;
-          margin-bottom: 6px;
+          margin-bottom: 4px;
         }
         .obs-content {
           white-space: pre-line;
-          line-height: 1.4;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #1A1A1A;
         }
       </style>
@@ -1921,11 +1959,11 @@ function renderGenericOTHTML(ot: any, logoBase64: string) {
       <style>
         ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
-        .info-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 16px; }
-        .info-item { padding: 8px 10px; border: 1px solid ${OT_PDF_BORDER_COLOR}; border-radius: 2px; color: #1A1A1A; }
+        .info-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px; font-size: 9pt; line-height: 1.25; }
+        .info-item { padding: 5px 8px; border: 1px solid ${OT_PDF_BORDER_COLOR}; border-radius: 2px; color: #1A1A1A; }
         .label { font-weight: bold; color: #111111; margin-bottom: 2px; }
-        .json-data { margin-top: 14px; padding: 10px 12px; background-color: ${OT_PDF_SUBTLE_BG}; border: 1px solid ${OT_PDF_BORDER_COLOR}; border-radius: 2px; }
-        .json-content { white-space: pre-wrap; font-family: monospace; font-size: 9px; color: #1A1A1A; }
+        .json-data { margin-top: 10px; padding: 8px 10px; background-color: ${OT_PDF_SUBTLE_BG}; border: 1px solid ${OT_PDF_BORDER_COLOR}; border-radius: 2px; font-size: 9pt; line-height: 1.25; }
+        .json-content { white-space: pre-wrap; font-family: monospace; font-size: 8pt; line-height: 1.25; color: #1A1A1A; }
       </style>
     </head>
     <body>
@@ -2009,11 +2047,13 @@ function renderCancelacionVisitaHTML(ot: any, logoBase64: string) {
         ${OT_PDF_BASE_CSS}
         ${OT_PDF_HEADER_CSS}
         .client-info {
-          margin-bottom: 6px;
+          margin-bottom: 4px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .client-row {
           display: flex;
-          padding: 7px 0;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
         }
@@ -2025,10 +2065,12 @@ function renderCancelacionVisitaHTML(ot: any, logoBase64: string) {
         }
         .work-info {
           display: flex;
-          gap: 20px;
-          padding: 7px 0;
+          gap: 14px;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
-          margin-bottom: 6px;
+          margin-bottom: 4px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .work-left,
         .work-right {
@@ -2045,11 +2087,13 @@ function renderCancelacionVisitaHTML(ot: any, logoBase64: string) {
           flex-shrink: 0;
         }
         .motivo-section {
-          margin-top: 4px;
+          margin-top: 2px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .motivo-row {
           display: flex;
-          padding: 7px 0;
+          padding: 2.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           align-items: flex-start;
           color: #1A1A1A;
@@ -2061,15 +2105,19 @@ function renderCancelacionVisitaHTML(ot: any, logoBase64: string) {
           flex-shrink: 0;
         }
         .observaciones-section {
-          margin-top: 14px;
+          margin-top: 10px;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #111111;
         }
         .observaciones-content {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
           border-radius: 2px;
-          padding: 10px 12px;
-          min-height: 70px;
-          margin-top: 6px;
+          padding: 6px 8px;
+          min-height: 60px;
+          margin-top: 4px;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #1A1A1A;
         }
       </style>
@@ -2212,13 +2260,11 @@ export async function GET(request: Request, { params }: { params: { id: string }
     await new Promise(resolve => setTimeout(resolve, 1000))
 
     const pdfBuffer = await page.pdf({
-      format: 'A4',
-      margin: {
-        top: OT_PDF_PAGE_MARGIN,
-        right: OT_PDF_PAGE_MARGIN,
-        bottom: OT_PDF_PAGE_MARGIN,
-        left: OT_PDF_PAGE_MARGIN
-      },
+      format: OT_PDF_PAGE_FORMAT,
+      margin: OT_PDF_PAGE_MARGINS,
+      displayHeaderFooter: true,
+      headerTemplate: '<div></div>',
+      footerTemplate: renderOTFooterTemplate(),
       printBackground: true,
       preferCSSPageSize: true
     })

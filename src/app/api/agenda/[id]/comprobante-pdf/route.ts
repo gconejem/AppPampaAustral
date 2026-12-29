@@ -16,9 +16,11 @@ import {
   OT_PDF_BORDER_COLOR,
   OT_PDF_DIVIDER_COLOR,
   OT_PDF_HEADER_CSS,
-  OT_PDF_PAGE_MARGIN,
+  OT_PDF_PAGE_FORMAT,
+  OT_PDF_PAGE_MARGINS,
   OT_PDF_SURFACE_BG,
   getOTDisplayName,
+  renderOTFooterTemplate,
   renderOTHeaderHTML
 } from '@/lib/ot-pdf-header'
 import { parseDateFromBackend } from '@/utils/dateUtils'
@@ -86,12 +88,14 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
         ${OT_PDF_HEADER_CSS}
         .details-block {
           margin-top: 4px;
-          margin-bottom: 16px;
+          margin-bottom: 10px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .detail-row {
           display: flex;
           align-items: flex-start;
-          padding: 8px 0;
+          padding: 3px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
         .detail-label {
@@ -105,21 +109,22 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
           color: #1A1A1A;
         }
         .detail-subvalue {
-          font-size: 9px;
+          font-size: 7pt;
+          line-height: 1.25;
           color: #555555;
-          margin-top: 2px;
+          margin-top: 1px;
         }
         .detail-grid-3 {
           display: flex;
           align-items: center;
-          padding: 8px 0;
+          padding: 3px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
         }
         .detail-grid-col {
           flex: 1;
           display: flex;
           align-items: baseline;
-          gap: 8px;
+          gap: 6px;
         }
         .detail-grid-label {
           font-weight: bold;
@@ -131,13 +136,14 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
         .table {
           width: 100%;
           border-collapse: collapse;
-          margin-top: 12px;
+          margin-top: 8px;
         }
         .table th,
         .table td {
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 8px 10px;
-          font-size: 9.5px;
+          padding: 4px 6px;
+          font-size: 8pt;
+          line-height: 1.25;
           vertical-align: middle;
         }
         .table th {
@@ -158,33 +164,35 @@ function renderComprobanteVisitaHTML(agenda: any, logoBase64: string) {
           text-align: center;
         }
         .signature-section {
-          margin-top: 42px;
+          margin-top: 28px;
           width: 260px;
         }
         .signature-box {
-          height: 62px;
+          height: 60px;
           display: flex;
           align-items: flex-end;
           justify-content: center;
-          padding-bottom: 6px;
+          padding-bottom: 4px;
         }
         .signature-img {
           max-width: 220px;
-          max-height: 56px;
+          max-height: 54px;
           object-fit: contain;
         }
         .signature-line {
           border-top: 1px solid #8A8F99;
-          padding-top: 6px;
+          padding-top: 4px;
           text-align: center;
-          font-size: 9.5px;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #1A1A1A;
-          margin-bottom: 10px;
+          margin-bottom: 6px;
         }
         .signature-meta-row {
           display: flex;
-          margin-bottom: 4px;
-          font-size: 9.5px;
+          margin-bottom: 2px;
+          font-size: 9pt;
+          line-height: 1.25;
         }
         .signature-meta-label {
           width: 68px;
@@ -369,13 +377,11 @@ export async function GET(request: Request, { params }: { params: { id: string }
         await new Promise(resolve => setTimeout(resolve, 1000))
 
         const pdfBuffer = await page.pdf({
-            format: 'A4',
-            margin: {
-                top: OT_PDF_PAGE_MARGIN,
-                right: OT_PDF_PAGE_MARGIN,
-                bottom: OT_PDF_PAGE_MARGIN,
-                left: OT_PDF_PAGE_MARGIN
-            },
+            format: OT_PDF_PAGE_FORMAT,
+            margin: OT_PDF_PAGE_MARGINS,
+            displayHeaderFooter: true,
+            headerTemplate: '<div></div>',
+            footerTemplate: renderOTFooterTemplate(),
             printBackground: true,
             preferCSSPageSize: true
         })

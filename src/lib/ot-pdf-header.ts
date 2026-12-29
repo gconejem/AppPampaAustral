@@ -1,4 +1,11 @@
-export const OT_PDF_PAGE_MARGIN = '10mm'
+export const OT_PDF_PAGE_FORMAT = 'Letter' as const
+export const OT_PDF_PAGE_MARGIN = '12mm'
+export const OT_PDF_PAGE_MARGINS = {
+  top: '12mm',
+  right: '12mm',
+  bottom: '15mm',
+  left: '12mm'
+} as const
 export const OT_PDF_BORDER_COLOR = '#C0C4CC'
 export const OT_PDF_DIVIDER_COLOR = '#D9DCE2'
 export const OT_PDF_SURFACE_BG = '#F5F6F8'
@@ -31,16 +38,16 @@ export const getOTDisplayName = (codigo?: string | null, fallback?: string | nul
 
 export const OT_PDF_BASE_CSS = `
         @page {
-          size: A4;
-          margin: ${OT_PDF_PAGE_MARGIN};
+          size: letter;
+          margin: ${OT_PDF_PAGE_MARGINS.top} ${OT_PDF_PAGE_MARGINS.right} ${OT_PDF_PAGE_MARGINS.bottom} ${OT_PDF_PAGE_MARGINS.left};
         }
         * {
           box-sizing: border-box;
         }
         body {
           font-family: Arial, Helvetica, sans-serif;
-          font-size: 9.5px;
-          line-height: 1.35;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #111111;
           margin: 0;
           padding: 0;
@@ -52,8 +59,8 @@ export const OT_PDF_HEADER_CSS = `
           display: flex;
           align-items: stretch;
           border: 1px solid ${OT_PDF_BORDER_COLOR};
-          margin-bottom: 12px;
-          min-height: 82px;
+          margin-bottom: 10px;
+          min-height: 76px;
           box-sizing: border-box;
           font-family: Arial, Helvetica, sans-serif;
         }
@@ -70,26 +77,26 @@ export const OT_PDF_HEADER_CSS = `
         }
         .ot-header-logo img {
           max-width: 100%;
-          max-height: 46px;
+          max-height: 44px;
           width: auto;
           height: auto;
           object-fit: contain;
         }
         .ot-header-logo-fallback {
           font-weight: bold;
-          font-size: 13px;
+          font-size: 11pt;
           color: #0000A8;
           letter-spacing: 0.4px;
         }
         .ot-header-logo-caption {
-          font-size: 7.5px;
-          line-height: 1.25;
+          font-size: 7pt;
+          line-height: 1.2;
           color: #222222;
           margin-top: 4px;
         }
         .ot-header-title {
           width: 48%;
-          padding: 8px 10px;
+          padding: 6px 8px;
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -99,18 +106,18 @@ export const OT_PDF_HEADER_CSS = `
         }
         .ot-header-title-line {
           font-weight: bold;
-          font-size: 12.5px;
-          line-height: 1.25;
+          font-size: 11pt;
+          line-height: 1.2;
           color: #111111;
         }
         .ot-header-subtitle {
-          font-size: 10px;
-          line-height: 1.3;
+          font-size: 9pt;
+          line-height: 1.25;
           color: #111111;
           margin-top: 2px;
         }
         .ot-header-reference {
-          font-size: 8.5px;
+          font-size: 7pt;
           line-height: 1.25;
           color: #444444;
           margin-top: 2px;
@@ -118,7 +125,7 @@ export const OT_PDF_HEADER_CSS = `
         .ot-header-meta {
           width: 30%;
           border-left: 1px solid ${OT_PDF_BORDER_COLOR};
-          padding: 8px 10px;
+          padding: 6px 8px;
           display: flex;
           flex-direction: column;
           justify-content: center;
@@ -127,14 +134,14 @@ export const OT_PDF_HEADER_CSS = `
         }
         .ot-header-number {
           font-weight: bold;
-          font-size: 14px;
+          font-size: 11.5pt;
           line-height: 1.2;
           color: #0000A8;
-          margin-bottom: 4px;
+          margin-bottom: 3px;
         }
         .ot-header-meta-line {
-          font-size: 8.5px;
-          line-height: 1.38;
+          font-size: 7.5pt;
+          line-height: 1.25;
           color: #1A1A1A;
         }
 `
@@ -193,3 +200,9 @@ export const renderOTHeaderHTML = ({
         </div>
       </div>`
 }
+
+export const renderOTFooterTemplate = (): string => `
+  <div style="width:100%;padding:0 ${OT_PDF_PAGE_MARGINS.right} 0 ${OT_PDF_PAGE_MARGINS.left};box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;font-size:7pt;line-height:1.25;color:#555555;text-align:right;">
+    <span class="pageNumber"></span> de <span class="totalPages"></span>
+  </div>
+`
