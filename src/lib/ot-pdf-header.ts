@@ -206,3 +206,20 @@ export const renderOTFooterTemplate = (): string => `
     <span class="pageNumber"></span> de <span class="totalPages"></span>
   </div>
 `
+
+export const isTruthyPdfFlag = (value: unknown): boolean => {
+  if (value === true || value === 1) return true
+  if (typeof value === 'string') {
+    const normalized = value.trim().toLowerCase()
+    return normalized === 'true' || normalized === '1'
+  }
+  return false
+}
+
+export const formatProctorClienteNotice = (respuesta: Record<string, any> | null | undefined): string | null => {
+  if (!respuesta || !isTruthyPdfFlag(respuesta.proctor_cliente)) return null
+  const autoriza = String(respuesta.autoriza ?? '').trim() || '—'
+  const fechaAnalisis = String(respuesta.fecha_analisis ?? '').trim() || '—'
+  const referenciaInforme = String(respuesta.referencia_informe ?? '').trim() || '—'
+  return `Resultados entregados por cliente, Autorizado por: ${autoriza}, Fecha Análisis: ${fechaAnalisis}, Referencia Informe: ${referenciaInforme}`
+}

@@ -8,7 +8,9 @@ import {
   OT_PDF_PAGE_MARGIN,
   OT_PDF_PAGE_MARGINS,
   OT_PDF_SURFACE_BG,
+  formatProctorClienteNotice,
   getOTDisplayName,
+  isTruthyPdfFlag,
   renderOTFooterTemplate,
   renderOTHeaderHTML
 } from './ot-pdf-header'
@@ -101,6 +103,37 @@ const run = () => {
   assert.ok(footerHtml.includes('text-align:right;'))
   assert.ok(footerHtml.includes('padding:0 12mm 0 12mm;'))
   assert.ok(footerHtml.includes('<span class="pageNumber"></span> de <span class="totalPages"></span>'))
+
+  // 7. Verificar flag estricto y texto fijo de proctor_cliente
+  assert.equal(isTruthyPdfFlag(true), true)
+  assert.equal(isTruthyPdfFlag(1), true)
+  assert.equal(isTruthyPdfFlag('true'), true)
+  assert.equal(isTruthyPdfFlag('1'), true)
+  assert.equal(isTruthyPdfFlag(false), false)
+  assert.equal(isTruthyPdfFlag('false'), false)
+  assert.equal(isTruthyPdfFlag(0), false)
+  assert.equal(isTruthyPdfFlag('0'), false)
+  assert.equal(isTruthyPdfFlag(null), false)
+  assert.equal(
+    formatProctorClienteNotice({
+      proctor_cliente: true,
+      autoriza: 'Nombre y Apellido',
+      fecha_analisis: '02/11/2026',
+      referencia_informe: 'Resultados 1234Afkd5'
+    }),
+    'Resultados entregados por cliente, Autorizado por: Nombre y Apellido, Fecha Análisis: 02/11/2026, Referencia Informe: Resultados 1234Afkd5'
+  )
+  assert.equal(
+    formatProctorClienteNotice({
+      proctor_cliente: 1,
+      autoriza: 'Nlmrbe',
+      fecha_analisis: null,
+      referencia_informe: 'Nfkdk'
+    }),
+    'Resultados entregados por cliente, Autorizado por: Nlmrbe, Fecha Análisis: —, Referencia Informe: Nfkdk'
+  )
+  assert.equal(formatProctorClienteNotice({ proctor_cliente: 'false', autoriza: 'X' }), null)
+  assert.equal(formatProctorClienteNotice({}), null)
 
   console.log('ot-pdf-header.test.ts: ALL PASSED')
 }

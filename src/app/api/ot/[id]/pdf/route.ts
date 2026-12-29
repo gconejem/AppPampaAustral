@@ -16,6 +16,7 @@ import {
   OT_PDF_PAGE_MARGINS,
   OT_PDF_SUBTLE_BG,
   OT_PDF_SURFACE_BG,
+  formatProctorClienteNotice,
   getOTDisplayName,
   renderOTFooterTemplate,
   renderOTHeaderHTML
@@ -119,6 +120,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
     if (lower === 'no') return 'No'
     return raw
   }
+  const proctorClienteNotice = formatProctorClienteNotice(respuesta)
 
   return `
     <!DOCTYPE html>
@@ -174,6 +176,13 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           padding: 3.5px 0;
           border-bottom: 1px solid ${OT_PDF_DIVIDER_COLOR};
           color: #1A1A1A;
+        }
+        .client-results-notice {
+          margin-top: 6px;
+          margin-bottom: 2px;
+          font-size: 9pt;
+          line-height: 1.25;
+          color: #111111;
         }
         .data-table {
           width: 100%;
@@ -329,6 +338,7 @@ function renderControlCompactacionHTML(ot: any, logoBase64: string) {
           <div class="info-label-fixed">Observaciones:</div>
           <div class="info-value">${respuesta?.observaciones || 'Sin observaciones'}</div>
         </div>
+        ${proctorClienteNotice ? `<div class="client-results-notice">${proctorClienteNotice}</div>` : ''}
       </div>
 
       <!-- Data Table -->
