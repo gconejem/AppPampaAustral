@@ -22,7 +22,10 @@ Todos los servicios operan en una red interna aislada (`pampa_net`). Solo el pro
 
 1. **`db` (PostgreSQL 17):** Base de datos con volumen persistente (`pg_data`), healthcheck y `TZ=America/Santiago`. Puerto `5432` **no expuesto** al exterior.
 2. **`app` (Next.js 14 `standalone`):** Puerto interno `3001`, imagen `node:20-bookworm-slim` con Chromium del sistema para generación de PDFs vía Puppeteer (cotizaciones, OT, agenda, obras e informes de densidad), `openssl`, `tzdata` y `shm_size: 1gb`.
-3. **`caddy` (Reverse Proxy con HTTPS automático):** Escucha en `80` y `443` y reenvía a `app:3001`, con timeouts extendidos (`180s`) para generación de PDFs. Hoy opera en `:80` por IP local y al asignar un dominio público en `SITE_ADDRESS` gestiona certificados Let's Encrypt automáticamente.
+3. **`caddy` (Reverse Proxy con HTTPS automático):** Escucha en `80`, `443` y `3001` (`3001:80`) y reenvía a `app:3001`, con timeouts extendidos (`180s`) para generación de PDFs.
+   - Red local (LAN): `http://192.168.1.147` (puerto `80`) y `http://192.168.1.147:3001`.
+   - Salida a internet temporal (MikroTik): `wan:3002 -> MikroTik -> 192.168.1.147:3001`.
+   - Dominio público futuro: al asignar el dominio en `SITE_ADDRESS` (con `80` y `443` publicados), Caddy gestiona certificados Let's Encrypt automáticamente.
 4. **`sigue-sync` (Opcional):** Misma imagen de `app` ejecutando `npm run sync:sigue:scheduler` contra la BD MariaDB de SIGUE (`192.168.1.145:3306`), según `SIGUE_SYNC.md`.
 
 ---
@@ -62,6 +65,7 @@ Todos los servicios operan en una red interna aislada (`pampa_net`). Solo el pro
   sudo ufw allow 22/tcp
   sudo ufw allow 80/tcp
   sudo ufw allow 443/tcp
+  sudo ufw allow 3001/tcp # Reenvío externo desde MikroTik (wan:3002 -> 192.168.1.147:3001)
   sudo ufw enable
   sudo ufw status verbose
   ```
@@ -139,13 +143,22 @@ Todos los servicios operan en una red interna aislada (`pampa_net`). Solo el pro
 
 ### Fase 6: Operación, Backups y Actualizaciones
 
-- [x] Configurar `cron` diario en `srv-linux` para ejecutar `pg_dump` comprimido hacia `/opt/pampa-austral/backups` con retención (ej. 30 días) y copia externa periódica.
-- [x] Procedimiento estándar de actualización:
-  1. Backup manual de PostgreSQL.
-  2. `git pull` en `/opt/pampa-austral/AppPampaAustral`.
+- [x] Configurar `cron` diario en `srv-linux` (`0 3 * * * bash /opt/pampa-austral/AppPampaAustral/scripts/backup-db.sh >> /opt/pampa-austral/backups/backup.log 2>&1`) para ejecutar `pg_dump` comprimido hacia `/opt/pampa-austral/backups` con retención de 30 días.
+- [x] **Script automático de despliegue (`scripts/deploy.sh`):**
+  Para descargar cambios y desplegar una nueva versión en un solo comando:
+  ```bash
+  cd /opt/pampa-austral/AppPampaAustral
+  bash scripts/deploy.sh
+  # O indicando una rama específica:
+  bash scripts/deploy.sh main
+  ```
+  El script ejecuta automáticamente en orden (deteniéndose ante cualquier error):
+  1. Backup de PostgreSQL (`scripts/backup-db.sh`).
+  2. `git pull --ff-only origin <rama>`.
   3. `docker compose build app`.
   4. `docker compose run --rm app prisma migrate deploy`.
   5. `docker compose up -d`.
+  6. Limpieza de imágenes antiguas sin uso (`docker image prune -f`) y verificación de `docker compose ps` + logs.
 - [x] Si SIGUE está habilitado, incluir el perfil en cada actualización:
   1. `docker compose --profile sigue up -d --build`
   2. `docker compose logs --tail=100 sigue-sync`
